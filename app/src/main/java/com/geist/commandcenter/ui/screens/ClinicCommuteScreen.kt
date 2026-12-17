@@ -1,5 +1,7 @@
 package com.geist.commandcenter.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,8 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,9 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.geist.commandcenter.data.ClinicEntity
 import com.geist.commandcenter.data.CommuteMath
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
@@ -64,11 +72,16 @@ fun ClinicCommuteScreen(
     state: GeistUiState,
     viewModel: GeistViewModel,
 ) {
+    val context = LocalContext.current
     val activeVehicleId = state.settings["activeVehicleId"] ?: "kia-2023"
     val activeVehicle = state.vehicles.find { it.id == activeVehicleId } ?: state.vehicles.firstOrNull()
     val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
 
     var selectedClinicId by remember { mutableStateOf("douglassville") }
+    var clinicSearchQuery by remember { mutableStateOf("") }
+    var selectedStateFilter by remember { mutableStateOf("ALL") }
+    var showFullDirectory by remember { mutableStateOf(false) }
+
     var shiftDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var startTime by remember { mutableStateOf("08:00") }
     var endTime by remember { mutableStateOf("16:30") }
@@ -78,6 +91,33 @@ fun ClinicCommuteScreen(
 
     var odoInput by remember { mutableStateOf("") }
     var showServiceDialog by remember { mutableStateOf(false) }
+
+    val paCount = remember(state.clinics) { state.clinics.count { it.state == "PA" } }
+    val deCount = remember(state.clinics) { state.clinics.count { it.state == "DE" } }
+    val mdCount = remember(state.clinics) { state.clinics.count { it.state == "MD" } }
+
+    val filteredClinics = remember(state.clinics, selectedStateFilter, clinicSearchQuery) {
+        val q = clinicSearchQuery.trim().lowercase(Locale.US)
+        state.clinics.filter { c ->
+            val matchesState = selectedStateFilter == "ALL" || c.state.equals(selectedStateFilter, ignoreCase = true)
+            val matchesQuery = q.isEmpty() ||
+                c.name.lowercase(Locale.US).contains(q) ||
+                c.address.lowercase(Locale.US).contains(q) ||
+                c.routeNote.lowercase(Locale.US).contains(q) ||
+                c.state.lowercase(Locale.US).contains(q)
+            matchesState && matchesQuery
+        }
+    }
+
+    fun openMapsDirections(clinic: ClinicEntity) {
+        val dest = clinic.address.ifBlank { "Dermatology Partners ${clinic.name}" }
+        val url = "https://www.google.com/maps/dir/?api=1&origin=" +
+            Uri.encode("Birdsboro, PA 19508") +
+            "&destination=" + Uri.encode(dest)
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
 
     val selectedClinic = clinicMap[selectedClinicId] ?: state.clinics.firstOrNull()
     val bufferMin = bufferText.toIntOrNull() ?: 15
@@ -95,7 +135,7 @@ fun ClinicCommuteScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    "DERMATOLOGY PARTNERS · FROM BIRDSBORO, PA (19508)",
+                    "DERMATOLOGY PARTNERS (${state.clinics.size} CLINICS) · FROM BIRDSBORO, PA (19508)",
                     style = MaterialTheme.typography.labelMedium,
                     color = Gold500,
                     fontWeight = FontWeight.SemiBold,
@@ -127,40 +167,120 @@ fun ClinicCommuteScreen(
 
                     if (selectedClinic != null) {
                         Surface(color = Forest800, shape = RoundedCornerShape(14.dp)) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Column {
-                                    Text("LEAVE BY (19508)", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
-                                    Text(
-                                        CommuteMath.formatTime12h(previewLeave),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = Gold400,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column {
+                                        Text("LEAVE BY (19508)", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
+                                        Text(
+                                            CommuteMath.formatTime12h(previewLeave),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = Gold400,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("ROUND-TRIP", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
+                                        Text(
+                                            "$previewRt mi · ${selectedClinic.estDriveMinutes}m 1-way",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("ROUND-TRIP", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
-                                    Text(
-                                        "$previewRt mi · ${selectedClinic.estDriveMinutes}m 1-way",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "${selectedClinic.name} · ${selectedClinic.state}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (selectedClinic.address.isNotBlank()) {
+                                            Text(
+                                                selectedClinic.address,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFFD0E3D8),
+                                            )
+                                        }
+                                        Text(
+                                            selectedClinic.routeNote,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Gold400,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    OutlinedButton(
+                                        onClick = { openMapsDirections(selectedClinic) },
+                                        border = BorderStroke(1.dp, Gold400),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Default.Map, contentDescription = null, tint = Gold400, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Maps", color = Gold400, style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // 10 Clinics Horizontal Selector
-                    Text("Select Clinic (10 Locations):", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // State Filter + Search across all 51 Dermatology Partners locations
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        listOf(
+                            "ALL" to "All (${state.clinics.size})",
+                            "PA" to "PA ($paCount)",
+                            "DE" to "DE ($deCount)",
+                            "MD" to "MD ($mdCount)",
+                        ).forEach { (code, label) ->
+                            FilterChip(
+                                selected = selectedStateFilter == code,
+                                onClick = { selectedStateFilter = code },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = clinicSearchQuery,
+                        onValueChange = { clinicSearchQuery = it },
+                        placeholder = { Text("Search ${state.clinics.size} clinics (city, street, zip, route)...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (clinicSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { clinicSearchQuery = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Text(
+                        "Select Clinic (${filteredClinics.size} shown, sorted closest to 19508):",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        state.clinics.forEach { c ->
+                        filteredClinics.forEach { c ->
                             val picked = c.id == selectedClinicId
                             Surface(
                                 modifier = Modifier.clickable { selectedClinicId = c.id },
@@ -176,7 +296,7 @@ fun ClinicCommuteScreen(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        "${CommuteMath.roundTripMiles(c.oneWayMiles)} mi RT · ~${c.estDriveMinutes}m",
+                                        "${CommuteMath.roundTripMiles(c.oneWayMiles)} mi RT · ~${c.estDriveMinutes}m · ${c.state}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = FontFamily.Monospace,
                                         color = if (picked) Gold400 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -438,6 +558,84 @@ fun ClinicCommuteScreen(
                                     IconButton(onClick = { viewModel.deleteShift(shift.id) }) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete shift", modifier = Modifier.size(16.dp))
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Complete Dermatology Partners Clinic Directory (PA / DE / MD)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Clinic Directory (${filteredClinics.size} of ${state.clinics.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                "PA ($paCount) · DE ($deCount) · MD ($mdCount) — tap to select for shift",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { showFullDirectory = !showFullDirectory }) {
+                            Text(if (showFullDirectory) "Show Less" else "Show All ${filteredClinics.size}")
+                        }
+                    }
+
+                    val visibleClinics = if (showFullDirectory || clinicSearchQuery.isNotBlank() || selectedStateFilter != "ALL") {
+                        filteredClinics
+                    } else {
+                        filteredClinics.take(10)
+                    }
+
+                    visibleClinics.forEach { c ->
+                        val picked = c.id == selectedClinicId
+                        Surface(
+                            modifier = Modifier.clickable { selectedClinicId = c.id },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (picked) Forest800.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (picked) Gold500 else Color.Transparent),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${c.name} · ${c.state}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (c.address.isNotBlank()) {
+                                        Text(
+                                            c.address,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        "${CommuteMath.roundTripMiles(c.oneWayMiles)} mi RT · ~${c.estDriveMinutes}m 1-way · ${c.routeNote}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Gold500,
+                                    )
+                                }
+                                IconButton(onClick = { openMapsDirections(c) }) {
+                                    Icon(Icons.Default.Map, contentDescription = "Directions to ${c.name}", tint = Forest800)
                                 }
                             }
                         }

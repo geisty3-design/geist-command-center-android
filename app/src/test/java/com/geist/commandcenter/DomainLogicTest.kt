@@ -31,9 +31,17 @@ class DomainLogicTest {
     }
 
     @Test
-    fun seedDataContainsAll18MeritBadgesAnd10Clinics() {
+    fun seedDataContainsAll18MeritBadgesAndAll51ClinicsAcrossPaDeMd() {
         assertEquals(18, SeedData.meritBadges().size)
-        assertEquals(10, SeedData.clinics().size)
+        val clinics = SeedData.clinics()
+        assertEquals(51, clinics.size)
+        assertEquals(40, clinics.count { it.state == "PA" })
+        assertEquals(7, clinics.count { it.state == "DE" })
+        assertEquals(4, clinics.count { it.state == "MD" })
+        val ids = clinics.map { it.id }.toSet()
+        listOf("douglassville", "exeter", "pottstown", "wyomissing", "kutztown", "macungie", "lancaster", "schnecksville", "hanover", "lewisburg").forEach {
+            assertTrue("Expected clinic id $it", ids.contains(it))
+        }
     }
 
     @Test

@@ -112,6 +112,8 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             SeedData.populateIfEmpty(dao)
+            // Always upsert full clinic directory so upgrading installs receive all 51 locations
+            dao.insertClinics(SeedData.clinics())
             seeded.value = true
 
             // Auto-sync live Philly scoreboard in background when online

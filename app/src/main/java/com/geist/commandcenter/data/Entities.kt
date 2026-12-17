@@ -75,6 +75,8 @@ data class ClinicEntity(
     val oneWayMiles: Double,
     val estDriveMinutes: Int,
     val routeNote: String,
+    val address: String = "",
+    val state: String = "PA",
 )
 
 @Entity(tableName = "shifts")

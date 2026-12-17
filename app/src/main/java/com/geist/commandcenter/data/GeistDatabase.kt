@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PhillyTeamEntity::class,
         GoogleAccountEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class GeistDatabase : RoomDatabase() {
@@ -54,6 +54,13 @@ abstract class GeistDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE clinics ADD COLUMN address TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE clinics ADD COLUMN state TEXT NOT NULL DEFAULT 'PA'")
+            }
+        }
+
         @Volatile
         private var INSTANCE: GeistDatabase? = null
 
@@ -64,7 +71,7 @@ abstract class GeistDatabase : RoomDatabase() {
                     GeistDatabase::class.java,
                     "geist_command_center.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }
