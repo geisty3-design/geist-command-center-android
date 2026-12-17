@@ -2,6 +2,8 @@ package com.geist.commandcenter.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.geist.commandcenter.BuildConfig
@@ -11,6 +13,7 @@ import com.geist.commandcenter.data.CouncilEventEntity
 import com.geist.commandcenter.data.DowntimeGameEntity
 import com.geist.commandcenter.data.FamilyItemEntity
 import com.geist.commandcenter.data.GeistDatabase
+import com.geist.commandcenter.data.GoogleAccountEntity
 import com.geist.commandcenter.data.JournalEntryEntity
 import com.geist.commandcenter.data.MbSessionEntity
 import com.geist.commandcenter.data.MeritBadgeEntity
@@ -23,8 +26,14 @@ import com.geist.commandcenter.data.ShiftEntity
 import com.geist.commandcenter.data.VehicleEntity
 import com.geist.commandcenter.data.WeeklyGuardrails
 import com.geist.commandcenter.network.AppUpdater
+import com.geist.commandcenter.network.GmailMessageSummary
+import com.geist.commandcenter.network.GoogleDeviceBridge
+import com.geist.commandcenter.network.GoogleTaskSummary
+import com.geist.commandcenter.network.GoogleWorkspaceRestClient
 import com.geist.commandcenter.network.PhillyLiveSync
+import com.geist.commandcenter.network.PixelGoogleCalendar
 import com.geist.commandcenter.network.ReleaseUpdateInfo
+import com.geist.commandcenter.network.UnifiedGoogleEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +63,16 @@ data class GeistUiState(
     val journalEntries: List<JournalEntryEntity> = emptyList(),
     val downtimeGames: List<DowntimeGameEntity> = emptyList(),
     val phillyTeams: List<PhillyTeamEntity> = emptyList(),
+    val googleAccounts: List<GoogleAccountEntity> = emptyList(),
+)
+
+data class GoogleHubUiState(
+    val syncing: Boolean = false,
+    val pixelCalendars: List<PixelGoogleCalendar> = emptyList(),
+    val unifiedEvents: List<UnifiedGoogleEvent> = emptyList(),
+    val googleTasks: List<GoogleTaskSummary> = emptyList(),
+    val gmailMessages: List<GmailMessageSummary> = emptyList(),
+    val statusMessage: String = "Ready to connect your Pixel Google accounts",
 )
 
 data class UpdateUiState(
@@ -85,6 +104,11 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     private val _phillySyncState = MutableStateFlow(PhillySyncUiState())
     val phillySyncState: StateFlow<PhillySyncUiState> = _phillySyncState.asStateFlow()
 
+    private val _googleHubState = MutableStateFlow(GoogleHubUiState())
+    val googleHubState: StateFlow<GoogleHubUiState> = _phillyOrGoogleHubFlow()
+
+    private fun _phillyOrGoogleHubFlow(): StateFlow<GoogleHubUiState> = _googleHubState.asStateFlow()
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             SeedData.populateIfEmpty(dao)
@@ -93,7 +117,10 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             // Auto-sync live Philly scoreboard in background when online
             refreshPhillyScoresLive(silent = true)
 
-            // Auto-check GitHub Releases on startup (defaults to geisty3-design/geist-command-center-android)
+            // Auto-scan Pixel calendars & connected Google accounts if permission already granted
+            refreshAllGoogleServices(getApplication(), silent = true)
+
+            // Auto-check GitHub Releases on startup
             val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
             val repo = settingsMap["updateRepoSlug"].orEmpty().ifBlank {
                 "geisty3-design/geist-command-center-android"
@@ -129,8 +156,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         dao.observeJournalEntries(),
         dao.observeDowntimeGames(),
         dao.observePhillyTeams(),
-    ) { family, journal, games, teams ->
-        Tuple4(family, journal, games, teams)
+        dao.observeGoogleAccounts(),
+    ) { family, journal, games, teams, gAccounts ->
+        Tuple5(family, journal, games, teams, gAccounts)
     }
 
     val uiState: StateFlow<GeistUiState> = combine(corePart1, corePart2, corePart3) { p1, p2, p3 ->
@@ -149,6 +177,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             journalEntries = p3.second,
             downtimeGames = p3.third,
             phillyTeams = p3.fourth,
+            googleAccounts = p3.fifth,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GeistUiState())
 
@@ -160,6 +189,423 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleTheme(currentlyDark: Boolean) {
         saveSetting("theme", if (currentlyDark) "light" else "dark")
+    }
+
+    // =========================================================================
+    // Multi-Account Google Integration (Pixel Built-In + Full OAuth 2.0 APIs)
+    // =========================================================================
+
+    fun registerPixelGoogleAccount(email: String, defaultRole: String = "Personal") {
+        val clean = email.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getGoogleAccount(clean)
+            if (existing == null) {
+                dao.upsertGoogleAccount(
+                    GoogleAccountEntity(
+                        email = clean,
+                        displayName = clean.substringBefore("@"),
+                        roleLabel = inferAccountRole(clean, defaultRole),
+                        source = "pixel",
+                        accessToken = "",
+                        refreshToken = "",
+                        tokenExpiresAt = 0L,
+                        syncCalendar = true,
+                        syncDrive = true,
+                        syncTasks = true,
+                        syncGmail = true,
+                        addedAt = System.currentTimeMillis(),
+                    )
+                )
+            }
+            refreshAllGoogleServices(getApplication(), silent = false)
+        }
+    }
+
+    private fun inferAccountRole(email: String, fallback: String): String {
+        val lower = email.lowercase()
+        return when {
+            lower.contains("scout") || lower.contains("troop") || lower.contains("frontier") || lower.contains("pack") -> "Scouting / Frontier"
+            lower.contains("derm") || lower.contains("clinic") || lower.contains("work") || lower.contains("med") -> "Work / Clinic"
+            lower.contains("family") -> "Family"
+            else -> fallback
+        }
+    }
+
+    fun cycleGoogleAccountRole(account: GoogleAccountEntity) {
+        val roles = listOf("Personal", "Scouting / Frontier", "Work / Clinic", "Family")
+        val nextRole = roles[(roles.indexOf(account.roleLabel) + 1) % roles.size]
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertGoogleAccount(account.copy(roleLabel = nextRole))
+        }
+    }
+
+    fun toggleGoogleAccountService(account: GoogleAccountEntity, service: String) {
+        val updated = when (service) {
+            "calendar" -> account.copy(syncCalendar = !account.syncCalendar)
+            "drive" -> account.copy(syncDrive = !account.syncDrive)
+            "tasks" -> account.copy(syncTasks = !account.syncTasks)
+            "gmail" -> account.copy(syncGmail = !account.syncGmail)
+            else -> account
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertGoogleAccount(updated)
+            refreshAllGoogleServices(getApplication(), silent = true)
+        }
+    }
+
+    fun removeGoogleAccount(email: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteGoogleAccount(email)
+            refreshAllGoogleServices(getApplication(), silent = true)
+        }
+    }
+
+    fun startGoogleOAuthFlow(context: Context, clientId: String, loginHintEmail: String? = null) {
+        val cleanId = clientId.trim()
+        if (cleanId.isBlank()) {
+            _googleHubState.value = _googleHubState.value.copy(
+                statusMessage = "Paste your Google OAuth Client ID first (expand Setup Guide below)."
+            )
+            return
+        }
+        val verifier = GoogleWorkspaceRestClient.generatePkceVerifier()
+        val challenge = GoogleWorkspaceRestClient.computePkceChallenge(verifier)
+        val stateNonce = UUID.randomUUID().toString().take(12)
+
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertSetting(SettingEntity("googleOAuthClientId", cleanId))
+            dao.upsertSetting(SettingEntity("oauth_pkce_verifier", verifier))
+            dao.upsertSetting(SettingEntity("oauth_pkce_state", stateNonce))
+
+            val authUri = GoogleWorkspaceRestClient.buildAuthorizationUri(
+                clientId = cleanId,
+                codeChallenge = challenge,
+                stateNonce = stateNonce,
+                loginHintEmail = loginHintEmail,
+            )
+            val browserIntent = Intent(Intent.ACTION_VIEW, authUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(browserIntent)
+        }
+    }
+
+    fun handleOAuthRedirectUri(uri: Uri?) {
+        if (uri == null || uri.scheme != "com.geist.commandcenter" || uri.host != "oauth2redirect") return
+        val code = uri.getQueryParameter("code")
+        val err = uri.getQueryParameter("error")
+        if (!err.isNullOrBlank()) {
+            _googleHubState.value = _googleHubState.value.copy(statusMessage = "Google sign-in canceled or declined ($err).")
+            return
+        }
+        if (code.isNullOrBlank()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _googleHubState.value = _googleHubState.value.copy(
+                syncing = true,
+                statusMessage = "Completing Google account authorization...",
+            )
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val clientId = settingsMap["googleOAuthClientId"].orEmpty()
+            val verifier = settingsMap["oauth_pkce_verifier"].orEmpty()
+
+            val res = GoogleWorkspaceRestClient.exchangeAuthCodeForAccount(
+                clientId = clientId,
+                code = code,
+                codeVerifier = verifier,
+            )
+            res.fold(
+                onSuccess = { newAcc ->
+                    val existing = dao.getGoogleAccount(newAcc.email)
+                    val merged = newAcc.copy(
+                        roleLabel = existing?.roleLabel ?: inferAccountRole(newAcc.email, "Personal"),
+                        refreshToken = newAcc.refreshToken.ifBlank { existing?.refreshToken.orEmpty() },
+                    )
+                    dao.upsertGoogleAccount(merged)
+                    _googleHubState.value = _googleHubState.value.copy(
+                        syncing = false,
+                        statusMessage = "Connected ${merged.email} (Calendar, Drive, Tasks & Gmail ready)!",
+                    )
+                    refreshAllGoogleServices(getApplication(), silent = true)
+                },
+                onFailure = { e ->
+                    _googleHubState.value = _googleHubState.value.copy(
+                        syncing = false,
+                        statusMessage = e.message ?: "OAuth token exchange failed.",
+                    )
+                },
+            )
+        }
+    }
+
+    fun refreshAllGoogleServices(context: Context, silent: Boolean = false) {
+        if (_googleHubState.value.syncing) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _googleHubState.value = _googleHubState.value.copy(
+                syncing = true,
+                statusMessage = if (silent) _googleHubState.value.statusMessage else "Syncing all connected Google accounts...",
+            )
+
+            // 1. Discover Pixel on-device Google calendars & auto-register signed-in Google accounts
+            val pixelCalendars = GoogleDeviceBridge.readPixelGoogleCalendars(context)
+            pixelCalendars.map { it.accountEmail }.distinct().forEach { email ->
+                if (dao.getGoogleAccount(email) == null) {
+                    dao.upsertGoogleAccount(
+                        GoogleAccountEntity(
+                            email = email,
+                            displayName = email.substringBefore("@"),
+                            roleLabel = inferAccountRole(email, "Personal"),
+                            source = "pixel",
+                            accessToken = "",
+                            refreshToken = "",
+                            tokenExpiresAt = 0L,
+                            syncCalendar = true,
+                            syncDrive = true,
+                            syncTasks = true,
+                            syncGmail = true,
+                            addedAt = System.currentTimeMillis(),
+                        )
+                    )
+                }
+            }
+
+            val allAccounts = dao.getAllGoogleAccounts()
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val clientId = settingsMap["googleOAuthClientId"].orEmpty()
+
+            val enabledCalEmails = allAccounts.filter { it.syncCalendar }.map { it.email }.toSet()
+            val mergedEvents = mutableListOf<UnifiedGoogleEvent>()
+            mergedEvents.addAll(GoogleDeviceBridge.readUpcomingPixelEvents(context, enabledCalEmails))
+
+            val allTasks = mutableListOf<GoogleTaskSummary>()
+            val allGmail = mutableListOf<GmailMessageSummary>()
+
+            for (acc in allAccounts) {
+                if (acc.source == "oauth" && acc.accessToken.isNotBlank()) {
+                    val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, acc)
+                    if (fresh != null) {
+                        if (fresh.accessToken != acc.accessToken) {
+                            dao.upsertGoogleAccount(fresh)
+                        }
+                        if (fresh.syncCalendar && pixelCalendars.none { it.accountEmail.equals(fresh.email, ignoreCase = true) }) {
+                            mergedEvents.addAll(GoogleWorkspaceRestClient.fetchCalendarEvents(fresh, fresh.accessToken))
+                        }
+                        if (fresh.syncTasks) {
+                            allTasks.addAll(GoogleWorkspaceRestClient.fetchOpenTasks(fresh, fresh.accessToken))
+                        }
+                        if (fresh.syncGmail) {
+                            allGmail.addAll(GoogleWorkspaceRestClient.fetchRecentGmailThreads(fresh, fresh.accessToken))
+                        }
+                    }
+                }
+            }
+
+            val sortedEvents = mergedEvents.sortedBy { it.startMillis }.distinctBy { "${it.accountEmail}|${it.title}|${it.dateIso}|${it.timeLabel}" }
+            val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+            val summary = when {
+                allAccounts.isEmpty() -> "Tap 'Link Pixel Account' or 'Scan Pixel Calendars' to connect your Google accounts."
+                else -> "Synced ${allAccounts.size} Google account${if (allAccounts.size == 1) "" else "s"} at $stamp (${sortedEvents.size} events)"
+            }
+
+            _googleHubState.value = GoogleHubUiState(
+                syncing = false,
+                pixelCalendars = pixelCalendars,
+                unifiedEvents = sortedEvents,
+                googleTasks = allTasks,
+                gmailMessages = allGmail,
+                statusMessage = summary,
+            )
+        }
+    }
+
+    fun pushAllSchedulesToPixelCalendar(context: Context, calendar: PixelGoogleCalendar) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = uiState.value
+            val badgeMap = current.meritBadges.associateBy { it.id }
+            val clinicMap = current.clinics.associateBy { it.id }
+            var count = 0
+
+            current.mbSessions.forEach { s ->
+                val bName = badgeMap[s.badgeId]?.name ?: s.badgeId
+                val res = GoogleDeviceBridge.insertEventIntoPixelCalendar(
+                    context = context,
+                    calendarId = calendar.id,
+                    title = "MB Counseling: $bName — ${s.scoutName} (${s.format})",
+                    description = "Geist Command Center Merit Badge Session. ${s.notes}",
+                    location = s.locationOrLink,
+                    dateIso = s.dateIso,
+                    startTime24 = s.startTime,
+                    endTime24 = s.endTime.ifBlank { "19:30" },
+                    reminderMinutesBefore = 20,
+                )
+                if (res.isSuccess) count++
+            }
+
+            current.shifts.forEach { sh ->
+                val cName = clinicMap[sh.clinicId]?.name ?: sh.clinicId
+                val res = GoogleDeviceBridge.insertEventIntoPixelCalendar(
+                    context = context,
+                    calendarId = calendar.id,
+                    title = "Dermatology Partners — $cName Shift",
+                    description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (${sh.roundTripMiles} mi RT). ${sh.notes}",
+                    location = "Dermatology Partners $cName",
+                    dateIso = sh.dateIso,
+                    startTime24 = sh.startTime,
+                    endTime24 = sh.endTime,
+                    reminderMinutesBefore = 45,
+                )
+                if (res.isSuccess) count++
+            }
+
+            _googleHubState.value = _googleHubState.value.copy(
+                statusMessage = "Pushed $count sessions & shifts to ${calendar.accountEmail} (${calendar.displayName})!"
+            )
+            refreshAllGoogleServices(context, silent = true)
+        }
+    }
+
+    fun saveSyncBackupToSafUri(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+                val payload = GoogleDeviceBridge.exportUniversalSyncJson(uiState.value)
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(payload.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Unable to write to chosen Google Drive file.")
+                dao.upsertSetting(SettingEntity("persistedDriveUri", uri.toString()))
+                val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                dao.upsertSetting(SettingEntity("lastDriveSyncLabel", "Synced to Pixel Google Drive at $stamp"))
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "Saved full Command Center backup to Google Drive ($stamp)!"
+                )
+            }.onFailure { err ->
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = err.message ?: "Google Drive save failed."
+                )
+            }
+        }
+    }
+
+    fun quickSyncToPersistedDriveUri(context: Context): Boolean {
+        val uriStr = uiState.value.settings["persistedDriveUri"].orEmpty()
+        if (uriStr.isBlank()) return false
+        saveSyncBackupToSafUri(context, Uri.parse(uriStr))
+        return true
+    }
+
+    fun restoreSyncBackupFromSafUri(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: throw IllegalStateException("Could not read selected Google Drive backup.")
+                val imported = GoogleDeviceBridge.importUniversalSyncJson(dao, json)
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "Merged $imported records from Google Drive backup!"
+                )
+            }.onFailure { err ->
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = err.message ?: "Google Drive restore failed."
+                )
+            }
+        }
+    }
+
+    fun pushCloudDriveOAuth(account: GoogleAccountEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account)
+            if (fresh == null) {
+                _googleHubState.value = _googleHubState.value.copy(statusMessage = "Authorize ${account.email} with OAuth first.")
+                return@launch
+            }
+            val payload = GoogleDeviceBridge.exportUniversalSyncJson(uiState.value)
+            GoogleWorkspaceRestClient.uploadSyncBackupToDrive(fresh.accessToken, payload).fold(
+                onSuccess = {
+                    val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                    _googleHubState.value = _googleHubState.value.copy(
+                        statusMessage = "Synced ${GoogleWorkspaceRestClient.SYNC_FILENAME} to ${account.email} Drive ($stamp)!"
+                    )
+                },
+                onFailure = { e ->
+                    _googleHubState.value = _googleHubState.value.copy(statusMessage = e.message ?: "Drive upload failed.")
+                },
+            )
+        }
+    }
+
+    fun pullCloudDriveOAuth(account: GoogleAccountEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account)
+            if (fresh == null) {
+                _googleHubState.value = _googleHubState.value.copy(statusMessage = "Authorize ${account.email} with OAuth first.")
+                return@launch
+            }
+            GoogleWorkspaceRestClient.downloadSyncBackupFromDrive(fresh.accessToken).fold(
+                onSuccess = { json ->
+                    val count = GoogleDeviceBridge.importUniversalSyncJson(dao, json)
+                    _googleHubState.value = _googleHubState.value.copy(
+                        statusMessage = "Pulled & merged $count records from ${account.email} Drive!"
+                    )
+                },
+                onFailure = { e ->
+                    _googleHubState.value = _googleHubState.value.copy(statusMessage = e.message ?: "Drive pull failed.")
+                },
+            )
+        }
+    }
+
+    fun importGoogleTaskIntoLane(task: GoogleTaskSummary, lane: String) {
+        addFamilyItem(
+            lane = lane,
+            title = task.title,
+            subtag = "Google Tasks (${task.accountEmail.substringBefore("@")})",
+            dueDateIso = task.dueIso,
+            notes = task.notes,
+        )
+        _googleHubState.value = _googleHubState.value.copy(
+            statusMessage = "Imported '${task.title}' into Family & Support Hub!"
+        )
+    }
+
+    fun completeRemoteGoogleTask(task: GoogleTaskSummary) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val acc = dao.getGoogleAccount(task.accountEmail) ?: return@launch
+            val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, acc) ?: return@launch
+            GoogleWorkspaceRestClient.completeGoogleTask(fresh.accessToken, task.id).onSuccess {
+                _googleHubState.value = _googleHubState.value.copy(
+                    googleTasks = _googleHubState.value.googleTasks.filterNot { it.id == task.id },
+                    statusMessage = "Completed '${task.title}' on ${task.accountEmail}!",
+                )
+            }
+        }
+    }
+
+    fun pushOpenFamilyTasksToGoogleTasks(account: GoogleAccountEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account)
+            if (fresh == null) {
+                _googleHubState.value = _googleHubState.value.copy(statusMessage = "Authorize ${account.email} with OAuth first.")
+                return@launch
+            }
+            val openItems = uiState.value.familyItems.filter { !it.completed }
+            var pushed = 0
+            openItems.forEach { item ->
+                val res = GoogleWorkspaceRestClient.createGoogleTask(
+                    accessToken = fresh.accessToken,
+                    title = "[${item.lane.uppercase()}] ${item.title}",
+                    notes = item.notes,
+                    dueDateIso = item.dueDateIso,
+                )
+                if (res.isSuccess) pushed++
+            }
+            _googleHubState.value = _googleHubState.value.copy(
+                statusMessage = "Pushed $pushed Family Hub items to ${account.email} Google Tasks!"
+            )
+            refreshAllGoogleServices(getApplication(), silent = true)
+        }
     }
 
     // Live Philly Sports Auto-Sync
@@ -534,5 +980,4 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
-private data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)

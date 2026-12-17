@@ -157,4 +157,20 @@ interface GeistDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPhillyTeams(teams: List<PhillyTeamEntity>)
+
+    // Multi-Account Google Connections
+    @Query("SELECT * FROM google_accounts ORDER BY addedAt ASC")
+    fun observeGoogleAccounts(): Flow<List<GoogleAccountEntity>>
+
+    @Query("SELECT * FROM google_accounts ORDER BY addedAt ASC")
+    suspend fun getAllGoogleAccounts(): List<GoogleAccountEntity>
+
+    @Query("SELECT * FROM google_accounts WHERE email = :email LIMIT 1")
+    suspend fun getGoogleAccount(email: String): GoogleAccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoogleAccount(account: GoogleAccountEntity)
+
+    @Query("DELETE FROM google_accounts WHERE email = :email")
+    suspend fun deleteGoogleAccount(email: String)
 }

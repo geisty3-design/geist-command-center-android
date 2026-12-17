@@ -167,6 +167,22 @@ data class PhillyTeamEntity(
     val notes: String,
 )
 
+@Entity(tableName = "google_accounts")
+data class GoogleAccountEntity(
+    @PrimaryKey val email: String,
+    val displayName: String,
+    val roleLabel: String, // Personal | Scouting / Frontier | Work / Clinic | Family
+    val source: String, // pixel | oauth
+    val accessToken: String,
+    val refreshToken: String,
+    val tokenExpiresAt: Long,
+    val syncCalendar: Boolean,
+    val syncDrive: Boolean,
+    val syncTasks: Boolean,
+    val syncGmail: Boolean,
+    val addedAt: Long,
+)
+
 // Domain helpers — pure Kotlin for clean unit testing
 
 data class GuardrailRule(

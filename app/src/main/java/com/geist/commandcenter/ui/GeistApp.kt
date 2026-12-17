@@ -6,15 +6,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
@@ -25,6 +24,8 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,6 +66,7 @@ import com.geist.commandcenter.ui.screens.ClinicCommuteScreen
 import com.geist.commandcenter.ui.screens.DowntimeLockerScreen
 import com.geist.commandcenter.ui.screens.DowntimeQuickSheetContent
 import com.geist.commandcenter.ui.screens.FamilyHubScreen
+import com.geist.commandcenter.ui.screens.GoogleHubScreen
 import com.geist.commandcenter.ui.screens.WeeklyRhythmScreen
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
@@ -88,6 +90,7 @@ fun GeistApp(
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(GeistTab.RHYTHM) }
+    var showGoogleHub by remember { mutableStateOf(false) }
     var showQuickLockerSheet by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
 
@@ -108,7 +111,10 @@ fun GeistApp(
                     navigationIconContentColor = Gold400,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { activeTab = GeistTab.RHYTHM }) {
+                    IconButton(onClick = {
+                        showGoogleHub = false
+                        activeTab = GeistTab.RHYTHM
+                    }) {
                         Icon(Icons.Default.Explore, contentDescription = "Geist Command Center")
                     }
                 },
@@ -120,14 +126,31 @@ fun GeistApp(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} · Frontier District · 19508",
+                            text = "v${BuildConfig.VERSION_NAME} · ${state.googleAccounts.size} Google Acct${if (state.googleAccounts.size == 1) "" else "s"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFD5E6DC),
                         )
                     }
                 },
                 actions = {
-                    if (activeTab != GeistTab.LOCKER) {
+                    // Multi-Account Google Workspace & Pixel Hub button with account count badge
+                    IconButton(onClick = { showGoogleHub = !showGoogleHub }) {
+                        if (state.googleAccounts.isNotEmpty()) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = Gold500, contentColor = Color(0xFF14221B)) {
+                                        Text("${state.googleAccounts.size}")
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.AccountCircle, contentDescription = "Google Accounts Hub")
+                            }
+                        } else {
+                            Icon(Icons.Default.AccountCircle, contentDescription = "Connect Google Accounts")
+                        }
+                    }
+
+                    if (activeTab != GeistTab.LOCKER && !showGoogleHub) {
                         IconButton(onClick = { showQuickLockerSheet = true }) {
                             Icon(Icons.Default.SportsEsports, contentDescription = "Quick Downtime Locker")
                         }
@@ -148,8 +171,11 @@ fun GeistApp(
             NavigationBar {
                 GeistTab.entries.forEach { tab ->
                     NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = { activeTab = tab },
+                        selected = !showGoogleHub && activeTab == tab,
+                        onClick = {
+                            showGoogleHub = false
+                            activeTab = tab
+                        },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
                         label = { Text(tab.label, maxLines = 1) },
                     )
@@ -193,6 +219,12 @@ fun GeistApp(
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                 if (!state.isReady) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                } else if (showGoogleHub) {
+                    GoogleHubScreen(
+                        state = state,
+                        viewModel = viewModel,
+                        onClose = { showGoogleHub = false },
+                    )
                 } else {
                     when (activeTab) {
                         GeistTab.RHYTHM -> WeeklyRhythmScreen(state = state, viewModel = viewModel)
@@ -217,6 +249,7 @@ fun GeistApp(
                 viewModel = viewModel,
                 onOpenFullLocker = {
                     showQuickLockerSheet = false
+                    showGoogleHub = false
                     activeTab = GeistTab.LOCKER
                 },
             )
@@ -243,15 +276,14 @@ fun GeistApp(
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
-                        "Checks your GitHub Releases repo automatically on startup and downloads signed updates while keeping all Room SQLite data intact.",
+                        "Checks your GitHub Releases repo automatically on startup and downloads signed updates while keeping all Room SQLite data & Google account connections intact.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = repoInput,
                         onValueChange = { repoInput = it },
-                        label = { Text("GitHub Repo (owner/geist-command-center)") },
-                        placeholder = { Text("e.g. username/geist-command-center") },
+                        label = { Text("GitHub Repo (owner/geist-command-center-android)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )

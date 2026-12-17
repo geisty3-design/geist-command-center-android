@@ -1,0 +1,538 @@
+package com.geist.commandcenter.network
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.CalendarContract
+import androidx.core.content.ContextCompat
+import com.geist.commandcenter.data.CouncilEventEntity
+import com.geist.commandcenter.data.DowntimeGameEntity
+import com.geist.commandcenter.data.FamilyItemEntity
+import com.geist.commandcenter.data.GeistDao
+import com.geist.commandcenter.data.JournalEntryEntity
+import com.geist.commandcenter.data.MbSessionEntity
+import com.geist.commandcenter.data.PhillyTeamEntity
+import com.geist.commandcenter.data.ScoutProgressEntity
+import com.geist.commandcenter.data.ShiftEntity
+import com.geist.commandcenter.ui.GeistUiState
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.TimeZone
+
+data class PixelGoogleCalendar(
+    val id: Long,
+    val accountEmail: String,
+    val displayName: String,
+    val colorInt: Int,
+    val isPrimary: Boolean,
+    val canWrite: Boolean,
+)
+
+data class UnifiedGoogleEvent(
+    val id: String,
+    val accountEmail: String,
+    val calendarName: String,
+    val title: String,
+    val startMillis: Long,
+    val endMillis: Long,
+    val dateIso: String,
+    val timeLabel: String,
+    val location: String,
+    val source: String, // pixel | oauth
+)
+
+object GoogleDeviceBridge {
+    private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
+
+    fun hasCalendarReadPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    fun hasCalendarWritePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    fun readPixelGoogleCalendars(context: Context): List<PixelGoogleCalendar> {
+        if (!hasCalendarReadPermission(context)) return emptyList()
+
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.CALENDAR_COLOR,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+            CalendarContract.Calendars.VISIBLE,
+        )
+
+        val result = mutableListOf<PixelGoogleCalendar>()
+        runCatching {
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${CalendarContract.Calendars.ACCOUNT_NAME} ASC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    val accountName = cursor.getString(1).orEmpty()
+                    val accountType = cursor.getString(2).orEmpty()
+                    val displayName = cursor.getString(3).orEmpty().ifBlank { accountName }
+                    val color = cursor.getInt(4)
+                    val isPrimary = cursor.getInt(5) == 1 || accountName.equals(displayName, ignoreCase = true)
+                    val access = cursor.getInt(6)
+                    val canWrite = access >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
+
+                    // Prioritize signed-in Google accounts (com.google) plus any visible user calendar
+                    if (accountType == "com.google" || accountName.contains("@")) {
+                        result.add(
+                            PixelGoogleCalendar(
+                                id = id,
+                                accountEmail = accountName,
+                                displayName = displayName,
+                                colorInt = color,
+                                isPrimary = isPrimary,
+                                canWrite = canWrite,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    fun readUpcomingPixelEvents(
+        context: Context,
+        enabledAccounts: Set<String>,
+        daysAhead: Long = 14,
+    ): List<UnifiedGoogleEvent> {
+        if (!hasCalendarReadPermission(context)) return emptyList()
+
+        val now = System.currentTimeMillis()
+        val end = now + daysAhead * 24L * 60L * 60L * 1000L
+
+        val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        ContentUris.appendId(builder, now - 12L * 60L * 60L * 1000L)
+        ContentUris.appendId(builder, end)
+
+        val projection = arrayOf(
+            CalendarContract.Instances.EVENT_ID,
+            CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.BEGIN,
+            CalendarContract.Instances.END,
+            CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.EVENT_LOCATION,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+        )
+
+        val zone = ZoneId.systemDefault()
+        val events = mutableListOf<UnifiedGoogleEvent>()
+
+        runCatching {
+            context.contentResolver.query(
+                builder.build(),
+                projection,
+                null,
+                null,
+                "${CalendarContract.Instances.BEGIN} ASC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val eventId = cursor.getLong(0)
+                    val title = cursor.getString(1).orEmpty().ifBlank { "(Busy)" }
+                    val begin = cursor.getLong(2)
+                    val finish = cursor.getLong(3)
+                    val allDay = cursor.getInt(4) == 1
+                    val location = cursor.getString(5).orEmpty()
+                    val accountEmail = cursor.getString(6).orEmpty()
+                    val accountType = cursor.getString(7).orEmpty()
+                    val calName = cursor.getString(8).orEmpty()
+
+                    if (accountType != "com.google" && !accountEmail.contains("@")) continue
+                    if (enabledAccounts.isNotEmpty() && !enabledAccounts.contains(accountEmail)) continue
+
+                    val zdt = Instant.ofEpochMilli(begin).atZone(zone)
+                    val dateIso = zdt.toLocalDate().toString()
+                    val timeLabel = if (allDay) "All day" else zdt.toLocalTime().format(timeFmt)
+
+                    events.add(
+                        UnifiedGoogleEvent(
+                            id = "pixel-$eventId-$begin",
+                            accountEmail = accountEmail,
+                            calendarName = calName,
+                            title = title,
+                            startMillis = begin,
+                            endMillis = finish,
+                            dateIso = dateIso,
+                            timeLabel = timeLabel,
+                            location = location,
+                            source = "pixel",
+                        )
+                    )
+                }
+            }
+        }
+        return events.take(80)
+    }
+
+    fun insertEventIntoPixelCalendar(
+        context: Context,
+        calendarId: Long,
+        title: String,
+        description: String,
+        location: String,
+        dateIso: String,
+        startTime24: String,
+        endTime24: String,
+        reminderMinutesBefore: Int = 25,
+    ): Result<Long> = runCatching {
+        require(hasCalendarWritePermission(context)) { "Grant Calendar permission first." }
+        val zone = ZoneId.systemDefault()
+        val date = LocalDate.parse(dateIso)
+        val sTime = runCatching { LocalTime.parse(startTime24) }.getOrDefault(LocalTime.of(8, 0))
+        val eTime = runCatching { LocalTime.parse(endTime24) }.getOrDefault(sTime.plusHours(1))
+
+        val startMillis = date.atTime(sTime).atZone(zone).toInstant().toEpochMilli()
+        val endMillis = date.atTime(eTime).atZone(zone).toInstant().toEpochMilli().coerceAtLeast(startMillis + 30 * 60_000L)
+
+        val values = ContentValues().apply {
+            put(CalendarContract.Events.DTSTART, startMillis)
+            put(CalendarContract.Events.DTEND, endMillis)
+            put(CalendarContract.Events.TITLE, title)
+            put(CalendarContract.Events.DESCRIPTION, description)
+            put(CalendarContract.Events.EVENT_LOCATION, location)
+            put(CalendarContract.Events.CALENDAR_ID, calendarId)
+            put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+        }
+
+        val uri: Uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+            ?: throw IllegalStateException("Calendar provider declined insert.")
+        val eventId = ContentUris.parseId(uri)
+
+        if (reminderMinutesBefore > 0) {
+            val remValues = ContentValues().apply {
+                put(CalendarContract.Reminders.MINUTES, reminderMinutesBefore)
+                put(CalendarContract.Reminders.EVENT_ID, eventId)
+                put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+            }
+            runCatching {
+                context.contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, remValues)
+            }
+        }
+        eventId
+    }
+
+    // Cross-Device Universal JSON Sync (100% compatible between Pixel Native App & Web PWA!)
+    fun exportUniversalSyncJson(state: GeistUiState): String {
+        val root = JSONObject()
+        root.put("schemaVersion", 1)
+        root.put("exportedAt", Instant.now().toString())
+
+        val settingsObj = JSONObject()
+        state.settings.forEach { (k, v) ->
+            if (!k.startsWith("oauth_")) settingsObj.put(k, v)
+        }
+        root.put("settings", settingsObj)
+
+        root.put("mbSessions", JSONArray().apply {
+            state.mbSessions.forEach { s ->
+                put(JSONObject().apply {
+                    put("id", s.id)
+                    put("date", s.dateIso)
+                    put("start_time", s.startTime)
+                    put("end_time", s.endTime)
+                    put("scout_name", s.scoutName)
+                    put("badge_id", s.badgeId)
+                    put("format", s.format)
+                    put("location_or_link", s.locationOrLink)
+                    put("notes", s.notes)
+                })
+            }
+        })
+
+        root.put("scoutProgress", JSONArray().apply {
+            state.scoutProgress.forEach { p ->
+                put(JSONObject().apply {
+                    put("id", p.id)
+                    put("badge_id", p.badgeId)
+                    put("scout_name", p.scoutName)
+                    put("troop", p.troop)
+                    put("status", p.status)
+                    put("prereqs_done", JSONArray(p.doneList()))
+                    put("notes", p.notes)
+                    put("updated_at_ms", p.updatedAt)
+                })
+            }
+        })
+
+        root.put("councilEvents", JSONArray().apply {
+            state.councilEvents.forEach { e ->
+                put(JSONObject().apply {
+                    put("id", e.id)
+                    put("title", e.title)
+                    put("date", e.dateIso)
+                    put("time", e.time)
+                    put("location", e.location)
+                    put("district", e.district)
+                    put("role_tag", e.roleTag)
+                    put("notes", e.notes)
+                })
+            }
+        })
+
+        root.put("shifts", JSONArray().apply {
+            state.shifts.forEach { s ->
+                put(JSONObject().apply {
+                    put("id", s.id)
+                    put("date", s.dateIso)
+                    put("clinic_id", s.clinicId)
+                    put("start_time", s.startTime)
+                    put("end_time", s.endTime)
+                    put("buffer_minutes", s.bufferMinutes)
+                    put("vehicle_id", s.vehicleId)
+                    put("round_trip_miles", s.roundTripMiles)
+                    put("leave_by", s.leaveBy)
+                    put("mileage_applied", s.mileageApplied)
+                    put("notes", s.notes)
+                })
+            }
+        })
+
+        root.put("familyItems", JSONArray().apply {
+            state.familyItems.forEach { f ->
+                put(JSONObject().apply {
+                    put("id", f.id)
+                    put("lane", f.lane)
+                    put("title", f.title)
+                    put("subtag", f.subtag)
+                    put("due_date", f.dueDateIso)
+                    put("completed", f.completed)
+                    put("notes", f.notes)
+                })
+            }
+        })
+
+        root.put("journalEntries", JSONArray().apply {
+            state.journalEntries.forEach { j ->
+                put(JSONObject().apply {
+                    put("id", j.id)
+                    put("entry_date", j.entryDateIso)
+                    put("mode", j.mode)
+                    put("prompt_1", j.prompt1)
+                    put("prompt_2", j.prompt2)
+                    put("prompt_3", j.prompt3)
+                    put("prompt_4", j.prompt4)
+                    put("prompt_5", j.prompt5)
+                })
+            }
+        })
+
+        root.put("downtimeGames", JSONArray().apply {
+            state.downtimeGames.forEach { g ->
+                put(JSONObject().apply {
+                    put("id", g.id)
+                    put("title", g.title)
+                    put("mode_label", g.modeLabel)
+                    put("team_name", g.teamName)
+                    put("season_label", g.seasonLabel)
+                    put("record", g.record)
+                    put("notes", g.notes)
+                })
+            }
+        })
+
+        root.put("phillyTeams", JSONArray().apply {
+            state.phillyTeams.forEach { t ->
+                put(JSONObject().apply {
+                    put("id", t.id)
+                    put("name", t.name)
+                    put("league", t.league)
+                    put("record", t.record)
+                    put("last_score", t.lastScore)
+                    put("next_game", t.nextGame)
+                    put("notes", t.notes)
+                })
+            }
+        })
+
+        return root.toString(2)
+    }
+
+    suspend fun importUniversalSyncJson(dao: GeistDao, jsonStr: String): Int {
+        val root = JSONObject(jsonStr)
+        var importedItems = 0
+        val nowMs = System.currentTimeMillis()
+
+        root.optJSONArray("mbSessions")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                dao.upsertMbSession(
+                    MbSessionEntity(
+                        id = o.optString("id"),
+                        dateIso = o.optString("date"),
+                        startTime = o.optString("start_time"),
+                        endTime = o.optString("end_time"),
+                        scoutName = o.optString("scout_name"),
+                        badgeId = o.optString("badge_id"),
+                        format = o.optString("format", "Virtual"),
+                        locationOrLink = o.optString("location_or_link"),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("scoutProgress")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val prereqsArr = o.optJSONArray("prereqs_done") ?: JSONArray()
+                val prereqs = (0 until prereqsArr.length()).map { prereqsArr.optString(it) }
+                dao.upsertScoutProgress(
+                    ScoutProgressEntity(
+                        id = o.optString("id"),
+                        badgeId = o.optString("badge_id"),
+                        scoutName = o.optString("scout_name"),
+                        troop = o.optString("troop"),
+                        status = o.optString("status", "Counseling"),
+                        prereqsDonePipe = prereqs.joinToString("||"),
+                        notes = o.optString("notes"),
+                        updatedAt = o.optLong("updated_at_ms", nowMs),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("councilEvents")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                dao.upsertCouncilEvent(
+                    CouncilEventEntity(
+                        id = o.optString("id"),
+                        title = o.optString("title"),
+                        dateIso = o.optString("date"),
+                        time = o.optString("time"),
+                        location = o.optString("location"),
+                        district = o.optString("district", "Frontier"),
+                        roleTag = o.optString("role_tag"),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("shifts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                dao.upsertShift(
+                    ShiftEntity(
+                        id = o.optString("id"),
+                        dateIso = o.optString("date"),
+                        clinicId = o.optString("clinic_id"),
+                        startTime = o.optString("start_time"),
+                        endTime = o.optString("end_time"),
+                        bufferMinutes = o.optInt("buffer_minutes", 15),
+                        vehicleId = o.optString("vehicle_id", "kia-2023"),
+                        roundTripMiles = o.optDouble("round_trip_miles", 0.0),
+                        leaveBy = o.optString("leave_by"),
+                        mileageApplied = o.optBoolean("mileage_applied", false),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("familyItems")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                dao.upsertFamilyItem(
+                    FamilyItemEntity(
+                        id = o.optString("id"),
+                        lane = o.optString("lane", "alyssa"),
+                        title = o.optString("title"),
+                        subtag = o.optString("subtag"),
+                        dueDateIso = o.optString("due_date"),
+                        completed = o.optBoolean("completed", false),
+                        notes = o.optString("notes"),
+                        createdAt = nowMs,
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("journalEntries")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val dateIso = o.optString("entry_date")
+                val mode = o.optString("mode", "morning")
+                val existing = dao.getJournalEntry(dateIso, mode)
+                dao.upsertJournalEntry(
+                    JournalEntryEntity(
+                        id = existing?.id ?: o.optString("id"),
+                        entryDateIso = dateIso,
+                        mode = mode,
+                        prompt1 = o.optString("prompt_1", o.optString("p1")),
+                        prompt2 = o.optString("prompt_2", o.optString("p2")),
+                        prompt3 = o.optString("prompt_3", o.optString("p3")),
+                        prompt4 = o.optString("prompt_4", o.optString("p4")),
+                        prompt5 = o.optString("prompt_5", o.optString("p5")),
+                        updatedAt = nowMs,
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("downtimeGames")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                dao.upsertDowntimeGame(
+                    DowntimeGameEntity(
+                        id = o.optString("id"),
+                        title = o.optString("title"),
+                        modeLabel = o.optString("mode_label"),
+                        teamName = o.optString("team_name"),
+                        seasonLabel = o.optString("season_label"),
+                        record = o.optString("record"),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("phillyTeams")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                dao.upsertPhillyTeam(
+                    PhillyTeamEntity(
+                        id = o.optString("id"),
+                        name = o.optString("name"),
+                        league = o.optString("league"),
+                        record = o.optString("record"),
+                        lastScore = o.optString("last_score"),
+                        nextGame = o.optString("next_game"),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        return importedItems
+    }
+}

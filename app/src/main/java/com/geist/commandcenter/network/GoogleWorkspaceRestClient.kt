@@ -1,0 +1,448 @@
+package com.geist.commandcenter.network
+
+import android.net.Uri
+import android.util.Base64
+import com.geist.commandcenter.data.GoogleAccountEntity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+data class GoogleTaskSummary(
+    val id: String,
+    val taskListId: String,
+    val accountEmail: String,
+    val title: String,
+    val notes: String,
+    val dueIso: String,
+    val completed: Boolean,
+)
+
+data class GmailMessageSummary(
+    val id: String,
+    val threadId: String,
+    val accountEmail: String,
+    val subject: String,
+    val from: String,
+    val snippet: String,
+    val dateLabel: String,
+)
+
+object GoogleWorkspaceRestClient {
+    const val REDIRECT_URI = "com.geist.commandcenter://oauth2redirect"
+    const val SYNC_FILENAME = "geist-command-center-sync.json"
+
+    private val SCOPES = listOf(
+        "openid",
+        "email",
+        "profile",
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/drive.file",
+        "https://www.googleapis.com/auth/tasks",
+        "https://www.googleapis.com/auth/gmail.readonly",
+    ).joinToString(" ")
+
+    private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
+
+    fun generatePkceVerifier(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    fun computePkceChallenge(verifier: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    fun buildAuthorizationUri(
+        clientId: String,
+        codeChallenge: String,
+        stateNonce: String,
+        loginHintEmail: String? = null,
+    ): Uri {
+        val builder = Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
+            .appendQueryParameter("client_id", clientId.trim())
+            .appendQueryParameter("redirect_uri", REDIRECT_URI)
+            .appendQueryParameter("response_type", "code")
+            .appendQueryParameter("scope", SCOPES)
+            .appendQueryParameter("code_challenge", codeChallenge)
+            .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("access_type", "offline")
+            .appendQueryParameter("prompt", "select_account consent")
+            .appendQueryParameter("state", stateNonce)
+        if (!loginHintEmail.isNullOrBlank()) {
+            builder.appendQueryParameter("login_hint", loginHintEmail.trim())
+        }
+        return builder.build()
+    }
+
+    fun exchangeAuthCodeForAccount(
+        clientId: String,
+        code: String,
+        codeVerifier: String,
+        defaultRole: String = "Personal",
+    ): Result<GoogleAccountEntity> = runCatching {
+        val form = mapOf(
+            "client_id" to clientId.trim(),
+            "code" to code,
+            "code_verifier" to codeVerifier,
+            "grant_type" to "authorization_code",
+            "redirect_uri" to REDIRECT_URI,
+        )
+        val tokenJson = JSONObject(httpFormPost("https://oauth2.googleapis.com/token", form))
+        val accessToken = tokenJson.getString("access_token")
+        val refreshToken = tokenJson.optString("refresh_token", "")
+        val expiresIn = tokenJson.optLong("expires_in", 3600L)
+        val expiresAt = System.currentTimeMillis() + expiresIn * 1000L
+
+        val userInfo = JSONObject(
+            httpApiRequest("GET", "https://www.googleapis.com/oauth2/v3/userinfo", accessToken)
+        )
+        val email = userInfo.getString("email")
+        val name = userInfo.optString("name", email)
+
+        GoogleAccountEntity(
+            email = email,
+            displayName = name,
+            roleLabel = defaultRole,
+            source = "oauth",
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            tokenExpiresAt = expiresAt,
+            syncCalendar = true,
+            syncDrive = true,
+            syncTasks = true,
+            syncGmail = true,
+            addedAt = System.currentTimeMillis(),
+        )
+    }
+
+    fun ensureFreshAccessToken(
+        clientId: String,
+        account: GoogleAccountEntity,
+    ): GoogleAccountEntity? {
+        if (account.accessToken.isBlank()) return null
+        if (System.currentTimeMillis() < account.tokenExpiresAt - 60_000L) return account
+        if (account.refreshToken.isBlank() || clientId.isBlank()) return null
+
+        return runCatching {
+            val form = mapOf(
+                "client_id" to clientId.trim(),
+                "refresh_token" to account.refreshToken,
+                "grant_type" to "refresh_token",
+            )
+            val json = JSONObject(httpFormPost("https://oauth2.googleapis.com/token", form))
+            val newToken = json.getString("access_token")
+            val expiresIn = json.optLong("expires_in", 3600L)
+            account.copy(
+                accessToken = newToken,
+                tokenExpiresAt = System.currentTimeMillis() + expiresIn * 1000L,
+            )
+        }.getOrNull()
+    }
+
+    // 1. Google Calendar v3
+    fun fetchCalendarEvents(account: GoogleAccountEntity, accessToken: String): List<UnifiedGoogleEvent> =
+        runCatching {
+            val timeMin = URLEncoder.encode(Instant.now().minusSeconds(3600 * 12).toString(), "UTF-8")
+            val timeMax = URLEncoder.encode(Instant.now().plusSeconds(3600 * 24 * 14).toString(), "UTF-8")
+            val url = "https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=25&timeMin=$timeMin&timeMax=$timeMax"
+            val json = JSONObject(httpApiRequest("GET", url, accessToken))
+            val items = json.optJSONArray("items") ?: JSONArray()
+            val zone = ZoneId.systemDefault()
+            val list = mutableListOf<UnifiedGoogleEvent>()
+
+            for (i in 0 until items.length()) {
+                val ev = items.optJSONObject(i) ?: continue
+                val id = ev.optString("id")
+                val summary = ev.optString("summary", "(Busy)")
+                val loc = ev.optString("location", "")
+                val startObj = ev.optJSONObject("start")
+                val dtStr = startObj?.optString("dateTime").orEmpty()
+                val dStr = startObj?.optString("date").orEmpty()
+
+                val (dateIso, timeLbl, millis) = if (dtStr.isNotBlank()) {
+                    val inst = Instant.parse(dtStr)
+                    val zdt = inst.atZone(zone)
+                    Triple(zdt.toLocalDate().toString(), zdt.toLocalTime().format(timeFmt), inst.toEpochMilli())
+                } else {
+                    val ld = LocalDate.parse(dStr)
+                    Triple(dStr, "All day", ld.atStartOfDay(zone).toInstant().toEpochMilli())
+                }
+
+                list.add(
+                    UnifiedGoogleEvent(
+                        id = "oauth-$id",
+                        accountEmail = account.email,
+                        calendarName = account.roleLabel,
+                        title = summary,
+                        startMillis = millis,
+                        endMillis = millis + 3600_000L,
+                        dateIso = dateIso,
+                        timeLabel = timeLbl,
+                        location = loc,
+                        source = "oauth",
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+
+    fun pushCalendarEvent(
+        accessToken: String,
+        title: String,
+        description: String,
+        location: String,
+        dateIso: String,
+        startTime24: String,
+        endTime24: String,
+    ): Result<Unit> = runCatching {
+        val zone = ZoneId.systemDefault()
+        val ld = LocalDate.parse(dateIso)
+        val sTime = runCatching { LocalTime.parse(startTime24) }.getOrDefault(LocalTime.of(8, 0))
+        val eTime = runCatching { LocalTime.parse(endTime24) }.getOrDefault(sTime.plusHours(1))
+        val startIso = ld.atTime(sTime).atZone(zone).toOffsetDateTime().toString()
+        val endIso = ld.atTime(eTime).atZone(zone).toOffsetDateTime().toString()
+
+        val body = JSONObject().apply {
+            put("summary", title)
+            put("description", description)
+            put("location", location)
+            put("start", JSONObject().put("dateTime", startIso))
+            put("end", JSONObject().put("dateTime", endIso))
+        }
+        httpApiRequest(
+            "POST",
+            "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+            accessToken,
+            body.toString(),
+        )
+    }
+
+    // 2. Google Tasks v1
+    fun fetchOpenTasks(account: GoogleAccountEntity, accessToken: String): List<GoogleTaskSummary> =
+        runCatching {
+            val url = "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks?showCompleted=false&maxResults=25"
+            val json = JSONObject(httpApiRequest("GET", url, accessToken))
+            val items = json.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<GoogleTaskSummary>()
+            for (i in 0 until items.length()) {
+                val t = items.optJSONObject(i) ?: continue
+                val title = t.optString("title").trim()
+                if (title.isEmpty()) continue
+                list.add(
+                    GoogleTaskSummary(
+                        id = t.optString("id"),
+                        taskListId = "@default",
+                        accountEmail = account.email,
+                        title = title,
+                        notes = t.optString("notes", ""),
+                        dueIso = t.optString("due", "").take(10),
+                        completed = t.optString("status") == "completed",
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+
+    fun createGoogleTask(accessToken: String, title: String, notes: String, dueDateIso: String): Result<Unit> =
+        runCatching {
+            val body = JSONObject().apply {
+                put("title", title)
+                if (notes.isNotBlank()) put("notes", notes)
+                if (dueDateIso.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+                    put("due", "${dueDateIso}T12:00:00.000Z")
+                }
+            }
+            httpApiRequest(
+                "POST",
+                "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks",
+                accessToken,
+                body.toString(),
+            )
+        }
+
+    fun completeGoogleTask(accessToken: String, taskId: String): Result<Unit> = runCatching {
+        val body = JSONObject().put("status", "completed")
+        httpApiRequest(
+            "PATCH",
+            "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks/$taskId",
+            accessToken,
+            body.toString(),
+        )
+    }
+
+    // 3. Gmail v1 (Unread & Starred Triage across Accounts)
+    fun fetchRecentGmailThreads(account: GoogleAccountEntity, accessToken: String): List<GmailMessageSummary> =
+        runCatching {
+            val q = URLEncoder.encode("is:unread OR is:starred", "UTF-8")
+            val listUrl = "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=6&q=$q"
+            val listJson = JSONObject(httpApiRequest("GET", listUrl, accessToken))
+            val messages = listJson.optJSONArray("messages") ?: JSONArray()
+            val results = mutableListOf<GmailMessageSummary>()
+
+            for (i in 0 until messages.length()) {
+                val mRef = messages.optJSONObject(i) ?: continue
+                val msgId = mRef.optString("id")
+                val detailUrl = "https://gmail.googleapis.com/gmail/v1/users/me/messages/$msgId?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date"
+                val detail = JSONObject(httpApiRequest("GET", detailUrl, accessToken))
+                val headers = detail.optJSONObject("payload")?.optJSONArray("headers") ?: JSONArray()
+                var subject = "(No subject)"
+                var from = ""
+                var dateLbl = ""
+                for (h in 0 until headers.length()) {
+                    val hdr = headers.optJSONObject(h) ?: continue
+                    when (hdr.optString("name")) {
+                        "Subject" -> subject = hdr.optString("value", subject)
+                        "From" -> from = hdr.optString("value").substringBefore("<").trim().trim('"')
+                        "Date" -> dateLbl = hdr.optString("value").take(16)
+                    }
+                }
+                results.add(
+                    GmailMessageSummary(
+                        id = msgId,
+                        threadId = detail.optString("threadId", msgId),
+                        accountEmail = account.email,
+                        subject = subject,
+                        from = from,
+                        snippet = detail.optString("snippet", ""),
+                        dateLabel = dateLbl,
+                    )
+                )
+            }
+            results
+        }.getOrDefault(emptyList())
+
+    // 4. Google Drive v3 Cloud Backup & Pull
+    fun uploadSyncBackupToDrive(accessToken: String, jsonPayload: String): Result<String> = runCatching {
+        val existingId = findDriveSyncFileId(accessToken)
+        if (existingId != null) {
+            httpApiRequest(
+                method = "PATCH",
+                urlStr = "https://www.googleapis.com/upload/drive/v3/files/$existingId?uploadType=media",
+                accessToken = accessToken,
+                body = jsonPayload,
+                contentType = "application/json; charset=UTF-8",
+            )
+            existingId
+        } else {
+            val boundary = "geist_sync_${System.currentTimeMillis()}"
+            val metadata = JSONObject()
+                .put("name", SYNC_FILENAME)
+                .put("mimeType", "application/json")
+                .toString()
+            val multipart = buildString {
+                append("--$boundary\r\n")
+                append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+                append(metadata).append("\r\n")
+                append("--$boundary\r\n")
+                append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+                append(jsonPayload).append("\r\n")
+                append("--$boundary--")
+            }
+            val res = JSONObject(
+                httpApiRequest(
+                    method = "POST",
+                    urlStr = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
+                    accessToken = accessToken,
+                    body = multipart,
+                    contentType = "multipart/related; boundary=$boundary",
+                )
+            )
+            res.optString("id")
+        }
+    }
+
+    fun downloadSyncBackupFromDrive(accessToken: String): Result<String> = runCatching {
+        val fileId = findDriveSyncFileId(accessToken)
+            ?: throw IllegalStateException("No $SYNC_FILENAME backup found yet in this Google Drive account.")
+        httpApiRequest(
+            method = "GET",
+            urlStr = "https://www.googleapis.com/drive/v3/files/$fileId?alt=media",
+            accessToken = accessToken,
+        )
+    }
+
+    private fun findDriveSyncFileId(accessToken: String): String? {
+        val q = URLEncoder.encode("name='$SYNC_FILENAME' and trashed=false", "UTF-8")
+        val url = "https://www.googleapis.com/drive/v3/files?q=$q&spaces=drive&fields=files(id,name,modifiedTime)&pageSize=1"
+        val json = JSONObject(httpApiRequest("GET", url, accessToken))
+        val files = json.optJSONArray("files") ?: return null
+        return if (files.length() > 0) files.optJSONObject(0)?.optString("id") else null
+    }
+
+    private fun httpFormPost(urlStr: String, params: Map<String, String>): String {
+        val encoded = params.entries.joinToString("&") { (k, v) ->
+            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+        }
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        try {
+            OutputStreamWriter(conn.outputStream).use { it.write(encoded) }
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+            val text = BufferedReader(InputStreamReader(stream)).use { it.readText() }
+            if (conn.responseCode !in 200..299) {
+                throw IllegalStateException("OAuth error (${conn.responseCode}): $text")
+            }
+            return text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun httpApiRequest(
+        method: String,
+        urlStr: String,
+        accessToken: String,
+        body: String? = null,
+        contentType: String = "application/json; charset=UTF-8",
+    ): String {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            if (method == "PATCH") {
+                requestMethod = "POST"
+                setRequestProperty("X-HTTP-Method-Override", "PATCH")
+            } else {
+                requestMethod = method
+            }
+            connectTimeout = 9000
+            readTimeout = 9000
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", contentType)
+            }
+        }
+        try {
+            if (body != null) {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val resp = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } }.orEmpty()
+            if (code !in 200..299) {
+                throw IllegalStateException("Google API HTTP $code: ${resp.take(160)}")
+            }
+            return resp
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
