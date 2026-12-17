@@ -1,5 +1,7 @@
 package com.geist.commandcenter.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -31,6 +34,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -170,6 +174,80 @@ fun FamilyHubScreen(
                         onClick = { viewModel.logDannyCatchUp(dannyNotes) },
                         shape = CircleShape,
                     ) { Text("Log Call") }
+                }
+            }
+        }
+
+        // Connected App Launcher: Diamond Scorekeeper (Baseball, Softball, MLB & MiLB)
+        item {
+            val isDiamondInstalled = remember(context) {
+                context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper") != null
+            }
+            BentoCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Forest800,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Star, contentDescription = null, tint = Gold500)
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Diamond Scorekeeper",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                "Offline Baseball, Fastpitch Softball & MLB/MiLB Scorebook · Pitch Rest & Paper Book",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                val launch = context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper")
+                                if (launch != null) {
+                                    context.startActivity(launch)
+                                } else {
+                                    val apkIntent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/geisty3-design/diamond-scorekeeper/releases/latest/download/DiamondScorekeeper-pixel10.apk")
+                                    )
+                                    context.startActivity(apkIntent)
+                                }
+                            },
+                            shape = CircleShape,
+                        ) {
+                            Text(if (isDiamondInstalled) "Open Scorekeeper" else "Install Pixel App")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val webIntent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://geisty3-design.github.io/diamond-scorekeeper/")
+                                )
+                                context.startActivity(webIntent)
+                            },
+                            shape = CircleShape,
+                        ) {
+                            Text("Web App")
+                        }
+                    }
                 }
             }
         }
