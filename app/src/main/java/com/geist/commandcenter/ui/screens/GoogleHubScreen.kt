@@ -402,17 +402,25 @@ fun GoogleHubScreen(
         // Sub-Tab 1: Multi-Account Google Calendar
         if (subTab == "calendar") {
             item {
+                val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] != "false"
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     shape = RoundedCornerShape(16.dp),
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Push Schedules to Any Google Account Calendar", style = MaterialTheme.typography.titleMedium)
+                        Text("Two-Way Command Center Calendar Sync", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Exports your Merit Badge counseling sessions & Dermatology Partners clinic shifts (with Leave-By alerts) straight to your chosen Google Calendar.",
+                            "Automatically adds Merit Badge counseling sessions, Frontier District events, Dermatology Partners clinic shifts (with Leave-By alerts), and dated Family items directly to your linked Google Calendars — and merges all your real Google Calendar events into the Weekly Rhythm & Today Briefing.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        FilterChip(
+                            selected = autoSyncOn,
+                            onClick = { viewModel.saveSetting("autoSyncToGoogleCalendar", if (autoSyncOn) "false" else "true") },
+                            leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(if (autoSyncOn) "Auto-Add New MBs & Shifts to Google Calendar: ON" else "Auto-Add New MBs & Shifts to Google Calendar: OFF") },
                         )
 
                         val writableCalendars = hubState.pixelCalendars.filter { it.canWrite }
@@ -425,9 +433,51 @@ fun GoogleHubScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Grant Pixel Calendar Permission to Discover Accounts")
+                                Text("Grant Pixel Calendar Permission to Enable Two-Way Sync")
                             }
                         } else {
+                            Button(
+                                onClick = { viewModel.pushAllSchedulesToPixelCalendar(context, null) },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
+                            ) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Sync All Existing MBs, Shifts & Frontier Events Now")
+                            }
+
+                            // Target calendar routing per category when multiple calendars exist
+                            listOf(
+                                Triple("scouting", "Scouting & Merit Badges Target:", "scoutingCalendarId"),
+                                Triple("clinic", "Derm Partners Shifts Target:", "clinicCalendarId"),
+                                Triple("family", "Family & Sports Target:", "familyCalendarId"),
+                            ).forEach { (cat, label, settingKey) ->
+                                val resolved = viewModel.resolveTargetPixelCalendar(context, cat)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "$label ${resolved?.let { "${it.displayName} (${it.accountEmail})" } ?: "Auto"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (writableCalendars.size > 1) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        ) {
+                                            writableCalendars.forEach { cal ->
+                                                FilterChip(
+                                                    selected = resolved?.id == cal.id,
+                                                    onClick = { viewModel.saveSetting(settingKey, cal.id.toString()) },
+                                                    label = { Text("${cal.displayName} (${cal.accountEmail.substringBefore("@")})") },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider()
+                            Text("Or Push Everything to One Specific Calendar:", style = MaterialTheme.typography.labelMedium)
                             writableCalendars.forEach { cal ->
                                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                     Row(
@@ -439,42 +489,62 @@ fun GoogleHubScreen(
                                             Text(cal.displayName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                             Text(cal.accountEmail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        Button(
+                                        OutlinedButton(
                                             onClick = { viewModel.pushAllSchedulesToPixelCalendar(context, cal) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
-                                        ) { Text("Push Here") }
+                                        ) { Text("Push All Here") }
                                     }
                                 }
                             }
                         }
 
                         HorizontalDivider()
-                        Text("Merged 14-Day Agenda Across All Google Accounts", style = MaterialTheme.typography.titleMedium)
-                        if (hubState.unifiedEvents.isEmpty()) {
+                        val upcomingEvents = remember(hubState.unifiedEvents) {
+                            val todayIso = java.time.LocalDate.now().toString()
+                            hubState.unifiedEvents.filter { it.dateIso >= todayIso }
+                        }
+                        Text("Live Google Calendar Feed (${upcomingEvents.size} upcoming)", style = MaterialTheme.typography.titleMedium)
+                        if (upcomingEvents.isEmpty()) {
                             Text(
                                 "No upcoming Google Calendar events loaded yet. Tap 'Scan All Calendars' above.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
-                            hubState.unifiedEvents.forEach { ev ->
+                            upcomingEvents.take(40).forEach { ev ->
+                                val timeSpan = if (ev.endTimeLabel.isNotBlank() && !ev.allDay) "${ev.timeLabel}–${ev.endTimeLabel}" else ev.timeLabel
                                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                     Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text(
-                                                "${ev.dateIso} · ${ev.timeLabel}",
+                                                "${ev.dateIso} · $timeSpan",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = Gold500,
                                                 fontWeight = FontWeight.Bold,
                                             )
                                             Text(
-                                                ev.accountEmail,
+                                                "${ev.calendarName} · ${ev.accountEmail.substringBefore("@")}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        Text(ev.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(ev.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                            if (ev.geistSyncKey.isNotBlank()) {
+                                                Surface(color = Forest800, shape = RoundedCornerShape(99.dp)) {
+                                                    Text(
+                                                        "Geist Synced",
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color.White,
+                                                    )
+                                                }
+                                            }
+                                        }
                                         if (ev.location.isNotBlank()) {
                                             Text(ev.location, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }

@@ -419,47 +419,327 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pushAllSchedulesToPixelCalendar(context: Context, calendar: PixelGoogleCalendar) {
+    fun resolveTargetPixelCalendar(
+        context: Context,
+        category: String, // scouting | clinic | family
+    ): PixelGoogleCalendar? {
+        val writable = GoogleDeviceBridge.readPixelGoogleCalendars(context).filter { it.canWrite }
+        if (writable.isEmpty()) return null
+
+        val settingsMap = uiState.value.settings
+        val prefKey = when (category) {
+            "scouting" -> "scoutingCalendarId"
+            "clinic" -> "clinicCalendarId"
+            else -> "familyCalendarId"
+        }
+        val savedId = settingsMap[prefKey]?.toLongOrNull()
+        if (savedId != null) {
+            writable.find { it.id == savedId }?.let { return it }
+        }
+
+        val roleTarget = when (category) {
+            "scouting" -> "Scouting / Frontier"
+            "clinic" -> "Work / Clinic"
+            else -> "Family"
+        }
+        val accountsByEmail = uiState.value.googleAccounts.associateBy { it.email.lowercase() }
+
+        // 1. Match account role label (prefer primary calendar on that account)
+        writable.filter { accountsByEmail[it.accountEmail.lowercase()]?.roleLabel == roleTarget }
+            .sortedByDescending { it.isPrimary }
+            .firstOrNull()?.let { return it }
+
+        // 2. Match calendar display name keyword
+        val keyword = when (category) {
+            "scouting" -> listOf("scout", "troop", "frontier", "merit")
+            "clinic" -> listOf("derm", "clinic", "work", "shift")
+            else -> listOf("family", "kids", "sports")
+        }
+        writable.firstOrNull { cal ->
+            keyword.any { kw -> cal.displayName.contains(kw, ignoreCase = true) || cal.accountEmail.contains(kw, ignoreCase = true) }
+        }?.let { return it }
+
+        // 3. Fallback to primary writable Google Calendar
+        return writable.firstOrNull { it.isPrimary } ?: writable.first()
+    }
+
+    private suspend fun writeOrPushEventToConnectedCalendar(
+        context: Context,
+        category: String,
+        title: String,
+        description: String,
+        location: String,
+        dateIso: String,
+        startTime24: String,
+        endTime24: String,
+        reminderMinutes: Int,
+        syncKey: String,
+        openIntentFallback: Boolean = false,
+    ): String? {
+        if (!dateIso.matches(Regex("""\d{4}-\d{2}-\d{2}"""))) return null
+
+        // 1. Zero-setup Pixel on-device Google Calendar provider (works across all signed-in Google accounts)
+        if (GoogleDeviceBridge.hasCalendarWritePermission(context)) {
+            val targetCal = resolveTargetPixelCalendar(context, category)
+            if (targetCal != null) {
+                val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
+                    context = context,
+                    calendarId = targetCal.id,
+                    title = title,
+                    description = description,
+                    location = location,
+                    dateIso = dateIso,
+                    startTime24 = startTime24,
+                    endTime24 = endTime24,
+                    reminderMinutesBefore = reminderMinutes,
+                    syncKey = syncKey,
+                )
+                if (res.isSuccess) {
+                    refreshAllGoogleServices(context, silent = true)
+                    return "${targetCal.displayName} (${targetCal.accountEmail})"
+                }
+            }
+        }
+
+        // 2. OAuth REST Calendar API fallback if authorized without device Calendar permission
+        val allAccs = dao.getAllGoogleAccounts().filter { it.syncCalendar && it.source == "oauth" && it.accessToken.isNotBlank() }
+        if (allAccs.isNotEmpty()) {
+            val clientId = dao.observeSettings().first().associate { it.key to it.value }["googleOAuthClientId"].orEmpty()
+            val roleTarget = when (category) {
+                "scouting" -> "Scouting / Frontier"
+                "clinic" -> "Work / Clinic"
+                else -> "Family"
+            }
+            val chosen = allAccs.firstOrNull { it.roleLabel == roleTarget } ?: allAccs.first()
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, chosen)
+            if (fresh != null) {
+                val pushed = GoogleWorkspaceRestClient.pushCalendarEvent(
+                    accessToken = fresh.accessToken,
+                    title = title,
+                    description = description,
+                    location = location,
+                    dateIso = dateIso,
+                    startTime24 = startTime24,
+                    endTime24 = endTime24,
+                    syncKey = syncKey,
+                )
+                if (pushed.isSuccess) {
+                    refreshAllGoogleServices(context, silent = true)
+                    return fresh.email
+                }
+            }
+        }
+
+        if (openIntentFallback) {
+            GoogleDeviceBridge.openPreFilledCalendarInsertIntent(
+                context = context,
+                title = title,
+                description = description,
+                location = location,
+                dateIso = dateIso,
+                startTime24 = startTime24,
+                endTime24 = endTime24,
+            )
+            return "Google Calendar app"
+        }
+        return null
+    }
+
+    fun syncMbSessionToGoogleCalendar(context: Context, session: MbSessionEntity, openFallback: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val badge = uiState.value.meritBadges.find { it.id == session.badgeId }
+            val bName = badge?.name ?: session.badgeId
+            val prereqText = badge?.prerequisitesList()?.takeIf { it.isNotEmpty() }?.joinToString("\n• ", prefix = "\nPrerequisites:\n• ").orEmpty()
+            val calLabel = writeOrPushEventToConnectedCalendar(
+                context = context,
+                category = "scouting",
+                title = "MB Counseling: $bName — ${session.scoutName} (${session.format})",
+                description = "Scouting America Merit Badge Counseling ($bName). ${session.notes}$prereqText".trim(),
+                location = session.locationOrLink,
+                dateIso = session.dateIso,
+                startTime24 = session.startTime,
+                endTime24 = session.endTime.ifBlank { "19:30" },
+                reminderMinutes = 20,
+                syncKey = "mb:${session.id}",
+                openIntentFallback = openFallback,
+            )
+            if (calLabel != null) {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "Added '$bName — ${session.scoutName}' to $calLabel"
+                )
+            }
+        }
+    }
+
+    fun syncShiftToGoogleCalendar(context: Context, shift: ShiftEntity, openFallback: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clinic = uiState.value.clinics.find { it.id == shift.clinicId }
+            val cName = clinic?.name ?: shift.clinicId
+            val loc = clinic?.address?.ifBlank { "Dermatology Partners $cName" } ?: "Dermatology Partners $cName"
+            val reminder = (clinic?.estDriveMinutes ?: 30) + shift.bufferMinutes + 10
+            val calLabel = writeOrPushEventToConnectedCalendar(
+                context = context,
+                category = "clinic",
+                title = "Derm Partners Shift — $cName",
+                description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(shift.leaveBy)} (${shift.roundTripMiles} mi RT · ${clinic?.routeNote.orEmpty()}). ${shift.notes}".trim(),
+                location = loc,
+                dateIso = shift.dateIso,
+                startTime24 = shift.startTime,
+                endTime24 = shift.endTime.ifBlank { "16:30" },
+                reminderMinutes = reminder,
+                syncKey = "shift:${shift.id}",
+                openIntentFallback = openFallback,
+            )
+            if (calLabel != null) {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "Added $cName shift (Leave by ${CommuteMath.formatTime12h(shift.leaveBy)}) to $calLabel"
+                )
+            }
+        }
+    }
+
+    fun syncCouncilEventToGoogleCalendar(context: Context, event: CouncilEventEntity, openFallback: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sTime = event.time.ifBlank { "19:00" }
+            val eTime = runCatching { LocalTime.parse(sTime).plusMinutes(90).toString() }.getOrDefault("20:30")
+            val calLabel = writeOrPushEventToConnectedCalendar(
+                context = context,
+                category = "scouting",
+                title = "[${event.district}] ${event.title}",
+                description = "Hawk Mountain Council (${event.roleTag}). ${event.notes}".trim(),
+                location = event.location,
+                dateIso = event.dateIso,
+                startTime24 = sTime,
+                endTime24 = eTime,
+                reminderMinutes = 30,
+                syncKey = "council:${event.id}",
+                openIntentFallback = openFallback,
+            )
+            if (calLabel != null) {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "Added '${event.title}' to $calLabel"
+                )
+            }
+        }
+    }
+
+    fun syncFamilyItemToGoogleCalendar(context: Context, item: FamilyItemEntity, openFallback: Boolean = true) {
+        if (item.dueDateIso.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val calLabel = writeOrPushEventToConnectedCalendar(
+                context = context,
+                category = "family",
+                title = "[${item.lane.replaceFirstChar { it.uppercase() }}] ${item.title}",
+                description = "${item.subtag} — ${item.notes}".trim(' ', '—'),
+                location = "",
+                dateIso = item.dueDateIso,
+                startTime24 = "09:00",
+                endTime24 = "10:00",
+                reminderMinutes = 30,
+                syncKey = "family:${item.id}",
+                openIntentFallback = openFallback,
+            )
+            if (calLabel != null) {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "Added '${item.title}' to $calLabel"
+                )
+            }
+        }
+    }
+
+    fun pushAllSchedulesToPixelCalendar(context: Context, calendar: PixelGoogleCalendar? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             val current = uiState.value
             val badgeMap = current.meritBadges.associateBy { it.id }
             val clinicMap = current.clinics.associateBy { it.id }
             var count = 0
 
-            current.mbSessions.forEach { s ->
-                val bName = badgeMap[s.badgeId]?.name ?: s.badgeId
-                val res = GoogleDeviceBridge.insertEventIntoPixelCalendar(
-                    context = context,
-                    calendarId = calendar.id,
-                    title = "MB Counseling: $bName — ${s.scoutName} (${s.format})",
-                    description = "Geist Command Center Merit Badge Session. ${s.notes}",
-                    location = s.locationOrLink,
-                    dateIso = s.dateIso,
-                    startTime24 = s.startTime,
-                    endTime24 = s.endTime.ifBlank { "19:30" },
-                    reminderMinutesBefore = 20,
-                )
-                if (res.isSuccess) count++
+            val scoutingCal = calendar ?: resolveTargetPixelCalendar(context, "scouting")
+            val clinicCal = calendar ?: resolveTargetPixelCalendar(context, "clinic")
+            val familyCal = calendar ?: resolveTargetPixelCalendar(context, "family")
+
+            if (scoutingCal != null) {
+                current.mbSessions.forEach { s ->
+                    val badge = badgeMap[s.badgeId]
+                    val bName = badge?.name ?: s.badgeId
+                    val prereqText = badge?.prerequisitesList()?.takeIf { it.isNotEmpty() }?.joinToString("\n• ", prefix = "\nPrerequisites:\n• ").orEmpty()
+                    val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
+                        context = context,
+                        calendarId = scoutingCal.id,
+                        title = "MB Counseling: $bName — ${s.scoutName} (${s.format})",
+                        description = "Scouting America Merit Badge Counseling ($bName). ${s.notes}$prereqText".trim(),
+                        location = s.locationOrLink,
+                        dateIso = s.dateIso,
+                        startTime24 = s.startTime,
+                        endTime24 = s.endTime.ifBlank { "19:30" },
+                        reminderMinutesBefore = 20,
+                        syncKey = "mb:${s.id}",
+                    )
+                    if (res.isSuccess) count++
+                }
+
+                current.councilEvents.filter { it.district.contains("Frontier", ignoreCase = true) }.forEach { ev ->
+                    val sTime = ev.time.ifBlank { "19:00" }
+                    val eTime = runCatching { LocalTime.parse(sTime).plusMinutes(90).toString() }.getOrDefault("20:30")
+                    val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
+                        context = context,
+                        calendarId = scoutingCal.id,
+                        title = "[${ev.district}] ${ev.title}",
+                        description = "Hawk Mountain Council (${ev.roleTag}). ${ev.notes}".trim(),
+                        location = ev.location,
+                        dateIso = ev.dateIso,
+                        startTime24 = sTime,
+                        endTime24 = eTime,
+                        reminderMinutesBefore = 30,
+                        syncKey = "council:${ev.id}",
+                    )
+                    if (res.isSuccess) count++
+                }
             }
 
-            current.shifts.forEach { sh ->
-                val cName = clinicMap[sh.clinicId]?.name ?: sh.clinicId
-                val res = GoogleDeviceBridge.insertEventIntoPixelCalendar(
-                    context = context,
-                    calendarId = calendar.id,
-                    title = "Dermatology Partners — $cName Shift",
-                    description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (${sh.roundTripMiles} mi RT). ${sh.notes}",
-                    location = "Dermatology Partners $cName",
-                    dateIso = sh.dateIso,
-                    startTime24 = sh.startTime,
-                    endTime24 = sh.endTime,
-                    reminderMinutesBefore = 45,
-                )
-                if (res.isSuccess) count++
+            if (clinicCal != null) {
+                current.shifts.forEach { sh ->
+                    val clinic = clinicMap[sh.clinicId]
+                    val cName = clinic?.name ?: sh.clinicId
+                    val loc = clinic?.address?.ifBlank { "Dermatology Partners $cName" } ?: "Dermatology Partners $cName"
+                    val reminder = (clinic?.estDriveMinutes ?: 30) + sh.bufferMinutes + 10
+                    val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
+                        context = context,
+                        calendarId = clinicCal.id,
+                        title = "Derm Partners Shift — $cName",
+                        description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (${sh.roundTripMiles} mi RT · ${clinic?.routeNote.orEmpty()}). ${sh.notes}".trim(),
+                        location = loc,
+                        dateIso = sh.dateIso,
+                        startTime24 = sh.startTime,
+                        endTime24 = sh.endTime.ifBlank { "16:30" },
+                        reminderMinutesBefore = reminder,
+                        syncKey = "shift:${sh.id}",
+                    )
+                    if (res.isSuccess) count++
+                }
             }
 
+            if (familyCal != null) {
+                current.familyItems.filter { !it.completed && it.dueDateIso.matches(Regex("""\d{4}-\d{2}-\d{2}""")) }.forEach { fi ->
+                    val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
+                        context = context,
+                        calendarId = familyCal.id,
+                        title = "[${fi.lane.replaceFirstChar { it.uppercase() }}] ${fi.title}",
+                        description = "${fi.subtag} — ${fi.notes}".trim(' ', '—'),
+                        location = "",
+                        dateIso = fi.dueDateIso,
+                        startTime24 = "09:00",
+                        endTime24 = "10:00",
+                        reminderMinutesBefore = 30,
+                        syncKey = "family:${fi.id}",
+                    )
+                    if (res.isSuccess) count++
+                }
+            }
+
+            val destLabel = calendar?.let { "${it.accountEmail} (${it.displayName})" } ?: "your linked Google Calendars"
             _googleHubState.value = _googleHubState.value.copy(
-                statusMessage = "Pushed $count sessions & shifts to ${calendar.accountEmail} (${calendar.displayName})!"
+                statusMessage = "Synced $count Merit Badges, Frontier events, Clinic shifts & Family items to $destLabel!"
             )
             refreshAllGoogleServices(context, silent = true)
         }
@@ -705,7 +985,10 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Module 1: Weekly Rhythm & Merit Badges — Hard Guardrail Enforcement
+    private fun isAutoCalendarSyncEnabled(): Boolean =
+        uiState.value.settings["autoSyncToGoogleCalendar"] != "false"
+
+    // Module 1: Weekly Rhythm & Merit Badges — Hard Guardrail Enforcement + Auto Google Calendar Sync
     fun attemptBookMbSession(
         dateIso: String,
         startTime: String,
@@ -725,26 +1008,40 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         if (cleanScout.isEmpty()) {
             return BookingResult.Error("Enter the Scout's name before scheduling.")
         }
+        val appCtx = getApplication<Application>()
+        val hasCalPerm = GoogleDeviceBridge.hasCalendarWritePermission(appCtx) ||
+            uiState.value.googleAccounts.any { it.syncCalendar && it.source == "oauth" && it.accessToken.isNotBlank() }
+        val autoSync = isAutoCalendarSyncEnabled()
+
+        val created = MbSessionEntity(
+            id = UUID.randomUUID().toString(),
+            dateIso = dateIso,
+            startTime = startTime,
+            endTime = endTime,
+            scoutName = cleanScout,
+            badgeId = badgeId,
+            format = format,
+            locationOrLink = locationOrLink.trim(),
+            notes = notes.trim(),
+        )
         viewModelScope.launch(Dispatchers.IO) {
-            dao.upsertMbSession(
-                MbSessionEntity(
-                    id = UUID.randomUUID().toString(),
-                    dateIso = dateIso,
-                    startTime = startTime,
-                    endTime = endTime,
-                    scoutName = cleanScout,
-                    badgeId = badgeId,
-                    format = format,
-                    locationOrLink = locationOrLink.trim(),
-                    notes = notes.trim(),
-                )
-            )
+            dao.upsertMbSession(created)
+            if (autoSync) {
+                syncMbSessionToGoogleCalendar(appCtx, created, openFallback = false)
+            }
         }
-        return BookingResult.Success("Booked $cleanScout on $dateIso at ${CommuteMath.formatTime12h(startTime)}.")
+        val calSuffix = if (autoSync && hasCalPerm) " & added to your Google Calendar!" else "."
+        return BookingResult.Success("Booked $cleanScout on $dateIso at ${CommuteMath.formatTime12h(startTime)}$calSuffix")
     }
 
     fun deleteMbSession(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { dao.deleteMbSession(id) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteMbSession(id)
+            val appCtx = getApplication<Application>()
+            if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "mb:$id") > 0) {
+                refreshAllGoogleServices(appCtx, silent = true)
+            }
+        }
     }
 
     fun addScoutProgress(badgeId: String, scoutName: String, troop: String, notes: String) {
@@ -798,24 +1095,32 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         notes: String,
     ) {
         if (title.isBlank()) return
+        val created = CouncilEventEntity(
+            id = UUID.randomUUID().toString(),
+            title = title.trim(),
+            dateIso = dateIso,
+            time = time,
+            location = location.trim(),
+            district = district,
+            roleTag = roleTag.trim(),
+            notes = notes.trim(),
+        )
         viewModelScope.launch(Dispatchers.IO) {
-            dao.upsertCouncilEvent(
-                CouncilEventEntity(
-                    id = UUID.randomUUID().toString(),
-                    title = title.trim(),
-                    dateIso = dateIso,
-                    time = time,
-                    location = location.trim(),
-                    district = district,
-                    roleTag = roleTag.trim(),
-                    notes = notes.trim(),
-                )
-            )
+            dao.upsertCouncilEvent(created)
+            if (isAutoCalendarSyncEnabled()) {
+                syncCouncilEventToGoogleCalendar(getApplication(), created, openFallback = false)
+            }
         }
     }
 
     fun deleteCouncilEvent(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { dao.deleteCouncilEvent(id) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteCouncilEvent(id)
+            val appCtx = getApplication<Application>()
+            if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "council:$id") > 0) {
+                refreshAllGoogleServices(appCtx, silent = true)
+            }
+        }
     }
 
     // Module 2: Clinic & Commute Tracker
@@ -831,27 +1136,29 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val rt = CommuteMath.roundTripMiles(clinic.oneWayMiles)
         val leaveBy = CommuteMath.computeLeaveBy24(startTime, clinic.estDriveMinutes, bufferMinutes)
+        val created = ShiftEntity(
+            id = UUID.randomUUID().toString(),
+            dateIso = dateIso,
+            clinicId = clinic.id,
+            startTime = startTime,
+            endTime = endTime,
+            bufferMinutes = bufferMinutes,
+            vehicleId = vehicleId,
+            roundTripMiles = rt,
+            leaveBy = leaveBy,
+            mileageApplied = applyImmediately,
+            notes = notes.trim(),
+        )
         viewModelScope.launch(Dispatchers.IO) {
-            dao.upsertShift(
-                ShiftEntity(
-                    id = UUID.randomUUID().toString(),
-                    dateIso = dateIso,
-                    clinicId = clinic.id,
-                    startTime = startTime,
-                    endTime = endTime,
-                    bufferMinutes = bufferMinutes,
-                    vehicleId = vehicleId,
-                    roundTripMiles = rt,
-                    leaveBy = leaveBy,
-                    mileageApplied = applyImmediately,
-                    notes = notes.trim(),
-                )
-            )
+            dao.upsertShift(created)
             if (applyImmediately) {
                 val veh = dao.getVehicleById(vehicleId)
                 if (veh != null) {
                     dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(rt).toInt()))
                 }
+            }
+            if (isAutoCalendarSyncEnabled()) {
+                syncShiftToGoogleCalendar(getApplication(), created, openFallback = false)
             }
         }
     }
@@ -868,7 +1175,13 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteShift(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { dao.deleteShift(id) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteShift(id)
+            val appCtx = getApplication<Application>()
+            if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "shift:$id") > 0) {
+                refreshAllGoogleServices(appCtx, silent = true)
+            }
+        }
     }
 
     fun updateVehicleOdometer(vehicle: VehicleEntity, newOdo: Int) {
@@ -906,19 +1219,21 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     // Module 3: Family, Sports & Support Hub
     fun addFamilyItem(lane: String, title: String, subtag: String, dueDateIso: String, notes: String) {
         if (title.isBlank()) return
+        val created = FamilyItemEntity(
+            id = UUID.randomUUID().toString(),
+            lane = lane,
+            title = title.trim(),
+            subtag = subtag.trim(),
+            dueDateIso = dueDateIso.trim(),
+            completed = false,
+            notes = notes.trim(),
+            createdAt = System.currentTimeMillis(),
+        )
         viewModelScope.launch(Dispatchers.IO) {
-            dao.upsertFamilyItem(
-                FamilyItemEntity(
-                    id = UUID.randomUUID().toString(),
-                    lane = lane,
-                    title = title.trim(),
-                    subtag = subtag.trim(),
-                    dueDateIso = dueDateIso.trim(),
-                    completed = false,
-                    notes = notes.trim(),
-                    createdAt = System.currentTimeMillis(),
-                )
-            )
+            dao.upsertFamilyItem(created)
+            if (created.dueDateIso.isNotBlank() && isAutoCalendarSyncEnabled()) {
+                syncFamilyItemToGoogleCalendar(getApplication(), created, openFallback = false)
+            }
         }
     }
 
@@ -929,7 +1244,13 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteFamilyItem(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { dao.deleteFamilyItem(id) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteFamilyItem(id)
+            val appCtx = getApplication<Application>()
+            if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "family:$id") > 0) {
+                refreshAllGoogleServices(appCtx, silent = true)
+            }
+        }
     }
 
     fun logDannyCatchUp(notes: String) {

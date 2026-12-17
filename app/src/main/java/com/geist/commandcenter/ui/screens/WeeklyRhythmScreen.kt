@@ -1,5 +1,8 @@
 package com.geist.commandcenter.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,12 +22,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -54,34 +64,86 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.data.CommuteMath
+import com.geist.commandcenter.data.JournalMath
 import com.geist.commandcenter.data.WeeklyGuardrails
+import com.geist.commandcenter.network.GoogleDeviceBridge
 import com.geist.commandcenter.ui.BookingResult
+import com.geist.commandcenter.ui.GeistTab
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold100
+import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
 import com.geist.commandcenter.ui.theme.Gold700
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 private val displayDateFmt = DateTimeFormatter.ofPattern("EEE, MMM d")
+
+private data class DayAgendaRow(
+    val sortKey: String,
+    val timeText: String,
+    val kindLabel: String,
+    val title: String,
+    val subtitle: String,
+    val sourcePill: String,
+    val accentColor: Color,
+    val isSyncedToGCal: Boolean = false,
+    val onSyncToGCal: (() -> Unit)? = null,
+)
 
 @Composable
 fun WeeklyRhythmScreen(
     state: GeistUiState,
     viewModel: GeistViewModel,
+    onNavigateTab: (GeistTab) -> Unit = {},
+    onOpenGoogleHub: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
+
     val today = remember { LocalDate.now() }
+    val todayIso = today.toString()
     var weekMonday by remember { mutableStateOf(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) }
-    var selectedDate by remember { mutableStateOf(weekMonday) }
+    var selectedDate by remember { mutableStateOf(today) }
+
+    // 1-tap runtime Calendar permission launcher right on the Command Center home screen
+    var hasCalPerm by remember(hubState.pixelCalendars.size) {
+        mutableStateOf(GoogleDeviceBridge.hasCalendarReadPermission(context))
+    }
+    val calendarConnectLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        hasCalPerm = grants[Manifest.permission.READ_CALENDAR] == true || GoogleDeviceBridge.hasCalendarReadPermission(context)
+        viewModel.refreshAllGoogleServices(context, silent = false)
+        if (GoogleDeviceBridge.hasCalendarWritePermission(context) && state.settings["autoSyncToGoogleCalendar"] != "false") {
+            viewModel.pushAllSchedulesToPixelCalendar(context, null)
+        }
+    }
+
+    val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] != "false"
+
+    // Deduplication & live Google Calendar maps
+    val syncedGeistKeys = remember(hubState.unifiedEvents) {
+        hubState.unifiedEvents.mapNotNull { it.geistSyncKey.takeIf(String::isNotBlank) }.toSet()
+    }
+    val externalGoogleByDate = remember(hubState.unifiedEvents) {
+        hubState.unifiedEvents.filter { it.geistSyncKey.isBlank() }.groupBy { it.dateIso }
+    }
 
     // Booking form state
     var scoutName by remember { mutableStateOf("") }
@@ -109,7 +171,165 @@ fun WeeklyRhythmScreen(
 
     val weekDays = remember(weekMonday) { (0..6).map { weekMonday.plusDays(it.toLong()) } }
     val selectedRule = WeeklyGuardrails.ruleFor(selectedDate.dayOfWeek)
+    val todayRule = WeeklyGuardrails.ruleFor(today.dayOfWeek)
     val badgeMap = remember(state.meritBadges) { state.meritBadges.associateBy { it.id } }
+    val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
+
+    // Unified Agenda builder for any date (Today Briefing + Selected Day Live Schedule)
+    fun buildUnifiedAgendaForDate(dateIso: String): List<DayAgendaRow> {
+        val rows = mutableListOf<DayAgendaRow>()
+
+        // 1. Real external Google Calendar events from all linked accounts
+        externalGoogleByDate[dateIso].orEmpty().forEach { ev ->
+            val sortTime = if (ev.allDay) "00:00" else runCatching {
+                java.time.Instant.ofEpochMilli(ev.startMillis)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalTime()
+                    .format(DateTimeFormatter.ofPattern("HH:mm"))
+            }.getOrDefault("08:00")
+            val timeRange = when {
+                ev.allDay -> "All day"
+                ev.endTimeLabel.isNotBlank() -> "${ev.timeLabel}–${ev.endTimeLabel}"
+                else -> ev.timeLabel
+            }
+            val acctShort = ev.accountEmail.substringBefore("@")
+            rows += DayAgendaRow(
+                sortKey = "$sortTime|0|${ev.title}",
+                timeText = timeRange,
+                kindLabel = "Google Calendar",
+                title = ev.title,
+                subtitle = ev.location,
+                sourcePill = "${ev.calendarName} · $acctShort",
+                accentColor = Color(0xFF0284C7),
+                isSyncedToGCal = true,
+            )
+        }
+
+        // 2. Dermatology Partners Clinic Shifts
+        state.shifts.filter { it.dateIso == dateIso }.forEach { sh ->
+            val cName = clinicMap[sh.clinicId]?.name ?: sh.clinicId
+            val synced = "shift:${sh.id}" in syncedGeistKeys
+            rows += DayAgendaRow(
+                sortKey = "${sh.startTime}|1|$cName",
+                timeText = "${CommuteMath.formatTime12h(sh.startTime)}–${CommuteMath.formatTime12h(sh.endTime)}",
+                kindLabel = "Clinic Shift",
+                title = "Derm Partners — $cName",
+                subtitle = "Leave 19508 by ${CommuteMath.formatTime12h(sh.leaveBy)} (${sh.roundTripMiles} mi RT)",
+                sourcePill = if (synced) "On GCal" else "Tap +GCal",
+                accentColor = Forest800,
+                isSyncedToGCal = synced,
+                onSyncToGCal = { viewModel.syncShiftToGoogleCalendar(context, sh, openFallback = true) },
+            )
+        }
+
+        // 3. Merit Badge Counseling Sessions
+        state.mbSessions.filter { it.dateIso == dateIso }.forEach { sess ->
+            val bName = badgeMap[sess.badgeId]?.name ?: sess.badgeId
+            val synced = "mb:${sess.id}" in syncedGeistKeys
+            rows += DayAgendaRow(
+                sortKey = "${sess.startTime}|2|$bName",
+                timeText = "${CommuteMath.formatTime12h(sess.startTime)}–${CommuteMath.formatTime12h(sess.endTime)}",
+                kindLabel = "Merit Badge",
+                title = "$bName — ${sess.scoutName} (${sess.format})",
+                subtitle = listOf(sess.locationOrLink, sess.notes).filter { it.isNotBlank() }.joinToString(" · "),
+                sourcePill = if (synced) "On GCal" else "Tap +GCal",
+                accentColor = Gold500,
+                isSyncedToGCal = synced,
+                onSyncToGCal = { viewModel.syncMbSessionToGoogleCalendar(context, sess, openFallback = true) },
+            )
+        }
+
+        // 4. Hawk Mountain / Frontier District Council Events
+        state.councilEvents.filter { it.dateIso == dateIso }.forEach { ev ->
+            val synced = "council:${ev.id}" in syncedGeistKeys
+            rows += DayAgendaRow(
+                sortKey = "${ev.time.ifBlank { "19:00" }}|3|${ev.title}",
+                timeText = CommuteMath.formatTime12h(ev.time.ifBlank { "19:00" }),
+                kindLabel = "${ev.district} District",
+                title = ev.title,
+                subtitle = listOf(ev.roleTag, ev.location).filter { it.isNotBlank() }.joinToString(" · "),
+                sourcePill = if (synced) "On GCal" else "Tap +GCal",
+                accentColor = Gold700,
+                isSyncedToGCal = synced,
+                onSyncToGCal = { viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) },
+            )
+        }
+
+        // 5. Dated Family & Support Hub items
+        state.familyItems.filter { !it.completed && it.dueDateIso == dateIso }.forEach { fi ->
+            val synced = "family:${fi.id}" in syncedGeistKeys
+            rows += DayAgendaRow(
+                sortKey = "09:00|4|${fi.title}",
+                timeText = "Due",
+                kindLabel = "Family (${fi.lane.replaceFirstChar { it.uppercase() }})",
+                title = fi.title,
+                subtitle = fi.subtag,
+                sourcePill = if (synced) "On GCal" else "Tap +GCal",
+                accentColor = Color(0xFF0F766E),
+                isSyncedToGCal = synced,
+                onSyncToGCal = { viewModel.syncFamilyItemToGoogleCalendar(context, fi, openFallback = true) },
+            )
+        }
+
+        return rows.sortedBy { it.sortKey }
+    }
+
+    val todayAgenda = remember(
+        todayIso,
+        hubState.unifiedEvents,
+        state.shifts,
+        state.mbSessions,
+        state.councilEvents,
+        state.familyItems,
+    ) { buildUnifiedAgendaForDate(todayIso) }
+
+    val selectedDayAgenda = remember(
+        selectedDate,
+        hubState.unifiedEvents,
+        state.shifts,
+        state.mbSessions,
+        state.councilEvents,
+        state.familyItems,
+    ) { buildUnifiedAgendaForDate(selectedDate.toString()) }
+
+    // Detect real Google Calendar overlap with proposed Merit Badge booking time on selectedDate
+    val overlappingGoogleEvents = remember(selectedDate, startTime, endTime, externalGoogleByDate) {
+        val reqStart = runCatching { LocalTime.parse(startTime) }.getOrNull()
+        val reqEnd = runCatching { LocalTime.parse(endTime) }.getOrNull()
+        if (reqStart == null || reqEnd == null) {
+            emptyList()
+        } else {
+            externalGoogleByDate[selectedDate.toString()].orEmpty().filter { ev ->
+                if (ev.allDay) return@filter false
+                val evS = runCatching {
+                    java.time.Instant.ofEpochMilli(ev.startMillis).atZone(ZoneId.systemDefault()).toLocalTime()
+                }.getOrNull() ?: return@filter false
+                val evE = runCatching {
+                    java.time.Instant.ofEpochMilli(ev.endMillis).atZone(ZoneId.systemDefault()).toLocalTime()
+                }.getOrNull() ?: evS.plusHours(1)
+                evS < reqEnd && evE > reqStart
+            }
+        }
+    }
+
+    // Cross-module Command Center HQ metrics
+    val nextShift = remember(state.shifts, todayIso) {
+        state.shifts.filter { it.dateIso >= todayIso }.minByOrNull { "${it.dateIso}|${it.startTime}" }
+    }
+    val activeVehicleId = state.settings["activeVehicleId"] ?: "kia-2023"
+    val activeVehicle = state.vehicles.find { it.id == activeVehicleId } ?: state.vehicles.firstOrNull()
+    val oilMilesLeft = activeVehicle?.let { it.oilIntervalMiles - (it.odometer - it.lastOilOdometer).coerceAtLeast(0) } ?: 0
+
+    val openFamilyCount = state.familyItems.count { !it.completed }
+    val dannyLast = state.settings["dannyLastContact"] ?: todayIso
+    val dannyCadence = state.settings["dannyCadenceDays"]?.toIntOrNull() ?: 7
+    val daysSinceDanny = runCatching { ChronoUnit.DAYS.between(LocalDate.parse(dannyLast), today).toInt() }.getOrDefault(0)
+
+    val streaks = remember(state.journalEntries) {
+        JournalMath.computeStreaks(state.journalEntries.map { it.entryDateIso })
+    }
+    val morningDone = state.journalEntries.any { it.entryDateIso == todayIso && it.mode == "morning" }
+    val eveningDone = state.journalEntries.any { it.entryDateIso == todayIso && it.mode == "evening" }
 
     val frontierEvents = state.councilEvents.filter { it.district.contains("Frontier", ignoreCase = true) }
     val otherEvents = state.councilEvents.filterNot { it.district.contains("Frontier", ignoreCase = true) }
@@ -134,28 +354,368 @@ fun WeeklyRhythmScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Header
+        // =====================================================================
+        // 1. UNIFIED COMMAND CENTER HQ — TODAY'S LIVE BRIEFING & GOOGLE SYNC
+        // =====================================================================
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "SCOUTING AMERICA · HAWK MOUNTAIN COUNCIL",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Gold500,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Weekly Rhythm & Merit Badges",
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Text(
-                    text = "Mon/Tue/Sat open for Merit Badges · Wed Roundtable, Thu Scouts, Fri Rest & Sun Family locked.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Forest800),
+                border = BorderStroke(1.dp, Gold500),
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "COMMAND CENTER HQ · ${today.format(displayDateFmt).uppercase()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Gold400,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = todayRule.label,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { viewModel.refreshAllGoogleServices(context, silent = false) },
+                                enabled = !hubState.syncing,
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Refresh Google Calendars", tint = Gold400)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenGoogleHub,
+                                border = BorderStroke(1.dp, Gold400),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (state.googleAccounts.isEmpty()) "Link Google" else "${state.googleAccounts.size} Google",
+                                    color = Gold400,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+
+                    // 1-Tap Connect Banner if Calendar Permission not yet granted
+                    if (!hasCalPerm && hubState.unifiedEvents.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Gold500,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    calendarConnectLauncher.launch(
+                                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                    )
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Connect Your Pixel Google Calendars (1 Tap)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color(0xFF14221B),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        "Shows what's actually on all your Google Calendars & auto-adds Merit Badges and Clinic Shifts.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF14221B),
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Color(0xFF14221B))
+                            }
+                        }
+                    } else {
+                        // Connected Google Sync Controls Bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = if (autoSyncOn) Gold500 else Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.clickable {
+                                    viewModel.saveSetting("autoSyncToGoogleCalendar", if (autoSyncOn) "false" else "true")
+                                },
+                            ) {
+                                Text(
+                                    text = if (autoSyncOn) "✓ Auto-Add to GCal: ON" else "Auto-Add to GCal: OFF",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (autoSyncOn) Color(0xFF14221B) else Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.clickable {
+                                    if (GoogleDeviceBridge.hasCalendarWritePermission(context)) {
+                                        viewModel.pushAllSchedulesToPixelCalendar(context, null)
+                                    } else {
+                                        calendarConnectLauncher.launch(
+                                            arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = "Sync All to GCal",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Gold400,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Text(
+                                text = "${hubState.unifiedEvents.size} GCal events loaded",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFD5E6DC),
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+
+                    // Today's Unified Schedule (Real Google Calendar + Shifts + Merit Badges + Frontier)
+                    Text(
+                        text = "TODAY'S LIVE SCHEDULE (${todayAgenda.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Gold400,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (todayAgenda.isEmpty()) {
+                        Text(
+                            text = "Clear schedule today — ${todayRule.reason}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD5E6DC),
+                        )
+                    } else {
+                        todayAgenda.take(5).forEach { item ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.10f),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = item.timeText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = Gold400,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = "· ${item.kindLabel}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFD5E6DC),
+                                            )
+                                        }
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (item.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = item.subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFD5E6DC),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = if (item.isSyncedToGCal) Color(0xFF065F46) else Gold500,
+                                        modifier = if (item.onSyncToGCal != null) Modifier.clickable { item.onSyncToGCal.invoke() } else Modifier,
+                                    ) {
+                                        Text(
+                                            text = item.sourcePill,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (item.isSyncedToGCal) Color.White else Color(0xFF14221B),
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (todayAgenda.size > 5) {
+                            Text(
+                                text = "+${todayAgenda.size - 5} more items on today's calendar below",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Gold400,
+                            )
+                        }
+                    }
+
+                    // 4 Cross-Module Command Center Jump Cards
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        // Tile 1: Next Derm Partners Shift & Kia Soul
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateTab(GeistTab.CLINIC) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.11f),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Gold400, modifier = Modifier.size(14.dp))
+                                    Text("CLINIC & KIA", style = MaterialTheme.typography.labelSmall, color = Gold400, fontWeight = FontWeight.Bold)
+                                }
+                                val nextClinicName = nextShift?.let { clinicMap[it.clinicId]?.name ?: it.clinicId }
+                                Text(
+                                    text = if (nextShift != null) "$nextClinicName (${nextShift.dateIso.takeLast(5)})" else "${state.clinics.size} Clinics Ready",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (nextShift != null) "Leave ${CommuteMath.formatTime12h(nextShift.leaveBy)} · Oil ${oilMilesLeft}mi" else "Oil: $oilMilesLeft mi left",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD5E6DC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        // Tile 2: Family Hub, Google Tasks & Danny (SC)
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateTab(GeistTab.FAMILY) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.11f),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Default.Groups, contentDescription = null, tint = Gold400, modifier = Modifier.size(14.dp))
+                                    Text("FAMILY & TASKS", style = MaterialTheme.typography.labelSmall, color = Gold400, fontWeight = FontWeight.Bold)
+                                }
+                                val gTaskNote = if (hubState.googleTasks.isNotEmpty()) " + ${hubState.googleTasks.size} GTasks" else ""
+                                Text(
+                                    text = "$openFamilyCount Open$gTaskNote",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (daysSinceDanny >= dannyCadence) "Danny (SC): Due (${daysSinceDanny}d)" else "Danny: ${daysSinceDanny}d ago",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (daysSinceDanny >= dannyCadence) Gold400 else Color(0xFFD5E6DC),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        // Tile 3: Morning & Evening Anchor Journal
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateTab(GeistTab.JOURNAL) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.11f),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Default.Book, contentDescription = null, tint = Gold400, modifier = Modifier.size(14.dp))
+                                    Text("ANCHOR JOURNAL", style = MaterialTheme.typography.labelSmall, color = Gold400, fontWeight = FontWeight.Bold)
+                                }
+                                Text(
+                                    text = "${streaks.currentStreak}d Streak",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "AM ${if (morningDone) "✓" else "○"} · PM ${if (eveningDone) "✓" else "○"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD5E6DC),
+                                )
+                            }
+                        }
+
+                        // Tile 4: Gmail Priority Digest / Google Workspace Hub
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onOpenGoogleHub() },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.11f),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Default.Email, contentDescription = null, tint = Gold400, modifier = Modifier.size(14.dp))
+                                    Text("GOOGLE HUB", style = MaterialTheme.typography.labelSmall, color = Gold400, fontWeight = FontWeight.Bold)
+                                }
+                                Text(
+                                    text = if (hubState.gmailMessages.isNotEmpty()) "${hubState.gmailMessages.size} Priority Emails" else "${hubState.pixelCalendars.size} Pixel Calendars",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = hubState.gmailMessages.firstOrNull()?.subject ?: "Calendar · Drive · Tasks · Gmail",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD5E6DC),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // Protected Weekly Rhythm Strip
+        // =====================================================================
+        // 2. PROTECTED WEEKLY RHYTHM + REAL GOOGLE CALENDAR MERGED VIEW
+        // =====================================================================
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -168,7 +728,14 @@ fun WeeklyRhythmScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Protected Weekly Rhythm", style = MaterialTheme.typography.titleMedium)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Protected Weekly Rhythm & Calendar", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Merges real Google Calendar events + Merit Badges + Clinic Shifts",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { weekMonday = weekMonday.minusWeeks(1) }) {
                                 Icon(Icons.Default.ChevronLeft, contentDescription = "Previous week")
@@ -191,14 +758,25 @@ fun WeeklyRhythmScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         weekDays.forEach { day ->
+                            val dayIso = day.toString()
                             val rule = WeeklyGuardrails.ruleFor(day.dayOfWeek)
                             val isSelected = day == selectedDate
-                            val daySessionsCount = state.mbSessions.count { it.dateIso == day.toString() }
-                            val dayEventsCount = state.councilEvents.count { it.dateIso == day.toString() }
+                            val gCalExt = externalGoogleByDate[dayIso].orEmpty()
+                            val daySessions = state.mbSessions.filter { it.dateIso == dayIso }
+                            val dayShifts = state.shifts.filter { it.dateIso == dayIso }
+                            val dayEvents = state.councilEvents.filter { it.dateIso == dayIso }
+
+                            val firstPreview = when {
+                                dayShifts.isNotEmpty() -> "Shift: ${clinicMap[dayShifts.first().clinicId]?.name ?: dayShifts.first().clinicId}"
+                                daySessions.isNotEmpty() -> "MB: ${daySessions.first().scoutName}"
+                                gCalExt.isNotEmpty() -> gCalExt.first().title
+                                dayEvents.isNotEmpty() -> dayEvents.first().title
+                                else -> ""
+                            }
 
                             Surface(
                                 modifier = Modifier
-                                    .width(96.dp)
+                                    .width(108.dp)
                                     .clickable {
                                         selectedDate = day
                                         bookingResult = null
@@ -212,7 +790,7 @@ fun WeeklyRhythmScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -246,20 +824,34 @@ fun WeeklyRhythmScreen(
                                             color = if (rule.allowed) MaterialTheme.colorScheme.primary else Gold600OrPrimary(),
                                         )
                                     }
-                                    if (daySessionsCount > 0 || dayEventsCount > 0) {
+
+                                    val pills = buildList {
+                                        if (gCalExt.isNotEmpty()) add("${gCalExt.size} GCal")
+                                        if (dayShifts.isNotEmpty()) add("${dayShifts.size} Shift")
+                                        if (daySessions.isNotEmpty()) add("${daySessions.size} MB")
+                                        if (dayEvents.isNotEmpty()) add("${dayEvents.size} Ev")
+                                    }
+                                    if (pills.isNotEmpty()) {
                                         Text(
-                                            text = buildString {
-                                                if (daySessionsCount > 0) append("${daySessionsCount} MB")
-                                                if (daySessionsCount > 0 && dayEventsCount > 0) append(" · ")
-                                                if (dayEventsCount > 0) append("${dayEventsCount} Ev")
-                                            },
+                                            text = pills.joinToString(" · "),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Gold500,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (firstPreview.isNotBlank()) {
+                                            Text(
+                                                text = firstPreview,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     } else {
                                         Text(
-                                            text = if (rule.allowed) "Available" else "Protected",
+                                            text = if (rule.allowed) "Open" else "Protected",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -301,8 +893,126 @@ fun WeeklyRhythmScreen(
                         }
                     }
 
+                    // WHAT'S ACTUALLY IN YOUR CALENDAR ON SELECTED DAY
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "On Your Calendar — ${selectedDate.format(displayDateFmt)} (${selectedDayAgenda.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (!hasCalPerm) {
+                                    TextButton(onClick = {
+                                        calendarConnectLauncher.launch(
+                                            arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                        )
+                                    }) {
+                                        Text("Connect GCal")
+                                    }
+                                }
+                            }
+                            if (selectedDayAgenda.isEmpty()) {
+                                Text(
+                                    text = if (hasCalPerm || hubState.unifiedEvents.isNotEmpty())
+                                        "No Google Calendar events, Clinic shifts, or Merit Badges on ${selectedDate.format(displayDateFmt)}."
+                                    else
+                                        "No local sessions on ${selectedDate.format(displayDateFmt)}. Tap 'Connect GCal' to pull your Google Calendar events.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                selectedDayAgenda.forEach { row ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, row.accentColor.copy(alpha = 0.45f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = row.timeText,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = row.accentColor,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    Text(
+                                                        text = "· ${row.kindLabel}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Text(row.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                                if (row.subtitle.isNotBlank()) {
+                                                    Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(99.dp),
+                                                color = if (row.isSyncedToGCal) row.accentColor.copy(alpha = 0.14f) else Gold500,
+                                                modifier = if (row.onSyncToGCal != null) Modifier.clickable { row.onSyncToGCal.invoke() } else Modifier,
+                                            ) {
+                                                Text(
+                                                    text = row.sourcePill,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (row.isSyncedToGCal) row.accentColor else Color(0xFF14221B),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Booking Form
-                    Text("Book Merit Badge Session", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Book Merit Badge Session", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (autoSyncOn) "Auto-adds to Google Calendar" else "Local only",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (autoSyncOn) Forest800 else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    if (selectedRule.allowed && overlappingGoogleEvents.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            border = BorderStroke(1.dp, Gold500),
+                        ) {
+                            Text(
+                                text = "Heads-up: Overlaps Google Calendar event '${overlappingGoogleEvents.first().title}' (${overlappingGoogleEvents.first().timeLabel}).",
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
 
                     OutlinedTextField(
                         value = scoutName,
@@ -444,14 +1154,21 @@ fun WeeklyRhythmScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (selectedRule.allowed) "Schedule Merit Badge Session" else "Attempt Booking (Locked Day)")
+                        Text(
+                            if (selectedRule.allowed) {
+                                if (autoSyncOn && hasCalPerm) "Schedule & Add to Google Calendar" else "Schedule Merit Badge Session"
+                            } else {
+                                "Attempt Booking (Locked Day)"
+                            }
+                        )
                     }
 
                     // Scheduled Sessions List
                     if (state.mbSessions.isNotEmpty()) {
                         HorizontalDivider()
-                        Text("Scheduled Sessions (${state.mbSessions.size})", style = MaterialTheme.typography.titleSmall)
+                        Text("Scheduled Merit Badge Sessions (${state.mbSessions.size})", style = MaterialTheme.typography.titleSmall)
                         state.mbSessions.forEach { sess ->
+                            val isOnGCal = "mb:${sess.id}" in syncedGeistKeys
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -464,11 +1181,23 @@ fun WeeklyRhythmScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${badgeMap[sess.badgeId]?.name ?: sess.badgeId} · ${sess.format}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "${badgeMap[sess.badgeId]?.name ?: sess.badgeId} · ${sess.format}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            if (isOnGCal) {
+                                                Surface(color = Forest800, shape = RoundedCornerShape(99.dp)) {
+                                                    Text(
+                                                        "On GCal",
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color.White,
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Text(
                                             text = "${sess.scoutName} · ${sess.dateIso} at ${CommuteMath.formatTime12h(sess.startTime)}",
                                             style = MaterialTheme.typography.bodySmall,
@@ -478,8 +1207,17 @@ fun WeeklyRhythmScreen(
                                             Text(sess.notes, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
-                                    IconButton(onClick = { viewModel.deleteMbSession(sess.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete session")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { viewModel.syncMbSessionToGoogleCalendar(context, sess, openFallback = true) }) {
+                                            Icon(
+                                                Icons.Default.CalendarMonth,
+                                                contentDescription = "Add to Google Calendar",
+                                                tint = if (isOnGCal) Forest800 else Gold500,
+                                            )
+                                        }
+                                        IconButton(onClick = { viewModel.deleteMbSession(sess.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete session")
+                                        }
                                     }
                                 }
                             }
@@ -489,7 +1227,9 @@ fun WeeklyRhythmScreen(
             }
         }
 
-        // Hawk Mountain Council Event Filter
+        // =====================================================================
+        // 3. HAWK MOUNTAIN COUNCIL EVENT FILTER (PROMOTING FRONTIER DISTRICT)
+        // =====================================================================
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -528,6 +1268,7 @@ fun WeeklyRhythmScreen(
 
                     Text("ACTIVE FOCUS — FRONTIER DISTRICT (${frontierEvents.size})", style = MaterialTheme.typography.labelSmall, color = Gold500, fontWeight = FontWeight.Bold)
                     frontierEvents.forEach { ev ->
+                        val isOnGCal = "council:${ev.id}" in syncedGeistKeys
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -536,9 +1277,10 @@ fun WeeklyRhythmScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Surface(color = Gold500, shape = RoundedCornerShape(99.dp)) {
                                             Text("Frontier", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = Color(0xFF14221B), fontWeight = FontWeight.Bold)
                                         }
@@ -547,14 +1289,24 @@ fun WeeklyRhythmScreen(
                                                 Text(ev.roleTag, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
                                             }
                                         }
+                                        if (isOnGCal) {
+                                            Surface(color = Color(0xFF065F46), shape = RoundedCornerShape(99.dp)) {
+                                                Text("On GCal", modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                            }
+                                        }
                                     }
                                     Spacer(Modifier.height(2.dp))
                                     Text(ev.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                     Text("${ev.dateIso} · ${CommuteMath.formatTime12h(ev.time)} · ${ev.location}", style = MaterialTheme.typography.bodySmall)
                                     if (ev.notes.isNotBlank()) Text(ev.notes, style = MaterialTheme.typography.bodySmall)
                                 }
-                                IconButton(onClick = { viewModel.deleteCouncilEvent(ev.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete event", modifier = Modifier.size(18.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) }) {
+                                        Icon(Icons.Default.CalendarMonth, contentDescription = "Add to Google Calendar", tint = Forest800, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { viewModel.deleteCouncilEvent(ev.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete event", modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
@@ -575,9 +1327,14 @@ fun WeeklyRhythmScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         color = MaterialTheme.colorScheme.surfaceVariant,
                                     ) {
-                                        Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                                            Text("${ev.district} · ${ev.dateIso}", style = MaterialTheme.typography.labelSmall)
-                                            Text(ev.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("${ev.district} · ${ev.dateIso}", style = MaterialTheme.typography.labelSmall)
+                                                Text(ev.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            }
+                                            IconButton(onClick = { viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) }) {
+                                                Icon(Icons.Default.CalendarMonth, contentDescription = "Add to Google Calendar", modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -590,13 +1347,18 @@ fun WeeklyRhythmScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                 ) {
-                                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("${ev.district} · ${ev.dateIso}", style = MaterialTheme.typography.labelSmall)
                                             Text(ev.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                         }
-                                        IconButton(onClick = { viewModel.deleteCouncilEvent(ev.id) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete event", modifier = Modifier.size(16.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(onClick = { viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) }) {
+                                                Icon(Icons.Default.CalendarMonth, contentDescription = "Add to Google Calendar", modifier = Modifier.size(16.dp))
+                                            }
+                                            IconButton(onClick = { viewModel.deleteCouncilEvent(ev.id) }) {
+                                                Icon(Icons.Default.Delete, contentDescription = "Delete event", modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -607,7 +1369,9 @@ fun WeeklyRhythmScreen(
             }
         }
 
-        // 18 Merit Badges & Scout Progress
+        // =====================================================================
+        // 4. MY 18 MERIT BADGES & SCOUT PROGRESS
+        // =====================================================================
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

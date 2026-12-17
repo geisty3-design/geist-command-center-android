@@ -22,12 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +75,10 @@ fun ClinicCommuteScreen(
     viewModel: GeistViewModel,
 ) {
     val context = LocalContext.current
+    val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
+    val syncedGeistKeys = remember(hubState.unifiedEvents) {
+        hubState.unifiedEvents.mapNotNull { it.geistSyncKey.takeIf(String::isNotBlank) }.toSet()
+    }
     val activeVehicleId = state.settings["activeVehicleId"] ?: "kia-2023"
     val activeVehicle = state.vehicles.find { it.id == activeVehicleId } ?: state.vehicles.firstOrNull()
     val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
@@ -534,6 +540,7 @@ fun ClinicCommuteScreen(
                     }
                     state.shifts.forEach { shift ->
                         val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
+                        val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
                         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -541,7 +548,19 @@ fun ClinicCommuteScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("$clinicName · ${shift.dateIso}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("$clinicName · ${shift.dateIso}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        if (isOnGCal) {
+                                            Surface(color = Forest800, shape = RoundedCornerShape(99.dp)) {
+                                                Text(
+                                                    "On GCal",
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${shift.roundTripMiles} mi RT · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
                                         style = MaterialTheme.typography.bodySmall,
@@ -549,11 +568,19 @@ fun ClinicCommuteScreen(
                                     )
                                     if (shift.notes.isNotBlank()) Text(shift.notes, style = MaterialTheme.typography.bodySmall)
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (shift.mileageApplied) {
                                         Icon(Icons.Default.CheckCircle, contentDescription = "Logged", tint = Forest800, modifier = Modifier.size(18.dp))
                                     } else {
                                         TextButton(onClick = { viewModel.applyShiftMileage(shift) }) { Text("+Odo") }
+                                    }
+                                    IconButton(onClick = { viewModel.syncShiftToGoogleCalendar(context, shift, openFallback = true) }) {
+                                        Icon(
+                                            Icons.Default.CalendarMonth,
+                                            contentDescription = "Add shift to Google Calendar",
+                                            tint = if (isOnGCal) Forest800 else Gold500,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
                                     IconButton(onClick = { viewModel.deleteShift(shift.id) }) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete shift", modifier = Modifier.size(16.dp))

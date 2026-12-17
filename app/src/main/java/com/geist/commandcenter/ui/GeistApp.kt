@@ -47,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.BuildConfig
 import com.geist.commandcenter.ui.screens.AnchorJournalScreen
@@ -87,7 +91,18 @@ fun GeistApp(
     viewModel: GeistViewModel,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshAllGoogleServices(context, silent = true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var activeTab by remember { mutableStateOf(GeistTab.RHYTHM) }
     var showGoogleHub by remember { mutableStateOf(false) }
@@ -227,7 +242,12 @@ fun GeistApp(
                     )
                 } else {
                     when (activeTab) {
-                        GeistTab.RHYTHM -> WeeklyRhythmScreen(state = state, viewModel = viewModel)
+                        GeistTab.RHYTHM -> WeeklyRhythmScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            onNavigateTab = { activeTab = it },
+                            onOpenGoogleHub = { showGoogleHub = true },
+                        )
                         GeistTab.CLINIC -> ClinicCommuteScreen(state = state, viewModel = viewModel)
                         GeistTab.FAMILY -> FamilyHubScreen(state = state, viewModel = viewModel)
                         GeistTab.JOURNAL -> AnchorJournalScreen(state = state, viewModel = viewModel)

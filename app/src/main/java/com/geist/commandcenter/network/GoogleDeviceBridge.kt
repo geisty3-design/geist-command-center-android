@@ -27,6 +27,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.TimeZone
 
+import android.content.Intent
+
 data class PixelGoogleCalendar(
     val id: Long,
     val accountEmail: String,
@@ -45,12 +47,20 @@ data class UnifiedGoogleEvent(
     val endMillis: Long,
     val dateIso: String,
     val timeLabel: String,
+    val endTimeLabel: String = "",
+    val allDay: Boolean = false,
     val location: String,
     val source: String, // pixel | oauth
+    val colorInt: Int = 0,
+    val geistSyncKey: String = "",
 )
 
 object GoogleDeviceBridge {
     private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
+    private val geistTagRegex = Regex("""\[GEIST_ID:([^\]]+)]""")
+
+    fun extractGeistSyncKey(description: String?): String =
+        if (description.isNullOrBlank()) "" else geistTagRegex.find(description)?.groupValues?.getOrNull(1).orEmpty()
 
     fun hasCalendarReadPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
@@ -91,7 +101,6 @@ object GoogleDeviceBridge {
                     val access = cursor.getInt(6)
                     val canWrite = access >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
 
-                    // Prioritize signed-in Google accounts (com.google) plus any visible user calendar
                     if (accountType == "com.google" || accountName.contains("@")) {
                         result.add(
                             PixelGoogleCalendar(
@@ -113,16 +122,18 @@ object GoogleDeviceBridge {
     fun readUpcomingPixelEvents(
         context: Context,
         enabledAccounts: Set<String>,
-        daysAhead: Long = 14,
+        daysBack: Long = 35,
+        daysAhead: Long = 90,
     ): List<UnifiedGoogleEvent> {
         if (!hasCalendarReadPermission(context)) return emptyList()
 
         val now = System.currentTimeMillis()
-        val end = now + daysAhead * 24L * 60L * 60L * 1000L
+        val startRange = now - daysBack * 24L * 60L * 60L * 1000L
+        val endRange = now + daysAhead * 24L * 60L * 60L * 1000L
 
         val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
-        ContentUris.appendId(builder, now - 12L * 60L * 60L * 1000L)
-        ContentUris.appendId(builder, end)
+        ContentUris.appendId(builder, startRange)
+        ContentUris.appendId(builder, endRange)
 
         val projection = arrayOf(
             CalendarContract.Instances.EVENT_ID,
@@ -134,9 +145,12 @@ object GoogleDeviceBridge {
             CalendarContract.Calendars.ACCOUNT_NAME,
             CalendarContract.Calendars.ACCOUNT_TYPE,
             CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.DISPLAY_COLOR,
         )
 
         val zone = ZoneId.systemDefault()
+        val utcZone = ZoneId.of("UTC")
         val events = mutableListOf<UnifiedGoogleEvent>()
 
         runCatching {
@@ -157,13 +171,18 @@ object GoogleDeviceBridge {
                     val accountEmail = cursor.getString(6).orEmpty()
                     val accountType = cursor.getString(7).orEmpty()
                     val calName = cursor.getString(8).orEmpty()
+                    val desc = cursor.getString(9).orEmpty()
+                    val dispColor = cursor.getInt(10)
 
                     if (accountType != "com.google" && !accountEmail.contains("@")) continue
-                    if (enabledAccounts.isNotEmpty() && !enabledAccounts.contains(accountEmail)) continue
+                    if (enabledAccounts.isNotEmpty() && enabledAccounts.none { it.equals(accountEmail, ignoreCase = true) }) continue
 
-                    val zdt = Instant.ofEpochMilli(begin).atZone(zone)
-                    val dateIso = zdt.toLocalDate().toString()
-                    val timeLabel = if (allDay) "All day" else zdt.toLocalTime().format(timeFmt)
+                    // Android CalendarContract stores all-day event timestamps at 00:00 UTC
+                    val startZdt = Instant.ofEpochMilli(begin).atZone(if (allDay) utcZone else zone)
+                    val endZdt = Instant.ofEpochMilli(finish).atZone(if (allDay) utcZone else zone)
+                    val dateIso = startZdt.toLocalDate().toString()
+                    val timeLabel = if (allDay) "All day" else startZdt.toLocalTime().format(timeFmt)
+                    val endTimeLabel = if (allDay || finish <= begin) "" else endZdt.toLocalTime().format(timeFmt)
 
                     events.add(
                         UnifiedGoogleEvent(
@@ -175,17 +194,21 @@ object GoogleDeviceBridge {
                             endMillis = finish,
                             dateIso = dateIso,
                             timeLabel = timeLabel,
+                            endTimeLabel = endTimeLabel,
+                            allDay = allDay,
                             location = location,
                             source = "pixel",
+                            colorInt = dispColor,
+                            geistSyncKey = extractGeistSyncKey(desc),
                         )
                     )
                 }
             }
         }
-        return events.take(80)
+        return events.take(300)
     }
 
-    fun insertEventIntoPixelCalendar(
+    fun upsertEventInPixelCalendar(
         context: Context,
         calendarId: Long,
         title: String,
@@ -195,6 +218,7 @@ object GoogleDeviceBridge {
         startTime24: String,
         endTime24: String,
         reminderMinutesBefore: Int = 25,
+        syncKey: String = "",
     ): Result<Long> = runCatching {
         require(hasCalendarWritePermission(context)) { "Grant Calendar permission first." }
         val zone = ZoneId.systemDefault()
@@ -205,14 +229,44 @@ object GoogleDeviceBridge {
         val startMillis = date.atTime(sTime).atZone(zone).toInstant().toEpochMilli()
         val endMillis = date.atTime(eTime).atZone(zone).toInstant().toEpochMilli().coerceAtLeast(startMillis + 30 * 60_000L)
 
+        val taggedDesc = if (syncKey.isNotBlank() && !description.contains("[GEIST_ID:")) {
+            "${description.trim()}\n\n[GEIST_ID:$syncKey]".trim()
+        } else {
+            description
+        }
+
+        var existingEventId: Long? = null
+        if (syncKey.isNotBlank() && hasCalendarReadPermission(context)) {
+            runCatching {
+                context.contentResolver.query(
+                    CalendarContract.Events.CONTENT_URI,
+                    arrayOf(CalendarContract.Events._ID),
+                    "${CalendarContract.Events.DESCRIPTION} LIKE ? AND ${CalendarContract.Events.DELETED} = 0",
+                    arrayOf("%[GEIST_ID:$syncKey]%"),
+                    null
+                )?.use { cur ->
+                    if (cur.moveToFirst()) {
+                        existingEventId = cur.getLong(0)
+                    }
+                }
+            }
+        }
+
         val values = ContentValues().apply {
             put(CalendarContract.Events.DTSTART, startMillis)
             put(CalendarContract.Events.DTEND, endMillis)
             put(CalendarContract.Events.TITLE, title)
-            put(CalendarContract.Events.DESCRIPTION, description)
+            put(CalendarContract.Events.DESCRIPTION, taggedDesc)
             put(CalendarContract.Events.EVENT_LOCATION, location)
             put(CalendarContract.Events.CALENDAR_ID, calendarId)
             put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+        }
+
+        val existingId = existingEventId
+        if (existingId != null) {
+            val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
+            context.contentResolver.update(updateUri, values, null, null)
+            return@runCatching existingId
         }
 
         val uri: Uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
@@ -230,6 +284,68 @@ object GoogleDeviceBridge {
             }
         }
         eventId
+    }
+
+    fun insertEventIntoPixelCalendar(
+        context: Context,
+        calendarId: Long,
+        title: String,
+        description: String,
+        location: String,
+        dateIso: String,
+        startTime24: String,
+        endTime24: String,
+        reminderMinutesBefore: Int = 25,
+    ): Result<Long> = upsertEventInPixelCalendar(
+        context = context,
+        calendarId = calendarId,
+        title = title,
+        description = description,
+        location = location,
+        dateIso = dateIso,
+        startTime24 = startTime24,
+        endTime24 = endTime24,
+        reminderMinutesBefore = reminderMinutesBefore,
+    )
+
+    fun deleteEventByGeistSyncKey(context: Context, syncKey: String): Int {
+        if (syncKey.isBlank() || !hasCalendarWritePermission(context)) return 0
+        return runCatching {
+            context.contentResolver.delete(
+                CalendarContract.Events.CONTENT_URI,
+                "${CalendarContract.Events.DESCRIPTION} LIKE ?",
+                arrayOf("%[GEIST_ID:$syncKey]%")
+            )
+        }.getOrDefault(0)
+    }
+
+    fun openPreFilledCalendarInsertIntent(
+        context: Context,
+        title: String,
+        description: String,
+        location: String,
+        dateIso: String,
+        startTime24: String,
+        endTime24: String,
+    ) {
+        runCatching {
+            val zone = ZoneId.systemDefault()
+            val date = LocalDate.parse(dateIso)
+            val sTime = runCatching { LocalTime.parse(startTime24) }.getOrDefault(LocalTime.of(9, 0))
+            val eTime = runCatching { LocalTime.parse(endTime24) }.getOrDefault(sTime.plusHours(1))
+            val startMillis = date.atTime(sTime).atZone(zone).toInstant().toEpochMilli()
+            val endMillis = date.atTime(eTime).atZone(zone).toInstant().toEpochMilli().coerceAtLeast(startMillis + 30 * 60_000L)
+
+            val intent = Intent(Intent.ACTION_INSERT)
+                .setData(CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+                .putExtra(CalendarContract.Events.TITLE, title)
+                .putExtra(CalendarContract.Events.DESCRIPTION, description)
+                .putExtra(CalendarContract.Events.EVENT_LOCATION, location)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
     }
 
     // Cross-Device Universal JSON Sync (100% compatible between Pixel Native App & Web PWA!)

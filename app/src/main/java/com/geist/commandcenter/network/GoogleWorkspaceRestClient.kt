@@ -47,6 +47,7 @@ object GoogleWorkspaceRestClient {
         "openid",
         "email",
         "profile",
+        "https://www.googleapis.com/auth/calendar.readonly",
         "https://www.googleapis.com/auth/calendar.events",
         "https://www.googleapis.com/auth/drive.file",
         "https://www.googleapis.com/auth/tasks",
@@ -153,49 +154,100 @@ object GoogleWorkspaceRestClient {
         }.getOrNull()
     }
 
-    // 1. Google Calendar v3
+    // 1. Google Calendar v3 (fetches primary + visible sub-calendars over -35d to +90d)
     fun fetchCalendarEvents(account: GoogleAccountEntity, accessToken: String): List<UnifiedGoogleEvent> =
         runCatching {
-            val timeMin = URLEncoder.encode(Instant.now().minusSeconds(3600 * 12).toString(), "UTF-8")
-            val timeMax = URLEncoder.encode(Instant.now().plusSeconds(3600 * 24 * 14).toString(), "UTF-8")
-            val url = "https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=25&timeMin=$timeMin&timeMax=$timeMax"
-            val json = JSONObject(httpApiRequest("GET", url, accessToken))
-            val items = json.optJSONArray("items") ?: JSONArray()
+            val timeMin = URLEncoder.encode(Instant.now().minusSeconds(3600L * 24 * 35).toString(), "UTF-8")
+            val timeMax = URLEncoder.encode(Instant.now().plusSeconds(3600L * 24 * 90).toString(), "UTF-8")
+
+            val calTargets = mutableListOf("primary" to account.roleLabel)
+            runCatching {
+                val calListJson = JSONObject(
+                    httpApiRequest("GET", "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=15", accessToken)
+                )
+                val cals = calListJson.optJSONArray("items") ?: JSONArray()
+                val discovered = mutableListOf<Pair<String, String>>()
+                for (i in 0 until cals.length()) {
+                    val c = cals.optJSONObject(i) ?: continue
+                    if (c.optBoolean("selected", true)) {
+                        val cid = c.optString("id")
+                        val cName = c.optString("summary", account.roleLabel)
+                        if (cid.isNotBlank()) discovered.add(cid to cName)
+                    }
+                }
+                if (discovered.isNotEmpty()) {
+                    calTargets.clear()
+                    calTargets.addAll(discovered)
+                }
+            }
+
             val zone = ZoneId.systemDefault()
             val list = mutableListOf<UnifiedGoogleEvent>()
 
-            for (i in 0 until items.length()) {
-                val ev = items.optJSONObject(i) ?: continue
-                val id = ev.optString("id")
-                val summary = ev.optString("summary", "(Busy)")
-                val loc = ev.optString("location", "")
-                val startObj = ev.optJSONObject("start")
-                val dtStr = startObj?.optString("dateTime").orEmpty()
-                val dStr = startObj?.optString("date").orEmpty()
+            for ((calId, calLabel) in calTargets.take(8)) {
+                runCatching {
+                    val encCal = URLEncoder.encode(calId, "UTF-8")
+                    val url = "https://www.googleapis.com/calendar/v3/calendars/$encCal/events?singleEvents=true&orderBy=startTime&maxResults=80&timeMin=$timeMin&timeMax=$timeMax"
+                    val json = JSONObject(httpApiRequest("GET", url, accessToken))
+                    val items = json.optJSONArray("items") ?: JSONArray()
 
-                val (dateIso, timeLbl, millis) = if (dtStr.isNotBlank()) {
-                    val inst = Instant.parse(dtStr)
-                    val zdt = inst.atZone(zone)
-                    Triple(zdt.toLocalDate().toString(), zdt.toLocalTime().format(timeFmt), inst.toEpochMilli())
-                } else {
-                    val ld = LocalDate.parse(dStr)
-                    Triple(dStr, "All day", ld.atStartOfDay(zone).toInstant().toEpochMilli())
+                    for (i in 0 until items.length()) {
+                        val ev = items.optJSONObject(i) ?: continue
+                        val id = ev.optString("id")
+                        val summary = ev.optString("summary", "(Busy)")
+                        val loc = ev.optString("location", "")
+                        val desc = ev.optString("description", "")
+                        val startObj = ev.optJSONObject("start")
+                        val endObj = ev.optJSONObject("end")
+                        val dtStr = startObj?.optString("dateTime").orEmpty()
+                        val dStr = startObj?.optString("date").orEmpty()
+                        val endDtStr = endObj?.optString("dateTime").orEmpty()
+
+                        if (dtStr.isNotBlank()) {
+                            val inst = Instant.parse(dtStr)
+                            val zdt = inst.atZone(zone)
+                            val endMillis = runCatching { Instant.parse(endDtStr).toEpochMilli() }.getOrDefault(inst.toEpochMilli() + 3600_000L)
+                            val endLbl = Instant.ofEpochMilli(endMillis).atZone(zone).toLocalTime().format(timeFmt)
+                            list.add(
+                                UnifiedGoogleEvent(
+                                    id = "oauth-$id",
+                                    accountEmail = account.email,
+                                    calendarName = calLabel,
+                                    title = summary,
+                                    startMillis = inst.toEpochMilli(),
+                                    endMillis = endMillis,
+                                    dateIso = zdt.toLocalDate().toString(),
+                                    timeLabel = zdt.toLocalTime().format(timeFmt),
+                                    endTimeLabel = endLbl,
+                                    allDay = false,
+                                    location = loc,
+                                    source = "oauth",
+                                    geistSyncKey = GoogleDeviceBridge.extractGeistSyncKey(desc),
+                                )
+                            )
+                        } else if (dStr.isNotBlank()) {
+                            val ld = LocalDate.parse(dStr)
+                            val millis = ld.atStartOfDay(zone).toInstant().toEpochMilli()
+                            list.add(
+                                UnifiedGoogleEvent(
+                                    id = "oauth-$id",
+                                    accountEmail = account.email,
+                                    calendarName = calLabel,
+                                    title = summary,
+                                    startMillis = millis,
+                                    endMillis = millis + 86_400_000L,
+                                    dateIso = dStr,
+                                    timeLabel = "All day",
+                                    endTimeLabel = "",
+                                    allDay = true,
+                                    location = loc,
+                                    source = "oauth",
+                                    geistSyncKey = GoogleDeviceBridge.extractGeistSyncKey(desc),
+                                )
+                            )
+                        }
+                    }
                 }
-
-                list.add(
-                    UnifiedGoogleEvent(
-                        id = "oauth-$id",
-                        accountEmail = account.email,
-                        calendarName = account.roleLabel,
-                        title = summary,
-                        startMillis = millis,
-                        endMillis = millis + 3600_000L,
-                        dateIso = dateIso,
-                        timeLabel = timeLbl,
-                        location = loc,
-                        source = "oauth",
-                    )
-                )
             }
             list
         }.getOrDefault(emptyList())
@@ -208,6 +260,7 @@ object GoogleWorkspaceRestClient {
         dateIso: String,
         startTime24: String,
         endTime24: String,
+        syncKey: String = "",
     ): Result<Unit> = runCatching {
         val zone = ZoneId.systemDefault()
         val ld = LocalDate.parse(dateIso)
@@ -216,9 +269,15 @@ object GoogleWorkspaceRestClient {
         val startIso = ld.atTime(sTime).atZone(zone).toOffsetDateTime().toString()
         val endIso = ld.atTime(eTime).atZone(zone).toOffsetDateTime().toString()
 
+        val taggedDesc = if (syncKey.isNotBlank() && !description.contains("[GEIST_ID:")) {
+            "${description.trim()}\n\n[GEIST_ID:$syncKey]".trim()
+        } else {
+            description
+        }
+
         val body = JSONObject().apply {
             put("summary", title)
-            put("description", description)
+            put("description", taggedDesc)
             put("location", location)
             put("start", JSONObject().put("dateTime", startIso))
             put("end", JSONObject().put("dateTime", endIso))

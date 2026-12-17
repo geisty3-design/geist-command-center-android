@@ -6,6 +6,7 @@ import com.geist.commandcenter.data.JournalPrompts
 import com.geist.commandcenter.data.SeedData
 import com.geist.commandcenter.data.WeeklyGuardrails
 import com.geist.commandcenter.network.AppUpdater
+import com.geist.commandcenter.network.GoogleDeviceBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,9 +67,24 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("1.4.0", "1.3.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.2.0", "1.1.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.1.1", "v1.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("1.1.0", "1.1.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("1.4.0", "1.4.0"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
+    }
+
+    @Test
+    fun geistGoogleCalendarSyncKeyExtractionHandlesTaggedAndExternalDescriptions() {
+        assertEquals(
+            "mb:session-123",
+            GoogleDeviceBridge.extractGeistSyncKey("Scouting America MB Counseling\n\n[GEIST_ID:mb:session-123]")
+        )
+        assertEquals(
+            "shift:exeter-1",
+            GoogleDeviceBridge.extractGeistSyncKey("Leave Birdsboro 19508 by 7:15 AM [GEIST_ID:shift:exeter-1]")
+        )
+        assertEquals("", GoogleDeviceBridge.extractGeistSyncKey("Dentist appointment at 2pm"))
+        assertEquals("", GoogleDeviceBridge.extractGeistSyncKey(null))
     }
 }

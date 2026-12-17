@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -45,10 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.theme.Forest800
@@ -78,6 +81,11 @@ fun FamilyHubScreen(
     state: GeistUiState,
     viewModel: GeistViewModel,
 ) {
+    val context = LocalContext.current
+    val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
+    val syncedGeistKeys = remember(hubState.unifiedEvents) {
+        hubState.unifiedEvents.mapNotNull { it.geistSyncKey.takeIf(String::isNotBlank) }.toSet()
+    }
     var laneFilter by remember { mutableStateOf("all") }
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -221,6 +229,7 @@ fun FamilyHubScreen(
                             }
 
                             laneItems.forEach { item ->
+                                val isOnGCal = "family:${item.id}" in syncedGeistKeys
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -253,6 +262,16 @@ fun FamilyHubScreen(
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
+                                                if (isOnGCal) {
+                                                    Surface(color = Forest800, shape = RoundedCornerShape(99.dp)) {
+                                                        Text(
+                                                            "On GCal",
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White,
+                                                        )
+                                                    }
+                                                }
                                             }
                                             Spacer(Modifier.height(2.dp))
                                             Text(
@@ -263,6 +282,16 @@ fun FamilyHubScreen(
                                             )
                                             if (item.notes.isNotBlank()) {
                                                 Text(item.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        if (item.dueDateIso.isNotBlank()) {
+                                            IconButton(onClick = { viewModel.syncFamilyItemToGoogleCalendar(context, item, openFallback = true) }) {
+                                                Icon(
+                                                    Icons.Default.CalendarMonth,
+                                                    contentDescription = "Add to Google Calendar",
+                                                    tint = if (isOnGCal) Forest800 else Gold500,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
                                             }
                                         }
                                         IconButton(onClick = { viewModel.deleteFamilyItem(item.id) }) {
