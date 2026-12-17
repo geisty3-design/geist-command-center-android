@@ -67,10 +67,11 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("1.5.0", "1.4.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.4.0", "1.3.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.2.0", "1.1.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.1.1", "v1.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("1.4.0", "1.4.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("1.5.0", "1.5.0"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
     }
 

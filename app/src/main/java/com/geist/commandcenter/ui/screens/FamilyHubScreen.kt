@@ -1,6 +1,5 @@
 package com.geist.commandcenter.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -26,15 +26,11 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -54,6 +51,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
+import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
+import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
+import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.TonalListTile
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold500
 import java.time.LocalDate
@@ -68,7 +71,7 @@ private data class LaneSpec(
 )
 
 private val FamilyLanes = listOf(
-    LaneSpec("alyssa", "Alyssa & Shared Family", "Shared plans, date nights & home rhythm", Color(0xFF1B3B2B), "Shared Plan"),
+    LaneSpec("alyssa", "Alyssa & Shared Family", "Shared plans, date nights & home rhythm", Color(0xFF183829), "Shared Plan"),
     LaneSpec("aubree", "Aubree", "Star Scout advancement, softball & marching band", Color(0xFFC89432), "Star Scout"),
     LaneSpec("chase", "Chase", "Scout rank advancement, baseball & football", Color(0xFF0F766E), "Scout Rank"),
     LaneSpec("donna", "Mom (Donna)", "Household support tasks & errands", Color(0xFFC2410C), "Errands"),
@@ -102,202 +105,217 @@ fun FamilyHubScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("HOME BASE · SCOUTING · YOUTH SPORTS", style = MaterialTheme.typography.labelMedium, color = Gold500, fontWeight = FontWeight.SemiBold)
-                    Text("Family & Support Hub", style = MaterialTheme.typography.headlineMedium)
-                }
-                Button(
-                    onClick = { showAddDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add")
-                }
-            }
+            ExpressiveScreenHeader(
+                eyebrow = "Home Base · Scouting · Youth Sports",
+                title = "Family Hub",
+                trailing = {
+                    ExpressivePrimaryButton(
+                        text = "Add",
+                        icon = Icons.Default.Add,
+                        onClick = { showAddDialog = true },
+                    )
+                },
+            )
         }
 
-        // Danny Catch-Up Reminder Card
+        // Danny Catch-Up Bento Banner
         item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (daysSinceDanny >= dannyCadence) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
-                ),
-                border = BorderStroke(1.dp, if (daysSinceDanny >= dannyCadence) Gold500 else MaterialTheme.colorScheme.outline),
-                shape = RoundedCornerShape(16.dp),
+            BentoCard(
+                containerColor = if (daysSinceDanny >= dannyCadence) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF0369A1))
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF0369A1).copy(alpha = 0.16f),
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF0369A1))
+                            }
+                        }
                         Column {
                             Text(
-                                "Brother Danny (SC): ${if (daysSinceDanny == 0) "Caught up today" else "${daysSinceDanny}d since last call"}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                "Brother Danny (SC)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
                             )
                             Text(
-                                if (daysSinceDanny >= dannyCadence) "Good time to give him a ring or text." else "Next check-in target in ${(dannyCadence - daysSinceDanny).coerceAtLeast(0)}d.",
+                                if (daysSinceDanny == 0) "Caught up today"
+                                else if (daysSinceDanny >= dannyCadence) "${daysSinceDanny}d since last call — good time to reach out"
+                                else "${daysSinceDanny}d ago · next check-in in ${(dannyCadence - daysSinceDanny).coerceAtLeast(0)}d",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
+                    Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = { viewModel.logDannyCatchUp(dannyNotes) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
+                        shape = CircleShape,
                     ) { Text("Log Call") }
                 }
             }
         }
 
-        // Lane Filter Chips
+        // Smooth Capsule Lane Filter Pills
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                FilterChip(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                val allOpen = state.familyItems.count { !it.completed }
+                LaneCapsuleChip(
+                    label = "All ($allOpen)",
                     selected = laneFilter == "all",
+                    accent = MaterialTheme.colorScheme.primary,
                     onClick = { laneFilter = "all" },
-                    label = { Text("All (${state.familyItems.count { !it.completed }})") },
                 )
                 FamilyLanes.forEach { lane ->
                     val openCount = state.familyItems.count { it.lane == lane.id && !it.completed }
-                    FilterChip(
+                    LaneCapsuleChip(
+                        label = "${lane.title.substringBefore(" ")} ($openCount)",
                         selected = laneFilter == lane.id,
+                        accent = lane.accent,
                         onClick = { laneFilter = lane.id },
-                        label = { Text("${lane.title.substringBefore(" ")} ($openCount)") },
                     )
                 }
             }
         }
 
-        // Color-Coded Lane Cards
+        // Expressive Tonal Lane Bento Cards
         visibleLanes.forEach { lane ->
             item(key = lane.id) {
                 val laneItems = state.familyItems.filter { it.lane == lane.id }
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .background(lane.accent)
-                        )
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(lane.title, style = MaterialTheme.typography.titleMedium)
-                                    Text(lane.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(99.dp)) {
-                                    Text(
-                                        "${laneItems.count { !it.completed }} active",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                }
-                            }
-
-                            if (lane.id == "danny") {
-                                OutlinedTextField(
-                                    value = dannyNotes,
-                                    onValueChange = {
-                                        dannyNotes = it
-                                        viewModel.saveSetting("dannyNotes", it)
-                                    },
-                                    label = { Text("Catch-up talking points") },
-                                    modifier = Modifier.fillMaxWidth(),
+                BentoCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(lane.accent),
+                            )
+                            Column {
+                                Text(lane.title, style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    lane.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                        StatusCapsule(
+                            text = "${laneItems.count { !it.completed }} active",
+                            containerColor = lane.accent.copy(alpha = 0.16f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
 
-                            laneItems.forEach { item ->
-                                val isOnGCal = "family:${item.id}" in syncedGeistKeys
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                ) {
+                    if (lane.id == "danny") {
+                        ModernTextField(
+                            value = dannyNotes,
+                            onValueChange = {
+                                dannyNotes = it
+                                viewModel.saveSetting("dannyNotes", it)
+                            },
+                            label = "Catch-up talking points",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    laneItems.forEach { item ->
+                        val isOnGCal = "family:${item.id}" in syncedGeistKeys
+                        TonalListTile(
+                            onClick = { viewModel.toggleFamilyItem(item) },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Checkbox(
+                                    checked = item.completed,
+                                    onCheckedChange = { viewModel.toggleFamilyItem(item) },
+                                )
+                                Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { viewModel.toggleFamilyItem(item) }
-                                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Checkbox(checked = item.completed, onCheckedChange = { viewModel.toggleFamilyItem(item) })
-                                        Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                if (item.subtag.isNotBlank()) {
-                                                    Surface(color = lane.accent.copy(alpha = 0.16f), shape = RoundedCornerShape(6.dp)) {
-                                                        Text(
-                                                            item.subtag,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                        )
-                                                    }
-                                                }
-                                                if (item.dueDateIso.isNotBlank()) {
-                                                    Text(
-                                                        item.dueDateIso,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                if (isOnGCal) {
-                                                    Surface(color = Forest800, shape = RoundedCornerShape(99.dp)) {
-                                                        Text(
-                                                            "On GCal",
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = Color.White,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                item.title,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                textDecoration = if (item.completed) TextDecoration.LineThrough else null,
+                                        if (item.subtag.isNotBlank()) {
+                                            StatusCapsule(
+                                                text = item.subtag,
+                                                containerColor = lane.accent.copy(alpha = 0.16f),
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
                                             )
-                                            if (item.notes.isNotBlank()) {
-                                                Text(item.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
                                         }
                                         if (item.dueDateIso.isNotBlank()) {
-                                            IconButton(onClick = { viewModel.syncFamilyItemToGoogleCalendar(context, item, openFallback = true) }) {
-                                                Icon(
-                                                    Icons.Default.CalendarMonth,
-                                                    contentDescription = "Add to Google Calendar",
-                                                    tint = if (isOnGCal) Forest800 else Gold500,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
+                                            Text(
+                                                item.dueDateIso,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        IconButton(onClick = { viewModel.deleteFamilyItem(item.id) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete item", modifier = Modifier.size(16.dp))
+                                        if (isOnGCal) {
+                                            StatusCapsule(
+                                                text = "On GCal",
+                                                containerColor = Forest800,
+                                                contentColor = Color.White,
+                                            )
                                         }
                                     }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        item.title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textDecoration = if (item.completed) TextDecoration.LineThrough else null,
+                                    )
+                                    if (item.notes.isNotBlank()) {
+                                        Text(
+                                            item.notes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (item.dueDateIso.isNotBlank()) {
+                                    IconButton(onClick = { viewModel.syncFamilyItemToGoogleCalendar(context, item, openFallback = true) }) {
+                                        Icon(
+                                            Icons.Default.CalendarMonth,
+                                            contentDescription = "Add to Google Calendar",
+                                            tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { viewModel.deleteFamilyItem(item.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete item", modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
@@ -316,9 +334,11 @@ fun FamilyHubScreen(
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("Add to Family & Sports Hub") },
+            shape = RoundedCornerShape(30.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Add to Family Hub", fontWeight = FontWeight.ExtraBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         FamilyLanes.forEach { l ->
                             FilterChip(
@@ -331,19 +351,46 @@ fun FamilyHubScreen(
                             )
                         }
                     }
-                    OutlinedTextField(value = addTitle, onValueChange = { addTitle = it }, label = { Text("Task / Schedule / Note") }, singleLine = true)
-                    OutlinedTextField(value = addTag, onValueChange = { addTag = it }, label = { Text("Category Tag") }, singleLine = true)
-                    OutlinedTextField(value = addDate, onValueChange = { addDate = it }, label = { Text("Date (YYYY-MM-DD, optional)") }, singleLine = true)
-                    OutlinedTextField(value = addNotes, onValueChange = { addNotes = it }, label = { Text("Notes (optional)") })
+                    ModernTextField(value = addTitle, onValueChange = { addTitle = it }, label = "Task / Schedule / Note")
+                    ModernTextField(value = addTag, onValueChange = { addTag = it }, label = "Category Tag")
+                    ModernTextField(value = addDate, onValueChange = { addDate = it }, label = "Date (YYYY-MM-DD, optional)")
+                    ModernTextField(value = addNotes, onValueChange = { addNotes = it }, label = "Notes (optional)", singleLine = false, minLines = 2)
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.addFamilyItem(addLane, addTitle, addTag, addDate, addNotes)
-                    showAddDialog = false
-                }) { Text("Add") }
+                Button(
+                    onClick = {
+                        viewModel.addFamilyItem(addLane, addTitle, addTag, addDate, addNotes)
+                        showAddDialog = false
+                    },
+                    shape = CircleShape,
+                ) { Text("Add") }
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun LaneCapsuleChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) accent else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         )
     }
 }

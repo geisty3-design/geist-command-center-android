@@ -1,16 +1,33 @@
 package com.geist.commandcenter.ui
 
+import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
@@ -21,30 +38,22 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,7 +63,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -65,6 +77,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.BuildConfig
+import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.screens.AnchorJournalScreen
 import com.geist.commandcenter.ui.screens.ClinicCommuteScreen
 import com.geist.commandcenter.ui.screens.DowntimeLockerScreen
@@ -72,15 +85,16 @@ import com.geist.commandcenter.ui.screens.DowntimeQuickSheetContent
 import com.geist.commandcenter.ui.screens.FamilyHubScreen
 import com.geist.commandcenter.ui.screens.GoogleHubScreen
 import com.geist.commandcenter.ui.screens.WeeklyRhythmScreen
+import com.geist.commandcenter.ui.theme.Forest700
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
 
 enum class GeistTab(val label: String, val icon: ImageVector) {
-    RHYTHM("Rhythm", Icons.Default.CalendarMonth),
+    RHYTHM("HQ", Icons.Default.CalendarMonth),
     CLINIC("Clinic", Icons.Default.DirectionsCar),
     FAMILY("Family", Icons.Default.Groups),
-    JOURNAL("Journal", Icons.Default.Book),
+    JOURNAL("Anchor", Icons.Default.Book),
     LOCKER("Locker", Icons.Default.SportsEsports),
 }
 
@@ -110,148 +124,313 @@ fun GeistApp(
     var showUpdateDialog by remember { mutableStateOf(false) }
 
     val themeSetting = state.settings["theme"] ?: "system"
+    val dynamicColorOn = state.settings["dynamicColor"] == "true"
     val currentlyDark = when (themeSetting) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Forest800,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Gold400,
-                    navigationIconContentColor = Gold400,
-                ),
-                navigationIcon = {
-                    IconButton(onClick = {
-                        showGoogleHub = false
-                        activeTab = GeistTab.RHYTHM
-                    }) {
-                        Icon(Icons.Default.Explore, contentDescription = "Geist Command Center")
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = "Geist Command Center",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME} · ${state.googleAccounts.size} Google Acct${if (state.googleAccounts.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFD5E6DC),
-                        )
-                    }
-                },
-                actions = {
-                    // Multi-Account Google Workspace & Pixel Hub button with account count badge
-                    IconButton(onClick = { showGoogleHub = !showGoogleHub }) {
-                        if (state.googleAccounts.isNotEmpty()) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(containerColor = Gold500, contentColor = Color(0xFF14221B)) {
-                                        Text("${state.googleAccounts.size}")
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Default.AccountCircle, contentDescription = "Google Accounts Hub")
-                            }
-                        } else {
-                            Icon(Icons.Default.AccountCircle, contentDescription = "Connect Google Accounts")
-                        }
-                    }
-
-                    if (activeTab != GeistTab.LOCKER && !showGoogleHub) {
-                        IconButton(onClick = { showQuickLockerSheet = true }) {
-                            Icon(Icons.Default.SportsEsports, contentDescription = "Quick Downtime Locker")
-                        }
-                    }
-                    IconButton(onClick = { showUpdateDialog = true }) {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = "App Updates")
-                    }
-                    IconButton(onClick = { viewModel.toggleTheme(currentlyDark) }) {
-                        Icon(
-                            imageVector = if (currentlyDark) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            contentDescription = "Toggle theme",
-                        )
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                GeistTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = !showGoogleHub && activeTab == tab,
-                        onClick = {
-                            showGoogleHub = false
-                            activeTab = tab
-                        },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, maxLines = 1) },
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            // Automatic Update Available Banner when GitHub Release is newer
-            val latest = updateState.latestInfo
-            if (latest != null && latest.isNewer) {
-                Surface(
-                    color = Gold500,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // =================================================================
+            // ANDROID 18 EDGE-TO-EDGE TRANSLUCENT EXPRESSIVE HEADER
+            // =================================================================
+            Surface(
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showUpdateDialog = true },
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = Color(0xFF14221B), modifier = Modifier.size(18.dp))
-                            Text(
-                                "Update ${latest.tagName} available — tap to install",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFF14221B),
-                                fontWeight = FontWeight.Bold,
+                        // Squircle Brand Crest + Geometric Title
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    showGoogleHub = false
+                                    activeTab = GeistTab.RHYTHM
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Forest800, Forest700)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Default.Explore,
+                                    contentDescription = "Geist Command Center",
+                                    tint = Gold400,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Geist",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Text(
+                                    text = "Command Center · v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        // Circular Tonal Action Pills (Android 18 Spatial Action Row)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // Google Workspace Hub Capsule with Live Account Count
+                            Surface(
+                                shape = CircleShape,
+                                color = if (showGoogleHub) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showGoogleHub = !showGoogleHub },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.AccountCircle,
+                                        contentDescription = "Google Accounts Hub",
+                                        tint = if (showGoogleHub) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    if (state.googleAccounts.isNotEmpty()) {
+                                        Text(
+                                            text = "${state.googleAccounts.size}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (showGoogleHub) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Pixel Wallpaper Dynamic Color (Material You) Toggle on Android 12+
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                HeaderCircleAction(
+                                    icon = Icons.Default.Palette,
+                                    contentDescription = "Toggle Pixel Wallpaper Dynamic Color",
+                                    active = dynamicColorOn,
+                                    onClick = {
+                                        viewModel.saveSetting("dynamicColor", if (dynamicColorOn) "false" else "true")
+                                    },
+                                )
+                            }
+
+                            if (activeTab != GeistTab.LOCKER && !showGoogleHub) {
+                                HeaderCircleAction(
+                                    icon = Icons.Default.SportsEsports,
+                                    contentDescription = "Quick Downtime Locker",
+                                    onClick = { showQuickLockerSheet = true },
+                                )
+                            }
+
+                            HeaderCircleAction(
+                                icon = Icons.Default.SystemUpdate,
+                                contentDescription = "App Updates",
+                                active = updateState.latestInfo?.isNewer == true,
+                                onClick = { showUpdateDialog = true },
+                            )
+
+                            HeaderCircleAction(
+                                icon = if (currentlyDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = "Toggle Light / Dark theme",
+                                onClick = { viewModel.toggleTheme(currentlyDark) },
                             )
                         }
-                        Text("Install", style = MaterialTheme.typography.labelLarge, color = Color(0xFF14221B), fontWeight = FontWeight.Bold)
+                    }
+
+                    // Floating Capsule Update Banner when GitHub Release is newer
+                    val latest = updateState.latestInfo
+                    if (latest != null && latest.isNewer) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Gold500,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .clickable { showUpdateDialog = true },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = Color(0xFF14221B),
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Text(
+                                        "Update ${latest.tagName} ready to install",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color(0xFF14221B),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Text(
+                                    "Install →",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFF14221B),
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
                     }
                 }
             }
 
+            // =================================================================
+            // SPRING-ANIMATED CONTENT STAGE
+            // =================================================================
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                 if (!state.isReady) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                } else if (showGoogleHub) {
-                    GoogleHubScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        onClose = { showGoogleHub = false },
-                    )
                 } else {
-                    when (activeTab) {
-                        GeistTab.RHYTHM -> WeeklyRhythmScreen(
-                            state = state,
-                            viewModel = viewModel,
-                            onNavigateTab = { activeTab = it },
-                            onOpenGoogleHub = { showGoogleHub = true },
+                    val destinationKey = if (showGoogleHub) "GOOGLE_HUB" else activeTab.name
+                    AnimatedContent(
+                        targetState = destinationKey,
+                        transitionSpec = {
+                            fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)) togetherWith
+                                fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium))
+                        },
+                        label = "screenTransition",
+                    ) { target ->
+                        when (target) {
+                            "GOOGLE_HUB" -> GoogleHubScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                onClose = { showGoogleHub = false },
+                            )
+                            GeistTab.RHYTHM.name -> WeeklyRhythmScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                onNavigateTab = { activeTab = it },
+                                onOpenGoogleHub = { showGoogleHub = true },
+                            )
+                            GeistTab.CLINIC.name -> ClinicCommuteScreen(state = state, viewModel = viewModel)
+                            GeistTab.FAMILY.name -> FamilyHubScreen(state = state, viewModel = viewModel)
+                            GeistTab.JOURNAL.name -> AnchorJournalScreen(state = state, viewModel = viewModel)
+                            GeistTab.LOCKER.name -> DowntimeLockerScreen(state = state, viewModel = viewModel)
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // ANDROID 18 FLOATING SPATIAL CAPSULE NAVIGATION DOCK
+        // =====================================================================
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(36.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                shadowElevation = 14.dp,
+                tonalElevation = 6.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GeistTab.entries.forEach { tab ->
+                        val isSelected = !showGoogleHub && activeTab == tab
+                        val pillBg by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "navPillBg",
                         )
-                        GeistTab.CLINIC -> ClinicCommuteScreen(state = state, viewModel = viewModel)
-                        GeistTab.FAMILY -> FamilyHubScreen(state = state, viewModel = viewModel)
-                        GeistTab.JOURNAL -> AnchorJournalScreen(state = state, viewModel = viewModel)
-                        GeistTab.LOCKER -> DowntimeLockerScreen(state = state, viewModel = viewModel)
+                        val iconTint by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "navIconTint",
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .height(46.dp)
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .clickable {
+                                    showGoogleHub = false
+                                    activeTab = tab
+                                }
+                                .padding(horizontal = if (isSelected) 16.dp else 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = iconTint,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = fadeIn() + expandHorizontally(
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    )
+                                ),
+                                exit = fadeOut() + shrinkHorizontally(),
+                            ) {
+                                Row {
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = iconTint,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -263,6 +442,8 @@ fun GeistApp(
         ModalBottomSheet(
             onDismissRequest = { showQuickLockerSheet = false },
             sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             DowntimeQuickSheetContent(
                 state = state,
@@ -287,35 +468,43 @@ fun GeistApp(
 
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
-            title = { Text("App Auto-Update & Live Sync") },
+            shape = RoundedCornerShape(30.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("OTA Auto-Update & Sync", fontWeight = FontWeight.ExtraBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            "Installed: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
                     Text(
-                        "Installed Version: v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Text(
-                        "Checks your GitHub Releases repo automatically on startup and downloads signed updates while keeping all Room SQLite data & Google account connections intact.",
+                        "Checks GitHub Releases automatically on launch and installs signed Pixel updates while preserving Room SQLite & connected Google accounts.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    ModernTextField(
                         value = repoInput,
                         onValueChange = { repoInput = it },
-                        label = { Text("GitHub Repo (owner/geist-command-center-android)") },
-                        singleLine = true,
+                        label = "GitHub Repo (owner/repo)",
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     if (updateState.statusMessage.isNotBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
                         ) {
                             Text(
                                 updateState.statusMessage,
-                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -324,8 +513,8 @@ fun GeistApp(
                     if (updateState.downloading) {
                         LinearProgressIndicator(
                             progress = { updateState.downloadProgress / 100f },
-                            modifier = Modifier.fillMaxWidth().height(8.dp),
-                            color = Forest800,
+                            modifier = Modifier.fillMaxWidth().height(10.dp),
+                            strokeCap = StrokeCap.Round,
                         )
                         Text("${updateState.downloadProgress}% downloaded", style = MaterialTheme.typography.labelSmall)
                     }
@@ -334,18 +523,20 @@ fun GeistApp(
                         Button(
                             onClick = { viewModel.downloadAndInstallUpdate(context, latest.apkDownloadUrl) },
                             enabled = !updateState.downloading,
+                            shape = CircleShape,
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Color(0xFF14221B)),
                         ) {
-                            Text("Download & Install ${latest.tagName}")
+                            Text("Download & Install ${latest.tagName}", fontWeight = FontWeight.Bold)
                         }
                     }
 
                     OutlinedButton(
                         onClick = { viewModel.refreshPhillyScoresLive(silent = false) },
+                        shape = CircleShape,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Refresh Live ESPN Philly Scores Now")
+                        Text("Refresh Live ESPN Philly Scores")
                     }
                 }
             },
@@ -353,7 +544,7 @@ fun GeistApp(
                 Button(
                     onClick = { viewModel.checkForAppUpdate(repoInput, silent = false) },
                     enabled = !updateState.checking && !updateState.downloading,
-                    colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
+                    shape = CircleShape,
                 ) {
                     Text(if (updateState.checking) "Checking..." else "Check Updates")
                 }
@@ -365,5 +556,31 @@ fun GeistApp(
                 }) { Text("Close") }
             },
         )
+    }
+}
+
+@Composable
+private fun HeaderCircleAction(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }

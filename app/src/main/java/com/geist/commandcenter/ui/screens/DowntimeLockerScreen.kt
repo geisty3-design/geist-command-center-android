@@ -1,7 +1,9 @@
 package com.geist.commandcenter.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,20 +17,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +46,13 @@ import com.geist.commandcenter.data.DowntimeGameEntity
 import com.geist.commandcenter.data.PhillyTeamEntity
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
+import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
+import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
+import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.SegmentedPillRow
+import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.TonalListTile
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold500
 
@@ -66,30 +73,25 @@ fun DowntimeLockerScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("OFF-DUTY RECHARGE · GAMING & PHILLY SPORTS", style = MaterialTheme.typography.labelMedium, color = Gold500, fontWeight = FontWeight.SemiBold)
-                Text("Downtime Locker", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "College Football 26 dynasty, Madden 26 franchise, and live Phillies / Eagles / Sixers / Flyers scoreboard.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            ExpressiveScreenHeader(
+                eyebrow = "Off-Duty Recharge",
+                title = "Downtime Locker",
+                subtitle = "College Football 26 dynasty, Madden 26 franchise & live Philly Sports scoreboard.",
+            )
         }
 
-        // Dynasty & Franchise Cards
-        item { Text("Dynasty & Franchise Log", style = MaterialTheme.typography.titleMedium) }
+        // Dynasty & Franchise Bento Cards
         state.downtimeGames.forEach { game ->
             item(key = game.id) {
                 GameLogCard(game = game, onSave = { viewModel.updateDowntimeGame(it) })
             }
         }
 
-        // Philly Sports Scratchpad + Live Auto-Sync Header
+        // Philly Sports Scoreboard Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -97,20 +99,35 @@ fun DowntimeLockerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Philly Sports Scoreboard", style = MaterialTheme.typography.titleMedium)
+                    Text("Philly Scoreboard", style = MaterialTheme.typography.headlineMedium)
                     Text(
                         syncState.statusText,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(
-                    onClick = { viewModel.refreshPhillyScoresLive(silent = false) },
-                    enabled = !syncState.syncing,
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(enabled = !syncState.syncing) {
+                            viewModel.refreshPhillyScoresLive(silent = false)
+                        },
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (syncState.syncing) "Syncing..." else "Sync Live")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text(
+                            if (syncState.syncing) "Syncing..." else "Live Sync",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -129,37 +146,98 @@ private fun GameLogCard(game: DowntimeGameEntity, onSave: (DowntimeGameEntity) -
     var season by remember(game.id, game.seasonLabel) { mutableStateOf(game.seasonLabel) }
     var record by remember(game.id, game.record) { mutableStateOf(game.record) }
     var notes by remember(game.id, game.notes) { mutableStateOf(game.notes) }
-    var saved by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text(game.modeLabel.uppercase(), style = MaterialTheme.typography.labelSmall, color = Gold500, fontWeight = FontWeight.Bold)
-                    Text(game.title, style = MaterialTheme.typography.titleMedium)
-                }
-                Button(
-                    onClick = {
-                        onSave(game.copy(teamName = teamName, seasonLabel = season, record = record, notes = notes))
-                        saved = true
+    BentoCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                StatusCapsule(text = game.modeLabel.uppercase())
+                Text(game.title, style = MaterialTheme.typography.titleLarge)
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (editing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        if (editing) {
+                            onSave(game.copy(teamName = teamName, seasonLabel = season, record = record, notes = notes))
+                        }
+                        editing = !editing
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(if (saved) Icons.Default.Check else Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (saved) "Saved" else "Save")
+                    Icon(
+                        if (editing) Icons.Default.Check else Icons.Default.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = if (editing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        if (editing) "Save" else "Edit",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (editing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
-            OutlinedTextField(value = teamName, onValueChange = { teamName = it; saved = false }, label = { Text("School / Team") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = season, onValueChange = { season = it; saved = false }, label = { Text("Season / Week") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = record, onValueChange = { record = it; saved = false }, label = { Text("Record") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+
+        // Clean Expressive Summary Tile
+        TonalListTile {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(teamName.ifBlank { "Set Team" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    Text(season.ifBlank { "Season 1" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        record.ifBlank { "0-0" },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
             }
-            OutlinedTextField(value = notes, onValueChange = { notes = it; saved = false }, label = { Text("Recruiting, Roster & Playbook Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+            if (notes.isNotBlank() && !editing) {
+                Spacer(Modifier.height(4.dp))
+                Text(notes, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        AnimatedVisibility(visible = editing) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModernTextField(value = teamName, onValueChange = { teamName = it }, label = "School / Team", modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModernTextField(value = season, onValueChange = { season = it }, label = "Season / Week", modifier = Modifier.weight(1f))
+                    ModernTextField(value = record, onValueChange = { record = it }, label = "Record", modifier = Modifier.weight(1f))
+                }
+                ModernTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = "Recruiting, Roster & Playbook Notes",
+                    singleLine = false,
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -170,39 +248,106 @@ private fun PhillyTeamCard(team: PhillyTeamEntity, onSave: (PhillyTeamEntity) ->
     var lastScore by remember(team.id, team.lastScore) { mutableStateOf(team.lastScore) }
     var nextGame by remember(team.id, team.nextGame) { mutableStateOf(team.nextGame) }
     var notes by remember(team.id, team.notes) { mutableStateOf(team.notes) }
-    var saved by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val accent = teamAccentColor(team.id)
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Column {
-            Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(teamAccentColor(team.id)))
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(team.league, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(team.name, style = MaterialTheme.typography.titleMedium)
-                    }
-                    Button(
-                        onClick = {
-                            onSave(team.copy(record = record, lastScore = lastScore, nextGame = nextGame, notes = notes))
-                            saved = true
+    BentoCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(accent),
+                )
+                Column {
+                    Text(team.league, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(team.name, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusCapsule(
+                    text = record.ifBlank { "—" },
+                    containerColor = accent.copy(alpha = 0.16f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (editing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            if (editing) {
+                                onSave(team.copy(record = record, lastScore = lastScore, nextGame = nextGame, notes = notes))
+                            }
+                            editing = !editing
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(if (saved) Icons.Default.Check else Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (saved) "Saved" else "Save")
+                        Icon(
+                            if (editing) Icons.Default.Check else Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = if (editing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            if (editing) "Save" else "Notes",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (editing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = record, onValueChange = { record = it; saved = false }, label = { Text("Record") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = lastScore, onValueChange = { lastScore = it; saved = false }, label = { Text("Live / Last Score") }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+        }
+
+        TonalListTile {
+            Text(
+                lastScore.ifBlank { "Awaiting live score" },
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            if (nextGame.isNotBlank()) {
+                Text(
+                    "Next: $nextGame",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (notes.isNotBlank() && !editing) {
+                Spacer(Modifier.height(4.dp))
+                Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        AnimatedVisibility(visible = editing) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModernTextField(value = record, onValueChange = { record = it }, label = "Record", modifier = Modifier.weight(1f))
+                    ModernTextField(value = lastScore, onValueChange = { lastScore = it }, label = "Live / Last Score", modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(value = nextGame, onValueChange = { nextGame = it; saved = false }, label = { Text("Next Game") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = notes, onValueChange = { notes = it; saved = false }, label = { Text("Personal Scratchpad (Never Overwritten by Live Sync)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                ModernTextField(value = nextGame, onValueChange = { nextGame = it }, label = "Next Game", modifier = Modifier.fillMaxWidth())
+                ModernTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = "Personal Scratchpad (Never Overwritten by Live Sync)",
+                    singleLine = false,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -225,58 +370,75 @@ fun DowntimeQuickSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column {
-                Text("QUICK DRAWER", style = MaterialTheme.typography.labelSmall, color = Gold500, fontWeight = FontWeight.Bold)
+                StatusCapsule(text = "QUICK DRAWER")
+                Spacer(Modifier.height(4.dp))
                 Text("Downtime Locker", style = MaterialTheme.typography.titleLarge)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (mode == "philly") {
-                    OutlinedButton(
+                    Button(
                         onClick = { viewModel.refreshPhillyScoresLive(silent = false) },
                         enabled = !syncState.syncing,
+                        shape = CircleShape,
                     ) {
                         Text(if (syncState.syncing) "..." else "Sync")
                     }
                 }
-                Button(
+                ExpressivePrimaryButton(
+                    text = "Full Locker",
                     onClick = onOpenFullLocker,
-                    colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
-                ) { Text("Full View") }
+                )
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = mode == "games", onClick = { mode = "games" }, label = { Text("CFB 26 / Madden 26") })
-            FilterChip(selected = mode == "philly", onClick = { mode = "philly" }, label = { Text("Philly Sports") })
-        }
+        SegmentedPillRow(
+            options = listOf("games" to "CFB 26 / Madden", "philly" to "Philly Sports"),
+            selected = mode,
+            onSelect = { mode = it },
+        )
 
         if (mode == "games" && game != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.downtimeGames.forEach { g ->
-                    FilterChip(
-                        selected = g.id == game.id,
-                        onClick = { selectedGameId = g.id },
-                        label = { Text(if (g.id == "cfb26") "CFB 26" else "Madden 26") },
-                    )
-                }
-            }
+            SegmentedPillRow(
+                options = state.downtimeGames.map { g -> g.id to (if (g.id == "cfb26") "CFB 26" else "Madden 26") },
+                selected = game.id,
+                onSelect = { selectedGameId = it },
+            )
             GameLogCard(game = game, onSave = { viewModel.updateDowntimeGame(it) })
         } else if (mode == "philly" && team != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
                 state.phillyTeams.forEach { t ->
-                    FilterChip(
-                        selected = t.id == team.id,
-                        onClick = { selectedTeamId = t.id },
-                        label = { Text(t.name) },
-                    )
+                    val picked = t.id == team.id
+                    Surface(
+                        shape = CircleShape,
+                        color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { selectedTeamId = t.id },
+                    ) {
+                        Text(
+                            t.name,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
             PhillyTeamCard(team = team, onSave = { viewModel.updatePhillyTeam(it) })
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
     }
 }

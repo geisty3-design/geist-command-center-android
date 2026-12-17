@@ -2,10 +2,11 @@ package com.geist.commandcenter.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -26,15 +28,11 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -42,8 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,15 +50,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.data.ClinicEntity
 import com.geist.commandcenter.data.CommuteMath
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
+import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.ExpressiveHeroCard
+import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
+import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
+import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.SegmentedPillRow
+import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.TonalListTile
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
@@ -87,6 +94,7 @@ fun ClinicCommuteScreen(
     var clinicSearchQuery by remember { mutableStateOf("") }
     var selectedStateFilter by remember { mutableStateOf("ALL") }
     var showFullDirectory by remember { mutableStateOf(false) }
+    var showShiftComposer by remember { mutableStateOf(false) }
 
     var shiftDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var startTime by remember { mutableStateOf("08:00") }
@@ -134,238 +142,245 @@ fun ClinicCommuteScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // Header + Vehicle Switcher
+        // Header + Capsule Vehicle Switcher
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "DERMATOLOGY PARTNERS (${state.clinics.size} CLINICS) · FROM BIRDSBORO, PA (19508)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Gold500,
-                    fontWeight = FontWeight.SemiBold,
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExpressiveScreenHeader(
+                    eyebrow = "${state.clinics.size} Offices · From Birdsboro 19508",
+                    title = "Clinic & Commute",
+                    subtitle = "Rotating Dermatology Partners shifts, Leave-By alerts & Kia Soul maintenance.",
                 )
-                Text("Travel CCMA Clinic & Commute", style = MaterialTheme.typography.headlineMedium)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    state.vehicles.forEach { v ->
-                        FilterChip(
-                            selected = v.id == activeVehicle?.id,
-                            onClick = { viewModel.saveSetting("activeVehicleId", v.id) },
-                            leadingIcon = { Icon(Icons.Default.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            label = { Text(v.name) },
-                        )
-                    }
+                if (state.vehicles.size >= 2) {
+                    SegmentedPillRow(
+                        options = state.vehicles.map { v ->
+                            val shortName = if (v.name.contains("2023")) "My 2023 Kia Soul" else if (v.name.contains("2016")) "Alyssa's 2016 Soul" else v.name
+                            v.id to shortName
+                        },
+                        selected = activeVehicle?.id ?: activeVehicleId,
+                        onSelect = { viewModel.saveSetting("activeVehicleId", it) },
+                    )
                 }
             }
         }
 
-        // Live Commute Preview Banner + Shift Logger
+        // Expressive Commute Cockpit Hero + Progressive-Disclosure Shift Logger
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Log Rotating Clinic Shift", style = MaterialTheme.typography.titleMedium)
-
-                    if (selectedClinic != null) {
-                        Surface(color = Forest800, shape = RoundedCornerShape(14.dp)) {
+            ExpressiveHeroCard {
+                if (selectedClinic != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "LEAVE BIRDSBORO (19508) BY",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFD0E3D8),
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                CommuteMath.formatTime12h(previewLeave),
+                                style = MaterialTheme.typography.displaySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = Gold400,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.White.copy(alpha = 0.12f),
+                        ) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.End,
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column {
-                                        Text("LEAVE BY (19508)", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
-                                        Text(
-                                            CommuteMath.formatTime12h(previewLeave),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = Gold400,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("ROUND-TRIP", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
-                                        Text(
-                                            "$previewRt mi · ${selectedClinic.estDriveMinutes}m 1-way",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "${selectedClinic.name} · ${selectedClinic.state}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        if (selectedClinic.address.isNotBlank()) {
-                                            Text(
-                                                selectedClinic.address,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFFD0E3D8),
-                                            )
-                                        }
-                                        Text(
-                                            selectedClinic.routeNote,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Gold400,
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    OutlinedButton(
-                                        onClick = { openMapsDirections(selectedClinic) },
-                                        border = BorderStroke(1.dp, Gold400),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    ) {
-                                        Icon(Icons.Default.Map, contentDescription = null, tint = Gold400, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Maps", color = Gold400, style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
+                                Text("ROUND-TRIP", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
+                                Text(
+                                    "$previewRt mi",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    "~${selectedClinic.estDriveMinutes}m 1-way",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Gold400,
+                                )
                             }
                         }
                     }
 
-                    // State Filter + Search across all 51 Dermatology Partners locations
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White.copy(alpha = 0.11f),
                     ) {
-                        listOf(
-                            "ALL" to "All (${state.clinics.size})",
-                            "PA" to "PA ($paCount)",
-                            "DE" to "DE ($deCount)",
-                            "MD" to "MD ($mdCount)",
-                        ).forEach { (code, label) ->
-                            FilterChip(
-                                selected = selectedStateFilter == code,
-                                onClick = { selectedStateFilter = code },
-                                label = { Text(label) },
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "${selectedClinic.name} · ${selectedClinic.state}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (selectedClinic.address.isNotBlank()) {
+                                    Text(
+                                        selectedClinic.address,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFD5E6DC),
+                                    )
+                                }
+                                Text(
+                                    selectedClinic.routeNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Gold400,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = Gold500,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { openMapsDirections(selectedClinic) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(Icons.Default.Map, contentDescription = null, tint = Color(0xFF14221B), modifier = Modifier.size(16.dp))
+                                    Text("Route", style = MaterialTheme.typography.labelLarge, color = Color(0xFF14221B), fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quick Clinic Picker Strip
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    filteredClinics.take(16).forEach { c ->
+                        val picked = c.id == selectedClinicId
+                        Surface(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { selectedClinicId = c.id },
+                            shape = CircleShape,
+                            color = if (picked) Gold500 else Color.White.copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = "${c.name} (${CommuteMath.roundTripMiles(c.oneWayMiles)}mi)",
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (picked) Color(0xFF14221B) else Color.White,
+                                fontWeight = if (picked) FontWeight.ExtraBold else FontWeight.Medium,
                             )
                         }
                     }
+                }
 
-                    OutlinedTextField(
-                        value = clinicSearchQuery,
-                        onValueChange = { clinicSearchQuery = it },
-                        placeholder = { Text("Search ${state.clinics.size} clinics (city, street, zip, route)...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = {
-                            if (clinicSearchQuery.isNotEmpty()) {
-                                IconButton(onClick = { clinicSearchQuery = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        },
-                        singleLine = true,
+                if (!showShiftComposer) {
+                    ExpressivePrimaryButton(
+                        text = "+ Log Rotating Shift (${selectedClinic?.name ?: "Clinic"})",
+                        icon = Icons.Default.Add,
+                        containerColor = Gold500,
+                        contentColor = Color(0xFF14221B),
+                        onClick = { showShiftComposer = true },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            }
+        }
 
-                    Text(
-                        "Select Clinic (${filteredClinics.size} shown, sorted closest to 19508):",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        filteredClinics.forEach { c ->
-                            val picked = c.id == selectedClinicId
-                            Surface(
-                                modifier = Modifier.clickable { selectedClinicId = c.id },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (picked) Forest800 else MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, if (picked) Gold500 else MaterialTheme.colorScheme.outline),
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                    Text(
-                                        c.name,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (picked) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        "${CommuteMath.roundTripMiles(c.oneWayMiles)} mi RT · ~${c.estDriveMinutes}m · ${c.state}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = if (picked) Gold400 else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+        // Expandable Shift Composer Bento Card
+        item {
+            AnimatedVisibility(visible = showShiftComposer) {
+                BentoCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Schedule Shift", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "Auto-adds to Google Calendar with Leave-By alert",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { showShiftComposer = false }) {
+                            Icon(Icons.Default.ExpandLess, contentDescription = "Close shift form")
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ModernTextField(
                             value = shiftDate,
                             onValueChange = { shiftDate = it },
-                            label = { Text("Date") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.2f),
+                            label = "Shift Date (YYYY-MM-DD)",
+                            modifier = Modifier.weight(1.3f),
                         )
-                        OutlinedTextField(
+                        ModernTextField(
                             value = bufferText,
                             onValueChange = { bufferText = it },
-                            label = { Text("Buffer min") },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.8f),
+                            label = "Buffer min",
+                            modifier = Modifier.weight(0.7f),
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ModernTextField(
                             value = startTime,
                             onValueChange = { startTime = it },
-                            label = { Text("Start (HH:mm)") },
-                            singleLine = true,
+                            label = "Start (HH:mm)",
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
+                        ModernTextField(
                             value = endTime,
                             onValueChange = { endTime = it },
-                            label = { Text("End (HH:mm)") },
-                            singleLine = true,
+                            label = "End (HH:mm)",
                             modifier = Modifier.weight(1f),
                         )
                     }
 
-                    OutlinedTextField(
+                    ModernTextField(
                         value = shiftNotes,
                         onValueChange = { shiftNotes = it },
-                        label = { Text("Shift / Provider Notes") },
-                        singleLine = true,
+                        label = "Provider / Clinic Notes",
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { applyImmediately = !applyImmediately },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { applyImmediately = !applyImmediately },
                     ) {
                         Checkbox(checked = applyImmediately, onCheckedChange = { applyImmediately = it })
                         Text(
-                            "Add $previewRt mi to ${activeVehicle?.name ?: "vehicle"} immediately",
+                            "Add $previewRt mi to ${activeVehicle?.name ?: "vehicle"} odometer now",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
 
-                    Button(
+                    ExpressivePrimaryButton(
+                        text = "Save Shift & Sync Calendar",
+                        icon = Icons.Default.Add,
                         onClick = {
                             if (selectedClinic != null && activeVehicle != null) {
                                 viewModel.logClinicShift(
@@ -379,20 +394,16 @@ fun ClinicCommuteScreen(
                                     notes = shiftNotes,
                                 )
                                 shiftNotes = ""
+                                showShiftComposer = false
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Log Clinic Shift")
-                    }
+                    )
                 }
             }
         }
 
-        // Vehicle Maintenance Card
+        // Expressive Kia Soul Maintenance Bento Card
         activeVehicle?.let { veh ->
             item {
                 val oilDriven = (veh.odometer - veh.lastOilOdometer).coerceAtLeast(0)
@@ -404,265 +415,290 @@ fun ClinicCommuteScreen(
                 val tireProgress = (tireDriven.toFloat() / veh.tireIntervalMiles.coerceAtLeast(1)).coerceIn(0f, 1f)
                 val vehLogs = state.serviceLogs.filter { it.vehicleId == veh.id }
 
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(veh.name, style = MaterialTheme.typography.titleMedium)
-                                Text(veh.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            TextButton(onClick = { showServiceDialog = true }) {
-                                Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Log Service")
-                            }
-                        }
-
-                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column {
-                                    Text("ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        String.format(Locale.US, "%,d mi", veh.odometer),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedTextField(
-                                        value = odoInput,
-                                        onValueChange = { odoInput = it },
-                                        placeholder = { Text("New mi") },
-                                        singleLine = true,
-                                        modifier = Modifier.width(104.dp),
-                                    )
-                                    Button(
-                                        onClick = {
-                                            odoInput.toIntOrNull()?.let { viewModel.updateVehicleOdometer(veh, it) }
-                                            odoInput = ""
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
-                                    ) { Text("Set") }
-                                }
-                            }
-                        }
-
-                        // Oil progress
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Oil Change (${veh.oilIntervalMiles} mi)", style = MaterialTheme.typography.labelMedium)
-                                Text(
-                                    if (oilLeft <= 0) "Overdue ${-oilLeft} mi" else "$oilLeft mi left",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = if (oilLeft <= 500) MaterialTheme.colorScheme.error else Gold500,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { oilProgress },
-                                modifier = Modifier.fillMaxWidth().height(8.dp),
-                                color = if (oilLeft <= 500) MaterialTheme.colorScheme.error else Forest800,
-                            )
-                            Text(
-                                "Last oil: ${veh.lastOilOdometer} mi · Next due: ${veh.lastOilOdometer + veh.oilIntervalMiles} mi",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        // Tire progress
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Tire Rotation (${veh.tireIntervalMiles} mi)", style = MaterialTheme.typography.labelMedium)
-                                Text(
-                                    if (tireLeft <= 0) "Due now" else "$tireLeft mi left",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { tireProgress },
-                                modifier = Modifier.fillMaxWidth().height(6.dp),
-                                color = Gold500,
-                            )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("PA Inspection Due:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(veh.inspectionDue, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-
-                        if (vehLogs.isNotEmpty()) {
-                            HorizontalDivider()
-                            Text("Recent Service History", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                            vehLogs.forEach { log ->
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("${log.serviceType} (${log.dateIso})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                    Text("${log.odometer} mi", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Logged Shifts List
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Rotating Shift Schedule (${state.shifts.size})", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            String.format(Locale.US, "%.1f mi", totalMiles),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = FontFamily.Monospace,
-                            color = Gold500,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    state.shifts.forEach { shift ->
-                        val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
-                        val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
-                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("$clinicName · ${shift.dateIso}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                                        if (isOnGCal) {
-                                            Surface(color = Forest800, shape = RoundedCornerShape(99.dp)) {
-                                                Text(
-                                                    "On GCal",
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Text(
-                                        "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${shift.roundTripMiles} mi RT · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (shift.notes.isNotBlank()) Text(shift.notes, style = MaterialTheme.typography.bodySmall)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (shift.mileageApplied) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = "Logged", tint = Forest800, modifier = Modifier.size(18.dp))
-                                    } else {
-                                        TextButton(onClick = { viewModel.applyShiftMileage(shift) }) { Text("+Odo") }
-                                    }
-                                    IconButton(onClick = { viewModel.syncShiftToGoogleCalendar(context, shift, openFallback = true) }) {
-                                        Icon(
-                                            Icons.Default.CalendarMonth,
-                                            contentDescription = "Add shift to Google Calendar",
-                                            tint = if (isOnGCal) Forest800 else Gold500,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    IconButton(onClick = { viewModel.deleteShift(shift.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete shift", modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Complete Dermatology Partners Clinic Directory (PA / DE / MD)
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BentoCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Clinic Directory (${filteredClinics.size} of ${state.clinics.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                "PA ($paCount) · DE ($deCount) · MD ($mdCount) — tap to select for shift",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Text(veh.name, style = MaterialTheme.typography.titleLarge)
+                            Text(veh.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextButton(onClick = { showFullDirectory = !showFullDirectory }) {
-                            Text(if (showFullDirectory) "Show Less" else "Show All ${filteredClinics.size}")
-                        }
-                    }
-
-                    val visibleClinics = if (showFullDirectory || clinicSearchQuery.isNotBlank() || selectedStateFilter != "ALL") {
-                        filteredClinics
-                    } else {
-                        filteredClinics.take(10)
-                    }
-
-                    visibleClinics.forEach { c ->
-                        val picked = c.id == selectedClinicId
                         Surface(
-                            modifier = Modifier.clickable { selectedClinicId = c.id },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (picked) Forest800.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, if (picked) Gold500 else Color.Transparent),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { showServiceDialog = true },
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "${c.name} · ${c.state}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    if (c.address.isNotBlank()) {
-                                        Text(
-                                            c.address,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                Text("Service", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    TonalListTile {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("CURRENT ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    String.format(Locale.US, "%,d mi", veh.odometer),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ModernTextField(
+                                    value = odoInput,
+                                    onValueChange = { odoInput = it },
+                                    label = "New mi",
+                                    modifier = Modifier.width(110.dp),
+                                )
+                                Button(
+                                    onClick = {
+                                        odoInput.toIntOrNull()?.let { viewModel.updateVehicleOdometer(veh, it) }
+                                        odoInput = ""
+                                    },
+                                    shape = CircleShape,
+                                ) { Text("Set") }
+                            }
+                        }
+                    }
+
+                    // Thick Capsule Oil Interval Gauge
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Oil Change (${veh.oilIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
+                            StatusCapsule(
+                                text = if (oilLeft <= 0) "Overdue ${-oilLeft} mi" else "$oilLeft mi left",
+                                containerColor = if (oilLeft <= 500) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = if (oilLeft <= 500) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { oilProgress },
+                            modifier = Modifier.fillMaxWidth().height(12.dp),
+                            color = if (oilLeft <= 500) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            strokeCap = StrokeCap.Round,
+                        )
+                        Text(
+                            "Last oil: ${veh.lastOilOdometer} mi · Next due: ${veh.lastOilOdometer + veh.oilIntervalMiles} mi",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    // Thick Capsule Tire Rotation Gauge
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Tire Rotation (${veh.tireIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                if (tireLeft <= 0) "Due now" else "$tireLeft mi left",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { tireProgress },
+                            modifier = Modifier.fillMaxWidth().height(10.dp),
+                            color = Gold500,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            strokeCap = StrokeCap.Round,
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("PA State Inspection Due", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(veh.inspectionDue, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (vehLogs.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Recent Service History", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        vehLogs.forEach { log ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${log.serviceType} (${log.dateIso})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text("${log.odometer} mi", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Logged Rotating Shifts Bento Card
+        item {
+            BentoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Shift Schedule (${state.shifts.size})", style = MaterialTheme.typography.titleLarge)
+                    StatusCapsule(text = String.format(Locale.US, "%.1f mi logged", totalMiles))
+                }
+
+                state.shifts.forEach { shift ->
+                    val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
+                    val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
+                    TonalListTile {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("$clinicName · ${shift.dateIso}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    if (isOnGCal) {
+                                        StatusCapsule(
+                                            text = "On GCal",
+                                            containerColor = Forest800,
+                                            contentColor = Color.White,
                                         )
                                     }
-                                    Text(
-                                        "${CommuteMath.roundTripMiles(c.oneWayMiles)} mi RT · ~${c.estDriveMinutes}m 1-way · ${c.routeNote}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = Gold500,
+                                }
+                                Text(
+                                    "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${shift.roundTripMiles} mi RT · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (shift.notes.isNotBlank()) Text(shift.notes, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (shift.mileageApplied) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Logged", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                } else {
+                                    TextButton(onClick = { viewModel.applyShiftMileage(shift) }) { Text("+Odo") }
+                                }
+                                IconButton(onClick = { viewModel.syncShiftToGoogleCalendar(context, shift, openFallback = true) }) {
+                                    Icon(
+                                        Icons.Default.CalendarMonth,
+                                        contentDescription = "Add shift to Google Calendar",
+                                        tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
-                                IconButton(onClick = { openMapsDirections(c) }) {
-                                    Icon(Icons.Default.Map, contentDescription = "Directions to ${c.name}", tint = Forest800)
+                                IconButton(onClick = { viewModel.deleteShift(shift.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete shift", modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Complete 51-Office PA / DE / MD Directory Bento Card
+        item {
+            BentoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "All ${state.clinics.size} Locations",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            "Tap any office to preview Leave-By from 19508",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { showFullDirectory = !showFullDirectory }) {
+                        Text(if (showFullDirectory) "Less" else "All ${filteredClinics.size}")
+                    }
+                }
+
+                SegmentedPillRow(
+                    options = listOf(
+                        "ALL" to "All (${state.clinics.size})",
+                        "PA" to "PA ($paCount)",
+                        "DE" to "DE ($deCount)",
+                        "MD" to "MD ($mdCount)",
+                    ),
+                    selected = selectedStateFilter,
+                    onSelect = { selectedStateFilter = it },
+                )
+
+                ModernTextField(
+                    value = clinicSearchQuery,
+                    onValueChange = { clinicSearchQuery = it },
+                    label = "Search city, street, zip or route",
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (clinicSearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { clinicSearchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                val visibleClinics = if (showFullDirectory || clinicSearchQuery.isNotBlank() || selectedStateFilter != "ALL") {
+                    filteredClinics
+                } else {
+                    filteredClinics.take(10)
+                }
+
+                visibleClinics.forEach { c ->
+                    val picked = c.id == selectedClinicId
+                    TonalListTile(
+                        containerColor = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        onClick = { selectedClinicId = c.id },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "${c.name} · ${c.state}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (c.address.isNotBlank()) {
+                                    Text(
+                                        c.address,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    "${CommuteMath.roundTripMiles(c.oneWayMiles)} mi RT · ~${c.estDriveMinutes}m 1-way · ${c.routeNote}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .clickable { openMapsDirections(c) },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Map, contentDescription = "Directions to ${c.name}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -680,24 +716,29 @@ fun ClinicCommuteScreen(
 
         AlertDialog(
             onDismissRequest = { showServiceDialog = false },
-            title = { Text("Log Maintenance — ${activeVehicle.name}") },
+            shape = RoundedCornerShape(30.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = { Text("Log Service — ${activeVehicle.name}", fontWeight = FontWeight.ExtraBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("Oil & Filter Change", "Tire Rotation", "PA State Inspection", "Brake Service").forEach { opt ->
                             FilterChip(selected = sType == opt, onClick = { sType = opt }, label = { Text(opt) })
                         }
                     }
-                    OutlinedTextField(value = sDate, onValueChange = { sDate = it }, label = { Text("Date") }, singleLine = true)
-                    OutlinedTextField(value = sOdo, onValueChange = { sOdo = it }, label = { Text("Odometer") }, singleLine = true)
-                    OutlinedTextField(value = sNotes, onValueChange = { sNotes = it }, label = { Text("Notes") }, singleLine = true)
+                    ModernTextField(value = sDate, onValueChange = { sDate = it }, label = "Date")
+                    ModernTextField(value = sOdo, onValueChange = { sOdo = it }, label = "Odometer")
+                    ModernTextField(value = sNotes, onValueChange = { sNotes = it }, label = "Shop / Notes")
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.logVehicleService(activeVehicle, sType, sDate, sOdo.toIntOrNull() ?: activeVehicle.odometer, sNotes)
-                    showServiceDialog = false
-                }) { Text("Save") }
+                Button(
+                    onClick = {
+                        viewModel.logVehicleService(activeVehicle, sType, sDate, sOdo.toIntOrNull() ?: activeVehicle.odometer, sNotes)
+                        showServiceDialog = false
+                    },
+                    shape = CircleShape,
+                ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showServiceDialog = false }) { Text("Cancel") } },
         )
