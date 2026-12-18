@@ -83,6 +83,7 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("2.0.0", "1.9.2"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.9.2", "1.9.1"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.9.1", "1.9.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.9.0", "1.8.0"))
@@ -90,9 +91,36 @@ class DomainLogicTest {
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.2", "1.7.1"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.1", "1.7.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.0", "1.6.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("1.9.2", "1.9.2"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("2.0.0", "2.0.0"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
         assertEquals("Geisty3@gmail.com", com.geist.commandcenter.ui.GeistViewModel.DEFAULT_GOOGLE_ACCOUNT_EMAIL)
+    }
+
+    @Test
+    fun timeClockMathCalculatesNetHoursBreakDeductionsAndOvertime() {
+        val inMs = 1_700_000_000_000L
+        val outMs = inMs + (8L * 3600_000L) + (30L * 60_000L) // 8h 30m gross
+        val entry = com.geist.commandcenter.data.TimeEntryEntity(
+            id = "te-1",
+            dateIso = "2026-12-18",
+            clinicId = "exeter",
+            clockInTime = "08:00",
+            clockOutTime = "16:30",
+            clockInEpochMs = inMs,
+            clockOutEpochMs = outMs,
+            breakMinutes = 30, // 30m lunch -> 8.00 net hrs
+            breakStartEpochMs = 0L,
+            notes = "Mohs clinic",
+        )
+        val netSec = com.geist.commandcenter.data.TimeClockMath.netWorkedSeconds(entry, outMs)
+        assertEquals(8L * 3600L, netSec)
+        assertEquals(8.0, com.geist.commandcenter.data.TimeClockMath.decimalHours(netSec), 0.001)
+        assertEquals("08:00:00", com.geist.commandcenter.data.TimeClockMath.formatHhMmSs(netSec))
+        assertEquals("8h 00m", com.geist.commandcenter.data.TimeClockMath.formatHoursMinutes(netSec))
+
+        val (reg, ot) = com.geist.commandcenter.data.TimeClockMath.splitRegularAndOvertimeHours(43.75, 40.0)
+        assertEquals(40.0, reg, 0.001)
+        assertEquals(3.75, ot, 0.001)
     }
 
     @Test

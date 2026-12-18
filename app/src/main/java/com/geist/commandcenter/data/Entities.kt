@@ -353,3 +353,96 @@ object JournalMath {
         return StreakStats(current, best)
     }
 }
+
+@Entity(tableName = "time_entries")
+data class TimeEntryEntity(
+    @PrimaryKey val id: String,
+    val dateIso: String,
+    val clinicId: String,
+    val clockInTime: String,
+    val clockOutTime: String,
+    val clockInEpochMs: Long,
+    val clockOutEpochMs: Long,
+    val breakMinutes: Int,
+    val breakStartEpochMs: Long,
+    val notes: String,
+) {
+    val isActive: Boolean get() = clockOutEpochMs == 0L && clockOutTime.isBlank()
+    val isOnBreak: Boolean get() = isActive && breakStartEpochMs > 0L
+}
+
+object TimeClockMath {
+    private val fmt24 = DateTimeFormatter.ofPattern("HH:mm")
+
+    fun parseDateAndHhMmToEpochMs(
+        dateIso: String,
+        hhMm: String,
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): Long {
+        val d = runCatching { LocalDate.parse(dateIso) }.getOrDefault(LocalDate.now())
+        val t = runCatching { LocalTime.parse(hhMm, fmt24) }.getOrDefault(LocalTime.of(8, 0))
+        return d.atTime(t).atZone(zoneId).toInstant().toEpochMilli()
+    }
+
+    fun totalBreakMinutes(entry: TimeEntryEntity, nowEpochMs: Long = System.currentTimeMillis()): Int {
+        val ongoing = if (entry.isOnBreak && nowEpochMs > entry.breakStartEpochMs) {
+            ((nowEpochMs - entry.breakStartEpochMs) / 60_000L).toInt()
+        } else {
+            0
+        }
+        return (entry.breakMinutes.coerceAtLeast(0) + ongoing).coerceAtLeast(0)
+    }
+
+    fun netWorkedSeconds(entry: TimeEntryEntity, nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val breakSec = entry.breakMinutes.coerceAtLeast(0) * 60L
+        if (entry.clockInEpochMs > 0L) {
+            val endMs = when {
+                entry.clockOutEpochMs > 0L -> entry.clockOutEpochMs
+                entry.breakStartEpochMs > 0L -> entry.breakStartEpochMs
+                else -> nowEpochMs
+            }
+            val grossSec = ((endMs - entry.clockInEpochMs) / 1000L).coerceAtLeast(0L)
+            return (grossSec - breakSec).coerceAtLeast(0L)
+        }
+        if (entry.clockInTime.isNotBlank() && entry.clockOutTime.isNotBlank()) {
+            val start = runCatching { LocalTime.parse(entry.clockInTime, fmt24) }.getOrNull() ?: return 0L
+            val end = runCatching { LocalTime.parse(entry.clockOutTime, fmt24) }.getOrNull() ?: return 0L
+            var mins = ChronoUnit.MINUTES.between(start, end)
+            if (mins < 0) mins += 24 * 60
+            return ((mins * 60L) - breakSec).coerceAtLeast(0L)
+        }
+        return 0L
+    }
+
+    fun decimalHours(totalSeconds: Long): Double =
+        Math.round((totalSeconds.coerceAtLeast(0L) / 3600.0) * 100.0) / 100.0
+
+    fun formatHhMmSs(totalSeconds: Long): String {
+        val clean = totalSeconds.coerceAtLeast(0L)
+        val h = clean / 3600L
+        val m = (clean % 3600L) / 60L
+        val s = clean % 60L
+        return java.lang.String.format(java.util.Locale.US, "%02d:%02d:%02d", h, m, s)
+    }
+
+    fun formatHoursMinutes(totalSeconds: Long): String {
+        val totalMin = (totalSeconds.coerceAtLeast(0L) + 30L) / 60L
+        val h = totalMin / 60L
+        val m = totalMin % 60L
+        return "${h}h ${java.lang.String.format(java.util.Locale.US, "%02d", m)}m"
+    }
+
+    fun splitRegularAndOvertimeHours(
+        totalHours: Double,
+        weeklyThresholdHours: Double = 40.0,
+    ): Pair<Double, Double> {
+        val clean = totalHours.coerceAtLeast(0.0)
+        val reg = Math.round(clean.coerceAtMost(weeklyThresholdHours) * 100.0) / 100.0
+        val ot = Math.round((clean - weeklyThresholdHours).coerceAtLeast(0.0) * 100.0) / 100.0
+        return reg to ot
+    }
+
+    fun mondayOfWeek(date: LocalDate): LocalDate =
+        date.minusDays((date.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
+}
+

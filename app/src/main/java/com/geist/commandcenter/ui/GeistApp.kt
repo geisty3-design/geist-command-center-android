@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -58,7 +59,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,6 +81,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.BuildConfig
+import com.geist.commandcenter.data.TimeClockMath
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.screens.AnchorJournalScreen
 import com.geist.commandcenter.ui.screens.ClinicCommuteScreen
@@ -85,16 +89,19 @@ import com.geist.commandcenter.ui.screens.DowntimeLockerScreen
 import com.geist.commandcenter.ui.screens.DowntimeQuickSheetContent
 import com.geist.commandcenter.ui.screens.FamilyHubScreen
 import com.geist.commandcenter.ui.screens.GoogleHubScreen
+import com.geist.commandcenter.ui.screens.TimeClockScreen
 import com.geist.commandcenter.ui.screens.UnifiedCalendarScreen
 import com.geist.commandcenter.ui.screens.WeeklyRhythmScreen
 import com.geist.commandcenter.ui.theme.Forest700
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
+import kotlinx.coroutines.delay
 
 enum class GeistTab(val label: String, val icon: ImageVector) {
     RHYTHM("HQ", Icons.Default.Dashboard),
     CALENDAR("Calendar", Icons.Default.CalendarMonth),
+    CLOCK("Clock", Icons.Default.Schedule),
     CLINIC("Clinic", Icons.Default.DirectionsCar),
     FAMILY("Family", Icons.Default.Groups),
     JOURNAL("Anchor", Icons.Default.Book),
@@ -275,6 +282,72 @@ fun GeistApp(
                         }
                     }
 
+                    // Live Active Shift Capsule Banner when Clocked In on any other tab
+                    val activePunch = remember(state.timeEntries) {
+                        state.timeEntries.firstOrNull { it.isActive }
+                    }
+                    if (activePunch != null && (showGoogleHub || activeTab != GeistTab.CLOCK)) {
+                        var headerNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        LaunchedEffect(activePunch.id, activePunch.breakStartEpochMs) {
+                            while (true) {
+                                headerNowMs = System.currentTimeMillis()
+                                delay(1_000L)
+                            }
+                        }
+                        val netSec = TimeClockMath.netWorkedSeconds(activePunch, headerNowMs)
+                        val locName = if (activePunch.clinicId == "admin") {
+                            "Admin"
+                        } else {
+                            state.clinics.firstOrNull { it.id == activePunch.clinicId }?.name ?: activePunch.clinicId
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (activePunch.isOnBreak) Gold500 else Forest800,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .clickable {
+                                    showGoogleHub = false
+                                    activeTab = GeistTab.CLOCK
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        tint = if (activePunch.isOnBreak) Color(0xFF14221B) else Gold400,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = if (activePunch.isOnBreak) {
+                                            "⏸ On Break · $locName"
+                                        } else {
+                                            "● Clocked In · $locName"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (activePunch.isOnBreak) Color(0xFF14221B) else Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Text(
+                                    text = "${TimeClockMath.formatHhMmSs(netSec)} →",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (activePunch.isOnBreak) Color(0xFF14221B) else Gold400,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+
                     // Floating Capsule Update Banner when GitHub Release is newer
                     val latest = updateState.latestInfo
                     if (latest != null && latest.isNewer) {
@@ -353,6 +426,7 @@ fun GeistApp(
                                 viewModel = viewModel,
                                 onOpenGoogleHub = { showGoogleHub = true },
                             )
+                            GeistTab.CLOCK.name -> TimeClockScreen(state = state, viewModel = viewModel)
                             GeistTab.CLINIC.name -> ClinicCommuteScreen(state = state, viewModel = viewModel)
                             GeistTab.FAMILY.name -> FamilyHubScreen(state = state, viewModel = viewModel)
                             GeistTab.JOURNAL.name -> AnchorJournalScreen(state = state, viewModel = viewModel)
@@ -371,7 +445,7 @@ fun GeistApp(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
@@ -381,8 +455,8 @@ fun GeistApp(
                 tonalElevation = 6.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GeistTab.entries.forEach { tab ->
@@ -407,7 +481,7 @@ fun GeistApp(
                                     showGoogleHub = false
                                     activeTab = tab
                                 }
-                                .padding(horizontal = if (isSelected) 13.dp else 10.dp),
+                                .padding(horizontal = if (isSelected) 11.dp else 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {

@@ -173,4 +173,21 @@ interface GeistDao {
 
     @Query("DELETE FROM google_accounts WHERE email = :email")
     suspend fun deleteGoogleAccount(email: String)
+
+    // Dedicated Time Clock & Hours Tracker
+    @Query("SELECT * FROM time_entries ORDER BY dateIso DESC, clockInEpochMs DESC, clockInTime DESC")
+    fun observeTimeEntries(): Flow<List<TimeEntryEntity>>
+
+    @Query("SELECT * FROM time_entries WHERE clockOutEpochMs = 0 AND clockOutTime = '' ORDER BY clockInEpochMs DESC LIMIT 1")
+    suspend fun getActiveTimeEntry(): TimeEntryEntity?
+
+    @Query("SELECT * FROM time_entries WHERE id = :id LIMIT 1")
+    suspend fun getTimeEntryById(id: String): TimeEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTimeEntry(entry: TimeEntryEntity)
+
+    @Query("DELETE FROM time_entries WHERE id = :id")
+    suspend fun deleteTimeEntry(id: String)
 }
+

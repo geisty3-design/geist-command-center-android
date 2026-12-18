@@ -27,6 +27,8 @@ import com.geist.commandcenter.data.SeedData
 import com.geist.commandcenter.data.ServiceLogEntity
 import com.geist.commandcenter.data.SettingEntity
 import com.geist.commandcenter.data.ShiftEntity
+import com.geist.commandcenter.data.TimeClockMath
+import com.geist.commandcenter.data.TimeEntryEntity
 import com.geist.commandcenter.data.VehicleEntity
 import com.geist.commandcenter.data.WeeklyGuardrails
 import com.geist.commandcenter.autopilot.AutopilotEngine
@@ -72,6 +74,7 @@ data class GeistUiState(
     val downtimeGames: List<DowntimeGameEntity> = emptyList(),
     val phillyTeams: List<PhillyTeamEntity> = emptyList(),
     val googleAccounts: List<GoogleAccountEntity> = emptyList(),
+    val timeEntries: List<TimeEntryEntity> = emptyList(),
 )
 
 data class GoogleHubUiState(
@@ -316,7 +319,12 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         Tuple5(family, journal, games, teams, gAccounts)
     }
 
-    val uiState: StateFlow<GeistUiState> = combine(corePart1, corePart2, corePart3) { p1, p2, p3 ->
+    val uiState: StateFlow<GeistUiState> = combine(
+        corePart1,
+        corePart2,
+        corePart3,
+        dao.observeTimeEntries(),
+    ) { p1, p2, p3, timeEntries ->
         GeistUiState(
             isReady = p1.first,
             settings = p1.second,
@@ -333,6 +341,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             downtimeGames = p3.third,
             phillyTeams = p3.fourth,
             googleAccounts = p3.fifth,
+            timeEntries = timeEntries,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GeistUiState())
 
@@ -1711,6 +1720,184 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             scheduleAutoDriveBackup()
         }
     }
+
+    // =========================================================================
+    // Module 6: Dedicated Time Clock & Hours Tracker
+    // =========================================================================
+
+    fun clockIn(clinicId: String, notes: String = "") {
+        viewModelScope.launch(Dispatchers.IO) {
+            val active = dao.getActiveTimeEntry()
+            if (active != null) return@launch
+            val nowMs = System.currentTimeMillis()
+            val todayIso = LocalDate.now().toString()
+            val nowHhMm = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+            dao.upsertTimeEntry(
+                TimeEntryEntity(
+                    id = UUID.randomUUID().toString(),
+                    dateIso = todayIso,
+                    clinicId = clinicId.ifBlank { "exeter" },
+                    clockInTime = nowHhMm,
+                    clockOutTime = "",
+                    clockInEpochMs = nowMs,
+                    clockOutEpochMs = 0L,
+                    breakMinutes = 0,
+                    breakStartEpochMs = 0L,
+                    notes = notes.trim(),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun toggleBreak(entryId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entry = dao.getTimeEntryById(entryId) ?: return@launch
+            if (!entry.isActive) return@launch
+            val nowMs = System.currentTimeMillis()
+            if (entry.breakStartEpochMs > 0L) {
+                val addedMin = (((nowMs - entry.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+                dao.upsertTimeEntry(
+                    entry.copy(
+                        breakMinutes = entry.breakMinutes + addedMin,
+                        breakStartEpochMs = 0L,
+                    )
+                )
+            } else {
+                dao.upsertTimeEntry(entry.copy(breakStartEpochMs = nowMs))
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun addQuickBreakMinutes(entryId: String, deltaMinutes: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entry = dao.getTimeEntryById(entryId) ?: return@launch
+            val nextBreak = (entry.breakMinutes + deltaMinutes).coerceAtLeast(0)
+            dao.upsertTimeEntry(entry.copy(breakMinutes = nextBreak))
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun clockOut(
+        entryId: String,
+        notesOverride: String? = null,
+        alsoApplyClinicMileage: Boolean = false,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entry = dao.getTimeEntryById(entryId) ?: return@launch
+            if (!entry.isActive) return@launch
+            val nowMs = System.currentTimeMillis()
+            val nowHhMm = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+            val extraBreak = if (entry.breakStartEpochMs > 0L && nowMs > entry.breakStartEpochMs) {
+                (((nowMs - entry.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+            } else {
+                0
+            }
+            val finalNotes = notesOverride?.trim() ?: entry.notes
+            val completed = entry.copy(
+                clockOutTime = nowHhMm,
+                clockOutEpochMs = nowMs,
+                breakMinutes = entry.breakMinutes + extraBreak,
+                breakStartEpochMs = 0L,
+                notes = finalNotes,
+            )
+            dao.upsertTimeEntry(completed)
+
+            if (alsoApplyClinicMileage && completed.clinicId != "admin") {
+                val allShifts = dao.observeShifts().first()
+                val existingShift = allShifts.firstOrNull {
+                    it.dateIso == completed.dateIso && it.clinicId == completed.clinicId
+                }
+                val clinics = dao.observeClinics().first()
+                val clinic = clinics.firstOrNull { it.id == completed.clinicId }
+                val settings = dao.observeSettings().first().associate { it.key to it.value }
+                val vehicleId = settings["activeVehicleId"].orEmpty().ifBlank { "kia-2023" }
+
+                if (existingShift != null) {
+                    if (!existingShift.mileageApplied) {
+                        val veh = dao.getVehicleById(existingShift.vehicleId)
+                        if (veh != null) {
+                            dao.updateVehicle(
+                                veh.copy(odometer = veh.odometer + Math.round(existingShift.roundTripMiles).toInt())
+                            )
+                        }
+                        dao.upsertShift(existingShift.copy(mileageApplied = true))
+                    }
+                } else if (clinic != null) {
+                    val rt = CommuteMath.roundTripMiles(clinic.oneWayMiles)
+                    val leaveBy = CommuteMath.computeLeaveBy24(completed.clockInTime, clinic.estDriveMinutes, 15)
+                    val veh = dao.getVehicleById(vehicleId)
+                    if (veh != null) {
+                        dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(rt).toInt()))
+                    }
+                    dao.upsertShift(
+                        ShiftEntity(
+                            id = UUID.randomUUID().toString(),
+                            dateIso = completed.dateIso,
+                            clinicId = clinic.id,
+                            startTime = completed.clockInTime,
+                            endTime = completed.clockOutTime,
+                            bufferMinutes = 15,
+                            vehicleId = vehicleId,
+                            roundTripMiles = rt,
+                            leaveBy = leaveBy,
+                            mileageApplied = true,
+                            notes = "Auto-logged from Time Clock",
+                        )
+                    )
+                }
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun saveManualTimeEntry(
+        existingId: String? = null,
+        dateIso: String,
+        clinicId: String,
+        clockInTime: String,
+        clockOutTime: String,
+        breakMinutes: Int,
+        notes: String,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanIn = clockInTime.trim().ifBlank { "08:00" }
+            val cleanOut = clockOutTime.trim()
+            val inEpoch = TimeClockMath.parseDateAndHhMmToEpochMs(dateIso, cleanIn)
+            var outEpoch = if (cleanOut.isNotBlank()) {
+                TimeClockMath.parseDateAndHhMmToEpochMs(dateIso, cleanOut)
+            } else {
+                0L
+            }
+            if (outEpoch > 0L && outEpoch < inEpoch) {
+                outEpoch += 24L * 3600_000L
+            }
+            dao.upsertTimeEntry(
+                TimeEntryEntity(
+                    id = existingId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+                    dateIso = dateIso,
+                    clinicId = clinicId.ifBlank { "exeter" },
+                    clockInTime = cleanIn,
+                    clockOutTime = cleanOut,
+                    clockInEpochMs = inEpoch,
+                    clockOutEpochMs = outEpoch,
+                    breakMinutes = breakMinutes.coerceAtLeast(0),
+                    breakStartEpochMs = 0L,
+                    notes = notes.trim(),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun deleteTimeEntry(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteTimeEntry(id)
+            scheduleAutoDriveBackup()
+        }
+    }
 }
 
 private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
+

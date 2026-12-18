@@ -17,6 +17,7 @@ import com.geist.commandcenter.data.MbSessionEntity
 import com.geist.commandcenter.data.PhillyTeamEntity
 import com.geist.commandcenter.data.ScoutProgressEntity
 import com.geist.commandcenter.data.ShiftEntity
+import com.geist.commandcenter.data.TimeEntryEntity
 import com.geist.commandcenter.ui.GeistUiState
 import org.json.JSONArray
 import org.json.JSONObject
@@ -525,6 +526,23 @@ object GoogleDeviceBridge {
             }
         })
 
+        root.put("timeEntries", JSONArray().apply {
+            state.timeEntries.forEach { te ->
+                put(JSONObject().apply {
+                    put("id", te.id)
+                    put("date", te.dateIso)
+                    put("clinic_id", te.clinicId)
+                    put("clock_in_time", te.clockInTime)
+                    put("clock_out_time", te.clockOutTime)
+                    put("clock_in_epoch_ms", te.clockInEpochMs)
+                    put("clock_out_epoch_ms", te.clockOutEpochMs)
+                    put("break_minutes", te.breakMinutes)
+                    put("break_start_epoch_ms", te.breakStartEpochMs)
+                    put("notes", te.notes)
+                })
+            }
+        })
+
         return root.toString(2)
     }
 
@@ -686,6 +704,30 @@ object GoogleDeviceBridge {
                         record = o.optString("record"),
                         lastScore = o.optString("last_score"),
                         nextGame = o.optString("next_game"),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("timeEntries")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val dateIso = o.optString("date")
+                if (id.isBlank() || dateIso.isBlank()) continue
+                dao.upsertTimeEntry(
+                    TimeEntryEntity(
+                        id = id,
+                        dateIso = dateIso,
+                        clinicId = o.optString("clinic_id", "exeter"),
+                        clockInTime = o.optString("clock_in_time"),
+                        clockOutTime = o.optString("clock_out_time"),
+                        clockInEpochMs = o.optLong("clock_in_epoch_ms", 0L),
+                        clockOutEpochMs = o.optLong("clock_out_epoch_ms", 0L),
+                        breakMinutes = o.optInt("break_minutes", 0),
+                        breakStartEpochMs = o.optLong("break_start_epoch_ms", 0L),
                         notes = o.optString("notes"),
                     )
                 )
