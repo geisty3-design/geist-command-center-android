@@ -134,18 +134,21 @@ fun GoogleHubScreen(
         }
     }
 
+    val defaultAccountEmail = (state.settings["defaultGoogleAccountEmail"] ?: GeistViewModel.DEFAULT_GOOGLE_ACCOUNT_EMAIL).trim()
+
     fun launchNativeGoogleApiAuth(targetEmail: String? = null) {
+        val hintEmail = targetEmail?.takeIf { it.isNotBlank() } ?: defaultAccountEmail
         val act = context.findActivity()
-        val visibleOnDevice = !targetEmail.isNullOrBlank() && runCatching {
+        val visibleOnDevice = hintEmail.isNotBlank() && runCatching {
             AccountManager.get(context).getAccountsByType("com.google")
-                .any { it.name.equals(targetEmail, ignoreCase = true) }
+                .any { it.name.equals(hintEmail, ignoreCase = true) }
         }.getOrDefault(false)
 
         if (!targetEmail.isNullOrBlank() && visibleOnDevice && act != null) {
             viewModel.authorizePixelAccountNativeOAuth(act, targetEmail)
         } else {
             val pickerIntent = AccountManager.newChooseAccountIntent(
-                targetEmail?.takeIf { it.isNotBlank() }?.let { Account(it, "com.google") },
+                hintEmail.takeIf { it.isNotBlank() }?.let { Account(it, "com.google") },
                 null,
                 arrayOf("com.google"),
                 null,
@@ -180,6 +183,9 @@ fun GoogleHubScreen(
     }
 
     val oauthAccounts = state.googleAccounts.filter { it.source == "oauth" && it.accessToken.isNotBlank() }
+    val sortedAccounts = remember(state.googleAccounts, defaultAccountEmail) {
+        state.googleAccounts.sortedByDescending { it.email.equals(defaultAccountEmail, ignoreCase = true) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -189,7 +195,7 @@ fun GoogleHubScreen(
         // Header
         item {
             ExpressiveScreenHeader(
-                eyebrow = "Pixel & Google Workspace",
+                eyebrow = "Default Account: $defaultAccountEmail",
                 title = "Google Hub",
                 trailing = {
                     Button(onClick = onClose, shape = CircleShape) { Text("Done") }
@@ -236,7 +242,7 @@ fun GoogleHubScreen(
                         contentColor = Color(0xFF14221B),
                         onClick = {
                             val intent = AccountManager.newChooseAccountIntent(
-                                null,
+                                defaultAccountEmail.takeIf { it.isNotBlank() }?.let { Account(it, "com.google") },
                                 null,
                                 arrayOf("com.google"),
                                 null,
@@ -277,14 +283,16 @@ fun GoogleHubScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .clickable { launchNativeGoogleApiAuth(null) },
+                            .clickable { launchNativeGoogleApiAuth(defaultAccountEmail) },
                     ) {
                         Text(
-                            "+ Authorize Calendar / Drive / Gmail",
+                            "+ Authorize $defaultAccountEmail (Cal · Drive · Gmail)",
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.labelLarge,
                             color = Gold400,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.width(8.dp))
@@ -318,7 +326,7 @@ fun GoogleHubScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             ExpressivePrimaryButton(
-                                text = "Authorize Pixel Account (Calendar · Drive · Gmail)",
+                                text = "Authorize Other Pixel Account",
                                 onClick = { launchNativeGoogleApiAuth(null) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -335,17 +343,18 @@ fun GoogleHubScreen(
                     }
                 }
 
-                if (state.googleAccounts.isNotEmpty()) {
+                if (sortedAccounts.isNotEmpty()) {
                     Text(
-                        "MY CHOSEN ACCOUNTS (${state.googleAccounts.size})",
+                        "MY CHOSEN ACCOUNTS (${sortedAccounts.size})",
                         style = MaterialTheme.typography.labelMedium,
                         color = Gold400,
                         fontWeight = FontWeight.Bold,
                     )
-                    state.googleAccounts.forEach { acc ->
+                    sortedAccounts.forEach { acc ->
+                        val isDefault = acc.email.equals(defaultAccountEmail, ignoreCase = true)
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = Color.White.copy(alpha = 0.11f),
+                            color = if (isDefault) Gold500.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.11f),
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(13.dp),
@@ -378,6 +387,22 @@ fun GoogleHubScreen(
                                             )
                                         }
                                     }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isDefault) Gold500 else Color.White.copy(alpha = 0.14f),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { viewModel.setDefaultGoogleAccount(acc.email) },
+                                    ) {
+                                        Text(
+                                            if (isDefault) "★ Default" else "Set Default",
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isDefault) Color(0xFF14221B) else Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
                                     StatusCapsule(
                                         text = acc.roleLabel,
                                         modifier = Modifier

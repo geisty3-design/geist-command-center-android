@@ -77,13 +77,15 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("1.9.1", "1.9.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.9.0", "1.8.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.8.0", "1.7.2"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.2", "1.7.1"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.1", "1.7.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.0", "1.6.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("1.9.0", "1.9.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("1.9.1", "1.9.1"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
+        assertEquals("Geisty3@gmail.com", com.geist.commandcenter.ui.GeistViewModel.DEFAULT_GOOGLE_ACCOUNT_EMAIL)
     }
 
     @Test

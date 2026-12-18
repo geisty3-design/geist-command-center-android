@@ -117,6 +117,10 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun _phillyOrGoogleHubFlow(): StateFlow<GoogleHubUiState> = _googleHubState.asStateFlow()
 
+    companion object {
+        const val DEFAULT_GOOGLE_ACCOUNT_EMAIL = "Geisty3@gmail.com"
+    }
+
     private var lastHandledOAuthCode: String? = null
     private var autoDriveBackupJob: Job? = null
 
@@ -137,12 +141,37 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (bootSettings["onlyOwnedCalendars"].isNullOrBlank()) {
                 dao.upsertSetting(SettingEntity("onlyOwnedCalendars", "true"))
             }
+            if (bootSettings["defaultGoogleAccountEmail"].isNullOrBlank()) {
+                dao.upsertSetting(SettingEntity("defaultGoogleAccountEmail", DEFAULT_GOOGLE_ACCOUNT_EMAIL))
+            }
             if (bootSettings["purgedDemoUnknownNames_v180"] != "true") {
                 purgeUnknownSampleRecordsInternal(getApplication())
                 dao.getAllGoogleAccounts()
                     .filter { it.source == "pixel" }
                     .forEach { dao.deleteGoogleAccount(it.email) }
                 dao.upsertSetting(SettingEntity("purgedDemoUnknownNames_v180", "true"))
+            }
+            if (bootSettings["seededDefaultGeisty3_v191"] != "true") {
+                val existingAccs = dao.getAllGoogleAccounts()
+                if (existingAccs.none { it.email.equals(DEFAULT_GOOGLE_ACCOUNT_EMAIL, ignoreCase = true) }) {
+                    dao.upsertGoogleAccount(
+                        GoogleAccountEntity(
+                            email = DEFAULT_GOOGLE_ACCOUNT_EMAIL,
+                            displayName = "Geisty3",
+                            roleLabel = "Personal",
+                            source = "pixel_linked",
+                            accessToken = "",
+                            refreshToken = "",
+                            tokenExpiresAt = 0L,
+                            syncCalendar = true,
+                            syncDrive = true,
+                            syncTasks = false,
+                            syncGmail = true,
+                            addedAt = System.currentTimeMillis(),
+                        )
+                    )
+                }
+                dao.upsertSetting(SettingEntity("seededDefaultGeisty3_v191", "true"))
             }
             seeded.value = true
 
@@ -197,8 +226,11 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // 2. Also auto-save to first active OAuth Drive account if enabled
-            val driveAccounts = dao.getAllGoogleAccounts().filter { it.syncDrive && it.source == "oauth" && it.accessToken.isNotBlank() }
+            // 2. Also auto-save to Default OAuth Drive account (Geisty3@gmail.com) first if enabled
+            val defaultEmail = settings["defaultGoogleAccountEmail"].orEmpty().ifBlank { DEFAULT_GOOGLE_ACCOUNT_EMAIL }
+            val driveAccounts = dao.getAllGoogleAccounts()
+                .filter { it.syncDrive && it.source == "oauth" && it.accessToken.isNotBlank() }
+                .sortedByDescending { it.email.equals(defaultEmail, ignoreCase = true) }
             if (driveAccounts.isNotEmpty()) {
                 val clientId = settings["googleOAuthClientId"].orEmpty()
                 val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, driveAccounts.first(), appCtx)
@@ -359,6 +391,22 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         val nextRole = roles[(roles.indexOf(account.roleLabel) + 1) % roles.size]
         viewModelScope.launch(Dispatchers.IO) {
             dao.upsertGoogleAccount(account.copy(roleLabel = nextRole))
+        }
+    }
+
+    fun setDefaultGoogleAccount(email: String) {
+        val clean = email.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertSetting(SettingEntity("defaultGoogleAccountEmail", clean))
+            // Clear stale per-category calendar overrides so the chosen Default Account becomes the default target immediately
+            dao.upsertSetting(SettingEntity("scoutingCalendarId", ""))
+            dao.upsertSetting(SettingEntity("clinicCalendarId", ""))
+            dao.upsertSetting(SettingEntity("familyCalendarId", ""))
+            _googleHubState.value = _googleHubState.value.copy(
+                statusMessage = "Set $clean as your Default Google Account for Calendar, Drive & Gmail."
+            )
+            refreshAllGoogleServices(getApplication(), silent = true)
         }
     }
 
@@ -666,6 +714,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         if (writable.isEmpty()) return null
 
         val settingsMap = uiState.value.settings
+        val defaultEmail = settingsMap["defaultGoogleAccountEmail"].orEmpty().ifBlank { DEFAULT_GOOGLE_ACCOUNT_EMAIL }
         val prefKey = when (category) {
             "scouting" -> "scoutingCalendarId"
             "clinic" -> "clinicCalendarId"
@@ -683,12 +732,17 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
         val accountsByEmail = uiState.value.googleAccounts.associateBy { it.email.lowercase() }
 
-        // 1. Match account role label (prefer primary calendar on that account)
+        // 1. Match explicit specialized account role label if user tagged a secondary account
         writable.filter { accountsByEmail[it.accountEmail.lowercase()]?.roleLabel == roleTarget }
             .sortedByDescending { it.isPrimary }
             .firstOrNull()?.let { return it }
 
-        // 2. Match calendar display name keyword
+        // 2. Prefer the user's Default Google Account (Geisty3@gmail.com by default) primary calendar
+        writable.filter { it.accountEmail.equals(defaultEmail, ignoreCase = true) }
+            .sortedByDescending { it.isPrimary }
+            .firstOrNull()?.let { return it }
+
+        // 3. Match calendar display name keyword
         val keyword = when (category) {
             "scouting" -> listOf("scout", "troop", "frontier", "merit")
             "clinic" -> listOf("derm", "clinic", "work", "shift")
@@ -698,7 +752,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             keyword.any { kw -> cal.displayName.contains(kw, ignoreCase = true) || cal.accountEmail.contains(kw, ignoreCase = true) }
         }?.let { return it }
 
-        // 3. Fallback to primary writable Google Calendar
+        // 4. Fallback to primary writable Google Calendar
         return writable.firstOrNull { it.isPrimary } ?: writable.first()
     }
 
@@ -743,13 +797,17 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         // 2. OAuth REST Calendar API fallback if authorized without device Calendar permission
         val allAccs = dao.getAllGoogleAccounts().filter { it.syncCalendar && it.source == "oauth" && it.accessToken.isNotBlank() }
         if (allAccs.isNotEmpty()) {
-            val clientId = dao.observeSettings().first().associate { it.key to it.value }["googleOAuthClientId"].orEmpty()
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val clientId = settingsMap["googleOAuthClientId"].orEmpty()
+            val defaultEmail = settingsMap["defaultGoogleAccountEmail"].orEmpty().ifBlank { DEFAULT_GOOGLE_ACCOUNT_EMAIL }
             val roleTarget = when (category) {
                 "scouting" -> "Scouting / Frontier"
                 "clinic" -> "Work / Clinic"
                 else -> "Family"
             }
-            val chosen = allAccs.firstOrNull { it.roleLabel == roleTarget } ?: allAccs.first()
+            val chosen = allAccs.firstOrNull { it.roleLabel == roleTarget }
+                ?: allAccs.firstOrNull { it.email.equals(defaultEmail, ignoreCase = true) }
+                ?: allAccs.first()
             val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, chosen, context)
             if (fresh != null) {
                 val pushed = GoogleWorkspaceRestClient.pushCalendarEvent(
