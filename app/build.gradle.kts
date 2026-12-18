@@ -5,6 +5,8 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val wearSdkEnabled = !gradle.startParameter.isOffline
+
 android {
     namespace = "com.geist.commandcenter"
     compileSdk = 35
@@ -13,9 +15,21 @@ android {
         applicationId = "com.geist.commandcenter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.2.1"
+        versionCode = 20
+        versionName = "2.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("Boolean", "WEAR_SDK_ENABLED", wearSdkEnabled.toString())
+    }
+
+    sourceSets {
+        getByName("main") {
+            if (wearSdkEnabled) {
+                java.srcDir("src/wearSdk/java")
+                manifest.srcFile("src/wearSdk/AndroidManifest.xml")
+            } else {
+                java.srcDir("src/offline/java")
+            }
+        }
     }
 
     val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ""
@@ -93,6 +107,10 @@ dependencies {
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
+
+    if (wearSdkEnabled) {
+        implementation("com.google.android.gms:play-services-wearable:18.2.0")
+    }
 
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")

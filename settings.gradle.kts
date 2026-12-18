@@ -26,4 +26,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "GeistCommandCenter"
-include(":app")
+include(":app", ":wear")
+

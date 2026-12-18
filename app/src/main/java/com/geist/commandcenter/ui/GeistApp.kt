@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -140,6 +141,7 @@ fun GeistApp(
     var showGlobalSearch by remember { mutableStateOf(false) }
     var showFamilyPortabilityHub by remember { mutableStateOf(false) }
     var showDisplaySettingsSheet by remember { mutableStateOf(false) }
+    var showWatchCompanionSheet by remember { mutableStateOf(false) }
 
     val activeProfile = remember(state.settings["activeFamilyProfile"]) {
         com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"])
@@ -859,8 +861,67 @@ fun GeistApp(
                         }
                     }
                 }
+
+                // Pixel Watch 4 Companion & Wrist Sync Launcher
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable {
+                            showDisplaySettingsSheet = false
+                            showWatchCompanionSheet = true
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Watch,
+                                contentDescription = null,
+                                tint = Gold500,
+                            )
+                            Column {
+                                Text("Pixel Watch 4 Companion", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Wrist Time Clock, Tile, Complications & 1-tap Watch APK Beamer",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = "Watch →",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showWatchCompanionSheet) {
+        com.geist.commandcenter.ui.screens.PixelWatchCompanionModalSheet(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showWatchCompanionSheet = false },
+        )
     }
 
     if (showFamilyPortabilityHub) {

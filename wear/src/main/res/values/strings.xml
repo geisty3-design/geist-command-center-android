@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Geist Watch</string>
+    <string name="tile_label">Geist Command</string>
+    <string name="tile_description">1-tap clinic Time Clock, Birdsboro Leave-By briefing, and Scouting guardrail on your Pixel Watch 4.</string>
+    <string name="complication_clock_label">Geist Shift &amp; Weekly Hours</string>
+    <string name="complication_leaveby_label">Geist Leave-By &amp; Guardrail</string>
+</resources>

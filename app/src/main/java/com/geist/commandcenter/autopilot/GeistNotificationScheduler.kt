@@ -160,6 +160,11 @@ object GeistNotificationScheduler {
             "Clocked in at ${CommuteMath.formatTime12h(activeEntry.clockInTime)}${if (brkMin > 0) " · Break ${brkMin}m" else ""}"
         }
 
+        val breakLabel = if (activeEntry.isOnBreak) "End Break" else "Start Break"
+        val wearableExtender = NotificationCompat.WearableExtender()
+            .addAction(NotificationCompat.Action(0, breakLabel, breakPi))
+            .addAction(NotificationCompat.Action(0, "Clock Out", outPi))
+
         val builder = NotificationCompat.Builder(context, CHANNEL_TIME_CLOCK)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -169,12 +174,9 @@ object GeistNotificationScheduler {
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(contentPi)
-            .addAction(
-                0,
-                if (activeEntry.isOnBreak) "End Break" else "Start Break",
-                breakPi,
-            )
+            .addAction(0, breakLabel, breakPi)
             .addAction(0, "Clock Out", outPi)
+            .extend(wearableExtender)
 
         if (!activeEntry.isOnBreak) {
             builder.setWhen(nowMs - (netSec * 1000L))
@@ -401,6 +403,7 @@ class GeistAlarmReceiver : BroadcastReceiver() {
                         }
                     }
                     GeistCommandWidgetProvider.refreshAllWidgets(context)
+                    com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(context)
                 }
                 pending.finish()
             }

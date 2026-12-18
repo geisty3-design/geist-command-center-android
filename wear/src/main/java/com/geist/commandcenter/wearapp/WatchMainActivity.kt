@@ -1,0 +1,1480 @@
+package com.geist.commandcenter.wearapp
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SportsBaseball
+import androidx.compose.material.icons.filled.SportsFootball
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.geist.commandcenter.wearapp.model.WatchFormatters
+import com.geist.commandcenter.wearapp.model.WatchSidelineState
+import com.geist.commandcenter.wearapp.model.WatchSnapshot
+import com.geist.commandcenter.wearapp.store.WatchLocalStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val WatchBlack = Color(0xFF000000)
+private val WatchForestSurface = Color(0xFF132C20)
+private val WatchForestElevated = Color(0xFF1B3D2C)
+private val WatchSlateSurface = Color(0xFF18211C)
+private val WatchGold = Color(0xFFE3B65B)
+private val WatchGoldSoft = Color(0xFFF3CE7A)
+private val WatchEmerald = Color(0xFF34D399)
+private val WatchInkDark = Color(0xFF0A1A13)
+private val WatchTextPrimary = Color(0xFFF4F7F5)
+private val WatchTextMuted = Color(0xFFA5B7AD)
+private val WatchCoral = Color(0xFFF87171)
+
+private val WatchColorScheme = darkColorScheme(
+    primary = WatchGold,
+    onPrimary = WatchInkDark,
+    secondary = WatchEmerald,
+    onSecondary = WatchInkDark,
+    background = WatchBlack,
+    onBackground = WatchTextPrimary,
+    surface = WatchForestSurface,
+    onSurface = WatchTextPrimary,
+    surfaceVariant = WatchSlateSurface,
+    onSurfaceVariant = WatchTextMuted,
+)
+
+enum class WatchDeck(val key: String, val shortTitle: String) {
+    CLOCK("clock", "Time Clock"),
+    BRIEFING("briefing", "Briefing"),
+    SIDELINE("sideline", "Sideline"),
+    CHECKLIST("checklist", "Checklist"),
+    SYNC("sync", "Clinics & Sync"),
+}
+
+class WatchMainActivity : ComponentActivity() {
+    private val requestedDeckState = mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WatchLocalStore.ensureLoaded(applicationContext)
+        handleLaunchExtras(intent)
+        WatchLocalStore.requestFreshSyncFromPhone(applicationContext)
+
+        setContent {
+            MaterialTheme(colorScheme = WatchColorScheme) {
+                GeistPixelWatchApp(
+                    requestedDeckKey = requestedDeckState.value,
+                    onConsumeRequestedDeck = { requestedDeckState.value = null },
+                    onKeepScreenOn = { keepOn ->
+                        if (keepOn) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchExtras(intent)
+    }
+
+    private fun handleLaunchExtras(intent: Intent?) {
+        val deck = intent?.getStringExtra("startDeck")
+        if (!deck.isNullOrBlank()) {
+            requestedDeckState.value = deck
+        }
+        val quickAction = intent?.getStringExtra("quickTileAction").orEmpty()
+        if (quickAction == "quick_clock_in") {
+            WatchLocalStore.clockIn(applicationContext)
+            intent?.removeExtra("quickTileAction")
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun GeistPixelWatchApp(
+    requestedDeckKey: String?,
+    onConsumeRequestedDeck: () -> Unit,
+    onKeepScreenOn: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    val snapshot by WatchLocalStore.snapshot.collectAsState()
+    val sideline by WatchLocalStore.sideline.collectAsState()
+    val selectedClinicId by WatchLocalStore.selectedClinicId.collectAsState()
+    val connectionStatus by WatchLocalStore.connectionStatus.collectAsState()
+
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { WatchDeck.entries.size })
+
+    // Live 1-second ticker for active shift timer & bezel clock
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var bezelTimeText by remember {
+        mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm")))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowEpochMs = System.currentTimeMillis()
+            bezelTimeText = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm"))
+            delay(1_000L)
+        }
+    }
+
+    // Request notification permission on Wear OS 4/5/6 so ongoing shift timer chip appears on watch face
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && snapshot.isClockedIn) {
+            WatchLocalStore.syncWatchShiftNotification(context, snapshot)
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+    }
+
+    // Keep Pixel Watch 4 display awake during active sideline scorekeeping
+    LaunchedEffect(pagerState.currentPage) {
+        val deck = WatchDeck.entries.getOrElse(pagerState.currentPage) { WatchDeck.CLOCK }
+        onKeepScreenOn(deck == WatchDeck.SIDELINE)
+    }
+
+    LaunchedEffect(requestedDeckKey) {
+        val key = requestedDeckKey ?: return@LaunchedEffect
+        val idx = WatchDeck.entries.indexOfFirst { it.key.equals(key, ignoreCase = true) }
+        if (idx >= 0) {
+            pagerState.animateScrollToPage(idx)
+        }
+        onConsumeRequestedDeck()
+    }
+
+    val weekProgress = (snapshot.weekTotalHours(nowEpochMs) / 40f).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(WatchBlack),
+    ) {
+        // Swipeable 5-Deck Circular Pager
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            when (WatchDeck.entries[page]) {
+                WatchDeck.CLOCK -> WatchTimeClockDeck(
+                    snapshot = snapshot,
+                    selectedClinicId = selectedClinicId,
+                    nowEpochMs = nowEpochMs,
+                    isActivePage = pagerState.currentPage == page,
+                    onOpenClinics = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scope.launch { pagerState.animateScrollToPage(WatchDeck.SYNC.ordinal) }
+                    },
+                )
+                WatchDeck.BRIEFING -> WatchBriefingDeck(
+                    snapshot = snapshot,
+                    isActivePage = pagerState.currentPage == page,
+                )
+                WatchDeck.SIDELINE -> WatchSidelineDeck(
+                    sideline = sideline,
+                    isActivePage = pagerState.currentPage == page,
+                )
+                WatchDeck.CHECKLIST -> WatchChecklistDeck(
+                    snapshot = snapshot,
+                    isActivePage = pagerState.currentPage == page,
+                )
+                WatchDeck.SYNC -> WatchSyncAndClinicsDeck(
+                    snapshot = snapshot,
+                    selectedClinicId = selectedClinicId,
+                    connectionStatus = connectionStatus,
+                    isActivePage = pagerState.currentPage == page,
+                    onPickedClinic = { cid ->
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        WatchLocalStore.selectClinic(context, cid)
+                        scope.launch { pagerState.animateScrollToPage(WatchDeck.CLOCK.ordinal) }
+                    },
+                )
+            }
+        }
+
+        // Curved Pixel Watch 4 Bezel TimeText + Weekly Hours Ring
+        CurvedBezelOverlay(
+            timeText = bezelTimeText,
+            deckLabel = WatchDeck.entries[pagerState.currentPage].shortTitle,
+            isClockedIn = snapshot.isClockedIn,
+            isOnBreak = snapshot.isOnBreak,
+            weekProgress = weekProgress,
+        )
+
+        // Bottom Circular Page Indicator Dots
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 6.dp)
+                .clip(CircleShape)
+                .background(Color(0xCC0D1812))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WatchDeck.entries.forEachIndexed { idx, _ ->
+                val selected = pagerState.currentPage == idx
+                Box(
+                    modifier = Modifier
+                        .size(if (selected) 7.dp else 5.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) WatchGold else WatchTextMuted.copy(alpha = 0.4f))
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            scope.launch { pagerState.animateScrollToPage(idx) }
+                        }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurvedBezelOverlay(
+    timeText: String,
+    deckLabel: String,
+    isClockedIn: Boolean,
+    isOnBreak: Boolean,
+    weekProgress: Float,
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val strokePx = 3.dp.toPx()
+        val inset = strokePx + 2.dp.toPx()
+        val arcSize = size.minDimension - (inset * 2f)
+
+        // Subtle outer bezel progress track (40h week ring)
+        drawArc(
+            color = Color(0xFF16291F),
+            startAngle = -60f,
+            sweepAngle = 300f,
+            useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(arcSize, arcSize),
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+        if (weekProgress > 0f) {
+            drawArc(
+                color = if (isClockedIn && !isOnBreak) WatchEmerald else WatchGold.copy(alpha = 0.85f),
+                startAngle = -60f,
+                sweepAngle = 300f * weekProgress,
+                useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(arcSize, arcSize),
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+        }
+
+        // Curved 12-o'clock TimeText along circular Pixel Watch 4 bezel
+        val textInset = 15.dp.toPx()
+        val rect = RectF(
+            textInset,
+            textInset,
+            size.width - textInset,
+            size.height - textInset,
+        )
+        val path = Path().apply {
+            addArc(rect, -135f, 90f)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#E6F2EC")
+            textSize = 11.sp.toPx()
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            letterSpacing = 0.04f
+        }
+        val dot = if (isClockedIn) (if (isOnBreak) "⏸ " else "● ") else ""
+        drawContext.canvas.nativeCanvas.drawTextOnPath(
+            "$dot$timeText · $deckLabel",
+            path,
+            0f,
+            0f,
+            paint,
+        )
+    }
+}
+
+@Composable
+private fun RotaryWatchLazyColumn(
+    isActivePage: Boolean,
+    content: LazyListScope.() -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val focusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+
+    LaunchedEffect(isActivePage) {
+        if (isActivePage) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .onRotaryScrollEvent { event ->
+                scope.launch {
+                    listState.scrollBy(event.verticalScrollPixels)
+                }
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                true
+            }
+            .focusRequester(focusRequester)
+            .focusable(),
+        contentPadding = PaddingValues(
+            top = 34.dp,
+            bottom = 44.dp,
+            start = 14.dp,
+            end = 14.dp,
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content,
+    )
+}
+
+// =============================================================================
+// DECK 1: 1-TAP CLINIC TIME CLOCK + LIVE TIMER & WEEKLY HOURS
+// =============================================================================
+
+@Composable
+private fun WatchTimeClockDeck(
+    snapshot: WatchSnapshot,
+    selectedClinicId: String,
+    nowEpochMs: Long,
+    isActivePage: Boolean,
+    onOpenClinics: () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    val activeClinicName = if (snapshot.isClockedIn) {
+        snapshot.activeClinicName
+    } else {
+        snapshot.clinics.firstOrNull { it.id == selectedClinicId }?.name
+            ?: selectedClinicId.replaceFirstChar { it.uppercase() }
+    }
+    val activeNetSec = snapshot.activeNetSeconds(nowEpochMs)
+    val todaySec = snapshot.todayTotalSeconds(nowEpochMs)
+    val weekHours = snapshot.weekTotalHours(nowEpochMs)
+
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        // Clinic Selector / Status Pill
+        item {
+            Surface(
+                shape = CircleShape,
+                color = if (snapshot.isClockedIn) WatchForestElevated else WatchSlateSurface,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = !snapshot.isClockedIn) { onOpenClinics() },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AccessTime,
+                        contentDescription = null,
+                        tint = if (snapshot.isClockedIn) WatchEmerald else WatchGold,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = if (snapshot.isClockedIn) activeClinicName else "$activeClinicName ▾",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // Giant Hero Chronometer
+        item {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(vertical = 2.dp),
+            ) {
+                Text(
+                    text = if (snapshot.isClockedIn) {
+                        WatchFormatters.formatHhMmSs(activeNetSec)
+                    } else {
+                        WatchFormatters.formatShortHm(todaySec)
+                    },
+                    fontSize = if (snapshot.isClockedIn) 26.sp else 24.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = when {
+                        snapshot.isOnBreak -> WatchGoldSoft
+                        snapshot.isClockedIn -> WatchEmerald
+                        else -> WatchTextPrimary
+                    },
+                )
+                Text(
+                    text = when {
+                        snapshot.isOnBreak -> "ON BREAK (${snapshot.ongoingBreakMinutes(nowEpochMs)}m)"
+                        snapshot.isClockedIn -> "CLOCKED IN · ${WatchFormatters.formatTime12h(snapshot.clockInTime24)}"
+                        else -> "TODAY LOGGED"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchTextMuted,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // Primary Thumb-Friendly Stadium Action Buttons
+        item {
+            if (!snapshot.isClockedIn) {
+                WatchPrimaryPillButton(
+                    text = "Clock In",
+                    bgColor = WatchGold,
+                    textColor = WatchInkDark,
+                    icon = Icons.Default.PlayArrow,
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        WatchLocalStore.clockIn(context, selectedClinicId)
+                    },
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (snapshot.isOnBreak) WatchGold else WatchForestElevated,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WatchLocalStore.toggleBreak(context)
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (snapshot.isOnBreak) "▶ Resume" else "⏸ Break",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (snapshot.isOnBreak) WatchInkDark else WatchTextPrimary,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = WatchCoral,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WatchLocalStore.clockOut(context, applyMileage = true)
+                            },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.Stop,
+                                contentDescription = null,
+                                tint = WatchInkDark,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "Out",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WatchInkDark,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Weekly Hours Summary Card
+        item {
+            WatchCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Week Hours", fontSize = 11.sp, color = WatchTextMuted, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = String.format(Locale.US, "%.1f / 40h", weekHours),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (weekHours > 40f) WatchGold else WatchEmerald,
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
+                LinearProgressIndicator(
+                    progress = { (weekHours / 40f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape),
+                    color = if (weekHours > 40f) WatchGold else WatchEmerald,
+                    trackColor = Color(0xFF0C1A13),
+                )
+            }
+        }
+    }
+}
+
+// =============================================================================
+// DECK 2: TODAY'S BRIEFING (CLINIC LEAVE-BY, GUARDRAIL & NEXT EVENT)
+// =============================================================================
+
+@Composable
+private fun WatchBriefingDeck(
+    snapshot: WatchSnapshot,
+    isActivePage: Boolean,
+) {
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        // Scouting America Weekly Guardrail Capsule
+        item {
+            WatchCard(
+                bgColor = if (snapshot.guardrailAllowed) WatchForestElevated else WatchSlateSurface,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Explore,
+                        contentDescription = null,
+                        tint = if (snapshot.guardrailAllowed) WatchEmerald else WatchGold,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = snapshot.guardrailShort.uppercase(Locale.US),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (snapshot.guardrailAllowed) WatchEmerald else WatchGold,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = snapshot.guardrailLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchTextPrimary,
+                )
+            }
+        }
+
+        // Next Clinic Commute & Birdsboro 19508 Leave-By Card
+        item {
+            WatchCard {
+                Text(
+                    text = "CLINIC COMMUTE · 19508",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchGold,
+                )
+                Spacer(Modifier.height(3.dp))
+                if (snapshot.nextShiftClinicName.isNotBlank()) {
+                    Text(
+                        text = snapshot.nextShiftClinicName,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchTextPrimary,
+                    )
+                    if (snapshot.nextShiftLeaveBy12h.isNotBlank()) {
+                        Text(
+                            text = "Leave by ${snapshot.nextShiftLeaveBy12h}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchEmerald,
+                        )
+                    }
+                    val meta = buildString {
+                        if (snapshot.nextShiftDateIso.isNotBlank()) append(snapshot.nextShiftDateIso)
+                        if (snapshot.nextShiftRoundTripMiles > 0.0) {
+                            if (isNotEmpty()) append(" · ")
+                            append("${snapshot.nextShiftRoundTripMiles} mi RT")
+                        }
+                    }
+                    if (meta.isNotBlank()) {
+                        Text(meta, fontSize = 11.sp, color = WatchTextMuted)
+                    }
+                    if (snapshot.nextShiftReimbLabel.isNotBlank()) {
+                        Text(
+                            text = snapshot.nextShiftReimbLabel,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = WatchGoldSoft,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "No upcoming clinic shift queued",
+                        fontSize = 12.sp,
+                        color = WatchTextMuted,
+                    )
+                }
+            }
+        }
+
+        // Next Calendar Event & Weather
+        if (snapshot.nextEventTitle.isNotBlank() || snapshot.weatherSummary.isNotBlank()) {
+            item {
+                WatchCard(bgColor = WatchSlateSurface) {
+                    if (snapshot.nextEventTitle.isNotBlank()) {
+                        Text(
+                            text = "NEXT UP",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchEmerald,
+                        )
+                        Text(
+                            text = snapshot.nextEventTitle,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchTextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (snapshot.nextEventTimeLabel.isNotBlank()) {
+                            Text(snapshot.nextEventTimeLabel, fontSize = 11.sp, color = WatchTextMuted)
+                        }
+                    }
+                    if (snapshot.weatherSummary.isNotBlank()) {
+                        if (snapshot.nextEventTitle.isNotBlank()) Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = snapshot.weatherSummary,
+                            fontSize = 11.sp,
+                            color = WatchGoldSoft,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================
+// DECK 3: WRIST SIDELINE SCOREKEEPER (BICYFL FOOTBALL + CHASE / AUBREE DIAMOND)
+// =============================================================================
+
+@Composable
+private fun WatchSidelineDeck(
+    sideline: WatchSidelineState,
+    isActivePage: Boolean,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var feedbackMsg by remember { mutableStateOf("") }
+
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        // Mode Toggle Pill: BICYFL Football vs Diamond Pitch Counter
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(WatchSlateSurface)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val isFb = sideline.sportMode == "bicyfl"
+                WatchMiniTabPill(
+                    label = "Football",
+                    selected = isFb,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        feedbackMsg = ""
+                        WatchLocalStore.updateSideline(context) { it.copy(sportMode = "bicyfl") }
+                    },
+                )
+                WatchMiniTabPill(
+                    label = "Diamond",
+                    selected = !isFb,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        feedbackMsg = ""
+                        WatchLocalStore.updateSideline(context) { it.copy(sportMode = "diamond") }
+                    },
+                )
+            }
+        }
+
+        if (sideline.sportMode == "bicyfl") {
+            // Scoreboard Header
+            item {
+                WatchCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            Text("HOME", fontSize = 10.sp, color = WatchEmerald, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = sideline.homeScore.toString(),
+                                fontSize = 24.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Surface(
+                                shape = CircleShape,
+                                color = WatchSlateSurface,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        WatchLocalStore.updateSideline(context) {
+                                            it.copy(quarterIdx = (it.quarterIdx + 1) % 5)
+                                        }
+                                    },
+                            ) {
+                                Text(
+                                    text = sideline.quarterLabel(),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = WatchGold,
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "${sideline.downLabel()} Dn",
+                                fontSize = 10.sp,
+                                color = WatchTextMuted,
+                                modifier = Modifier.clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    WatchLocalStore.updateSideline(context) {
+                                        it.copy(down = if (it.down >= 4) 1 else it.down + 1)
+                                    }
+                                },
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            Text("AWAY", fontSize = 10.sp, color = WatchGold, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = sideline.awayScore.toString(),
+                                fontSize = 24.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Home Scoring Row
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    listOf(6 to "H+6", 1 to "H+1", 3 to "H+3", -1 to "H-1").forEach { (pts, lbl) ->
+                        WatchScoreChip(
+                            label = lbl,
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WatchLocalStore.updateSideline(context) {
+                                    it.copy(homeScore = (it.homeScore + pts).coerceAtLeast(0))
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Away Scoring Row
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    listOf(6 to "A+6", 1 to "A+1", 3 to "A+3", -1 to "A-1").forEach { (pts, lbl) ->
+                        WatchScoreChip(
+                            label = lbl,
+                            bg = WatchSlateSurface,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WatchLocalStore.updateSideline(context) {
+                                    it.copy(awayScore = (it.awayScore + pts).coerceAtLeast(0))
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        } else {
+            // Chase Baseball / Aubree Softball Wrist Pitch & Run Counter
+            item {
+                Surface(
+                    shape = CircleShape,
+                    color = WatchForestElevated,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            WatchLocalStore.updateSideline(context) {
+                                it.copy(playerLane = if (it.playerLane == "chase") "aubree" else "chase")
+                            }
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.SportsBaseball,
+                            contentDescription = null,
+                            tint = WatchGold,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = if (sideline.playerLane == "aubree") "Aubree · Softball ▾" else "Chase · Baseball ▾",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+            }
+
+            item {
+                WatchCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Us ${sideline.ourRuns} – ${sideline.oppRuns}",
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchTextPrimary,
+                        )
+                        Text(
+                            text = "Inn ${sideline.inning}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGold,
+                            modifier = Modifier.clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                WatchLocalStore.updateSideline(context) { it.copy(inning = it.inning + 1) }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Pitches: ${sideline.pitchCount}  |  B${sideline.balls} S${sideline.strikes} O${sideline.outs}",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = WatchEmerald,
+                    )
+                }
+            }
+
+            // Big Thumb Ball / Strike Counter
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    WatchScoreChip(
+                        label = "+ BALL",
+                        bg = WatchForestElevated,
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            WatchLocalStore.updateSideline(context) {
+                                val nextBalls = if (it.balls >= 3) 0 else it.balls + 1
+                                val nextStrikes = if (it.balls >= 3) 0 else it.strikes
+                                it.copy(
+                                    pitchCount = it.pitchCount + 1,
+                                    balls = nextBalls,
+                                    strikes = nextStrikes,
+                                )
+                            }
+                        },
+                    )
+                    WatchScoreChip(
+                        label = "+ STRIKE",
+                        bg = WatchGold,
+                        textColor = WatchInkDark,
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            WatchLocalStore.updateSideline(context) {
+                                if (it.strikes >= 2) {
+                                    it.copy(
+                                        pitchCount = it.pitchCount + 1,
+                                        balls = 0,
+                                        strikes = 0,
+                                        outs = if (it.outs >= 2) 0 else it.outs + 1,
+                                    )
+                                } else {
+                                    it.copy(
+                                        pitchCount = it.pitchCount + 1,
+                                        strikes = it.strikes + 1,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    WatchScoreChip(
+                        label = "+Us Run",
+                        bg = WatchSlateSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            WatchLocalStore.updateSideline(context) { it.copy(ourRuns = it.ourRuns + 1) }
+                        },
+                    )
+                    WatchScoreChip(
+                        label = "+Opp",
+                        bg = WatchSlateSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            WatchLocalStore.updateSideline(context) { it.copy(oppRuns = it.oppRuns + 1) }
+                        },
+                    )
+                    WatchScoreChip(
+                        label = "Inn+1",
+                        bg = WatchSlateSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            WatchLocalStore.updateSideline(context) { it.copy(inning = it.inning + 1, outs = 0, balls = 0, strikes = 0) }
+                        },
+                    )
+                }
+            }
+        }
+
+        // Save Recap to Phone + Reset Row
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = WatchGold,
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            WatchLocalStore.beamSidelineRecapToPhone(context) { msg ->
+                                feedbackMsg = msg
+                            }
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Save to Phone",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchInkDark,
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = WatchSlateSurface,
+                    modifier = Modifier
+                        .weight(0.8f)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            feedbackMsg = ""
+                            WatchLocalStore.updateSideline(context) { cur ->
+                                WatchSidelineState(sportMode = cur.sportMode, playerLane = cur.playerLane)
+                            }
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Reset", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WatchTextMuted)
+                    }
+                }
+            }
+        }
+
+        if (feedbackMsg.isNotBlank()) {
+            item {
+                Text(
+                    text = feedbackMsg,
+                    fontSize = 10.sp,
+                    color = WatchEmerald,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+// =============================================================================
+// DECK 4: QUICK CHECKLIST & ANCHOR JOURNAL STREAK GLANCE
+// =============================================================================
+
+@Composable
+private fun WatchChecklistDeck(
+    snapshot: WatchSnapshot,
+    isActivePage: Boolean,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        // Morning & Evening Anchor Streak Badge
+        item {
+            WatchCard(bgColor = WatchForestElevated) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = WatchGold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "${snapshot.currentStreak}d Anchor Streak",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchTextPrimary,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "AM ${if (snapshot.morningDoneToday) "✓" else "○"}  ·  PM ${if (snapshot.eveningDoneToday) "✓" else "○"}",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = WatchEmerald,
+                )
+            }
+        }
+
+        if (snapshot.checklist.isEmpty()) {
+            item {
+                WatchCard(bgColor = WatchSlateSurface) {
+                    Text(
+                        text = "All clear! Sync with your Pixel phone to pull active Family & Scout checklists.",
+                        fontSize = 11.sp,
+                        color = WatchTextMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        } else {
+            items(snapshot.checklist, key = { it.id }) { item ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (item.completed) Color(0xFF0E1813) else WatchSlateSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            WatchLocalStore.toggleChecklistItem(context, item.id)
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (item.completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (item.completed) WatchEmerald else WatchGold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.title,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (item.completed) WatchTextMuted else WatchTextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = item.lane.uppercase(Locale.US),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WatchGoldSoft,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================
+// DECK 5: PIXEL PHONE SYNC & CLINIC LOCATION PICKER
+// =============================================================================
+
+@Composable
+private fun WatchSyncAndClinicsDeck(
+    snapshot: WatchSnapshot,
+    selectedClinicId: String,
+    connectionStatus: String,
+    isActivePage: Boolean,
+    onPickedClinic: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        item {
+            WatchCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Sync,
+                        contentDescription = null,
+                        tint = WatchEmerald,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "PIXEL WATCH 4 SYNC",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchEmerald,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = connectionStatus,
+                    fontSize = 11.sp,
+                    color = WatchTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = snapshot.syncLabel,
+                    fontSize = 10.sp,
+                    color = WatchTextMuted,
+                )
+                Spacer(Modifier.height(7.dp))
+                WatchPrimaryPillButton(
+                    text = "Sync with Pixel",
+                    bgColor = WatchGold,
+                    textColor = WatchInkDark,
+                    icon = Icons.Default.Refresh,
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        WatchLocalStore.requestFreshSyncFromPhone(context)
+                    },
+                )
+            }
+        }
+
+        item {
+            Text(
+                text = "SELECT SHIFT CLINIC",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = WatchGold,
+            )
+        }
+
+        items(snapshot.clinics, key = { it.id }) { clinic ->
+            val isSelected = clinic.id == selectedClinicId
+            Surface(
+                shape = CircleShape,
+                color = if (isSelected) WatchForestElevated else WatchSlateSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .then(
+                        if (isSelected) Modifier.border(1.dp, WatchGold, CircleShape) else Modifier
+                    )
+                    .clickable { onPickedClinic(clinic.id) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = clinic.name,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (clinic.oneWayMiles > 0.0) {
+                            Text(
+                                text = "${clinic.oneWayMiles * 2.0} mi RT · ${if (clinic.reimbursable) "Reimb" else "$0 Local"}",
+                                fontSize = 9.sp,
+                                color = WatchTextMuted,
+                            )
+                        }
+                    }
+                    if (isSelected) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = null,
+                            tint = WatchGold,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================
+// REUSABLE ROUND WATCH STADIUM COMPONENTS
+// =============================================================================
+
+@Composable
+private fun WatchCard(
+    bgColor: Color = WatchForestSurface,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = bgColor,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun WatchPrimaryPillButton(
+    text: String,
+    bgColor: Color,
+    textColor: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = bgColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = textColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WatchMiniTabPill(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) WatchGold else Color.Transparent,
+        modifier = modifier
+            .height(28.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (selected) WatchInkDark else WatchTextMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WatchScoreChip(
+    label: String,
+    bg: Color,
+    modifier: Modifier = Modifier,
+    textColor: Color = WatchTextPrimary,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = bg,
+        modifier = modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = textColor,
+            )
+        }
+    }
+}

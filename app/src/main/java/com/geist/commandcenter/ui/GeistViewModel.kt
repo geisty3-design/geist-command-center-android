@@ -110,6 +110,14 @@ data class PhillySyncUiState(
     val statusText: String = "Offline cache ready",
 )
 
+data class WatchCompanionUiState(
+    val connectedNodes: List<com.geist.commandcenter.wear.ConnectedWatchNode> = emptyList(),
+    val syncing: Boolean = false,
+    val downloadingWatchApk: Boolean = false,
+    val downloadProgress: Int = 0,
+    val lastSyncMessage: String = "Auto-sync active for Pixel Watch 4",
+)
+
 sealed class BookingResult {
     data class Success(val message: String) : BookingResult()
     data class Blocked(val title: String, val reason: String) : BookingResult()
@@ -125,6 +133,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _phillySyncState = MutableStateFlow(PhillySyncUiState())
     val phillySyncState: StateFlow<PhillySyncUiState> = _phillySyncState.asStateFlow()
+
+    private val _watchState = MutableStateFlow(WatchCompanionUiState())
+    val watchState: StateFlow<WatchCompanionUiState> = _watchState.asStateFlow()
 
     private val _googleHubState = MutableStateFlow(GoogleHubUiState())
     val googleHubState: StateFlow<GoogleHubUiState> = _phillyOrGoogleHubFlow()
@@ -233,6 +244,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (repo.contains("/")) {
                 checkForAppUpdate(repoSlug = repo, silent = true)
             }
+            startAutoWatchSyncObserver()
         }
     }
 
@@ -2322,6 +2334,134 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     kotlinx.coroutines.withContext(Dispatchers.Main) {
                         onMessage(err.message ?: "Portable backup import failed.")
                     }
+                },
+            )
+        }
+    }
+
+    // =========================================================================
+    // Module 9: Pixel Watch 4 Live Bluetooth Sync & Watch APK Beamer
+    // =========================================================================
+
+    fun startAutoWatchSyncObserver() {
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(
+                uiState,
+                _weatherReport,
+                _googleHubState,
+            ) { state, weather, gHub ->
+                Triple(state, weather, gHub)
+            }.collect { (state, weather, gHub) ->
+                if (!state.isReady) return@collect
+                delay(750L)
+                runCatching {
+                    val appCtx = getApplication<Application>()
+                    val nodes = com.geist.commandcenter.wear.PhoneWearTransport.listConnectedWatchNodes(appCtx)
+                    val weatherLine = weather?.let {
+                        "${it.homeWeather.tempFahrenheit}°F ${it.homeWeather.conditionLabel}"
+                    }.orEmpty()
+                    val todayIso = LocalDate.now().toString()
+                    val nextEv = gHub.unifiedEvents
+                        .filter { it.dateIso >= todayIso }
+                        .minByOrNull { it.startMillis }
+                    com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbNow(
+                        context = appCtx,
+                        weatherSummaryOverride = weatherLine,
+                        nextCalendarEventTitleOverride = nextEv?.title.orEmpty(),
+                        nextCalendarEventTimeOverride = nextEv?.let { "${it.dateIso} · ${it.timeLabel}" }.orEmpty(),
+                    )
+                    val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                    _watchState.value = _watchState.value.copy(
+                        connectedNodes = nodes,
+                        lastSyncMessage = if (nodes.isNotEmpty()) {
+                            "Synced to ${nodes.joinToString { it.displayName }} at $stamp"
+                        } else {
+                            "Watch snapshot ready ($stamp) · syncs automatically when connected"
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun syncPixelWatchNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _watchState.value = _watchState.value.copy(syncing = true)
+            runCatching {
+                val appCtx = getApplication<Application>()
+                val nodes = com.geist.commandcenter.wear.PhoneWearTransport.listConnectedWatchNodes(appCtx)
+                val weatherLine = _weatherReport.value?.let {
+                    "${it.homeWeather.tempFahrenheit}°F ${it.homeWeather.conditionLabel}"
+                }.orEmpty()
+                val todayIso = LocalDate.now().toString()
+                val nextEv = _googleHubState.value.unifiedEvents
+                    .filter { it.dateIso >= todayIso }
+                    .minByOrNull { it.startMillis }
+                val deliveredCount = com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbNow(
+                    context = appCtx,
+                    weatherSummaryOverride = weatherLine,
+                    nextCalendarEventTitleOverride = nextEv?.title.orEmpty(),
+                    nextCalendarEventTimeOverride = nextEv?.let { "${it.dateIso} · ${it.timeLabel}" }.orEmpty(),
+                )
+                val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                _watchState.value = _watchState.value.copy(
+                    connectedNodes = nodes,
+                    syncing = false,
+                    lastSyncMessage = if (deliveredCount > 0) {
+                        "Pushed live Command Center state to ${nodes.joinToString { it.displayName }} ($stamp)"
+                    } else {
+                        "Queued Watch snapshot ($stamp) — delivers as soon as Pixel Watch 4 connects"
+                    },
+                )
+            }.onFailure { err ->
+                _watchState.value = _watchState.value.copy(
+                    syncing = false,
+                    lastSyncMessage = err.message ?: "Watch sync check completed.",
+                )
+            }
+        }
+    }
+
+    fun downloadAndShareWatchApk(context: Context) {
+        if (_watchState.value.downloadingWatchApk) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _watchState.value = _watchState.value.copy(
+                downloadingWatchApk = true,
+                downloadProgress = 5,
+                lastSyncMessage = "Fetching Pixel Watch 4 APK from GitHub Release…",
+            )
+            val repo = uiState.value.settings["updateRepoSlug"].orEmpty().ifBlank {
+                "geisty3-design/geist-command-center-android"
+            }
+            val watchUrl = _updateState.value.latestInfo?.watchApkDownloadUrl?.takeIf { it.isNotBlank() }
+                ?: AppUpdater.checkLatestRelease(repo, BuildConfig.VERSION_NAME)
+                    .getOrNull()?.watchApkDownloadUrl
+                ?: "https://github.com/$repo/releases/latest/download/Watch-GeistCommandCenter-PixelWatch4.apk"
+
+            AppUpdater.downloadApkToCache(
+                context = context.applicationContext,
+                downloadUrl = watchUrl,
+                onProgress = { pct ->
+                    _watchState.value = _watchState.value.copy(downloadProgress = pct)
+                },
+                targetFilename = "Watch-GeistCommandCenter-PixelWatch4.apk",
+            ).fold(
+                onSuccess = { file ->
+                    _watchState.value = _watchState.value.copy(
+                        downloadingWatchApk = false,
+                        downloadProgress = 100,
+                        lastSyncMessage = "Pixel Watch 4 APK downloaded — pick Wear Installer 2, Bugjaeger, or Save to Files!",
+                    )
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        AppUpdater.shareWatchApkToInstaller(context, file)
+                    }
+                },
+                onFailure = { err ->
+                    _watchState.value = _watchState.value.copy(
+                        downloadingWatchApk = false,
+                        downloadProgress = 0,
+                        lastSyncMessage = err.message ?: "Could not download Watch APK — check internet connection.",
+                    )
                 },
             )
         }
