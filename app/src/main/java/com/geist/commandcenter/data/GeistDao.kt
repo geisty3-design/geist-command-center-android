@@ -98,6 +98,9 @@ interface GeistDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertVehicles(vehicles: List<VehicleEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVehicle(vehicle: VehicleEntity)
+
     @Update
     suspend fun updateVehicle(vehicle: VehicleEntity)
 

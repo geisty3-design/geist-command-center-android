@@ -29,6 +29,13 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        if (uri.scheme == "com.geist.commandcenter" && uri.host == "profile") {
+            val profileId = uri.lastPathSegment.orEmpty()
+            if (profileId.isNotBlank()) {
+                vm.saveSetting("activeFamilyProfile", profileId.lowercase())
+            }
+            return
+        }
         vm.handleOAuthRedirectUri(uri)
     }
 

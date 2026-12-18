@@ -513,6 +513,14 @@ fun TimeClockScreen(
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
+
+                    if (activeEntry.clinicId != "admin") {
+                        HeadingHomeEtaRow(
+                            clinic = state.clinics.firstOrNull { it.id == activeEntry.clinicId },
+                            savedAlyssaPhone = state.settings["alyssaPhone"].orEmpty(),
+                            onSaveAlyssaPhone = { viewModel.saveSetting("alyssaPhone", it) },
+                        )
+                    }
                 }
             }
         }

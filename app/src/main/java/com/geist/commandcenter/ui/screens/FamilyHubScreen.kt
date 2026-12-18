@@ -87,13 +87,23 @@ private val FamilyLanes = listOf(
 fun FamilyHubScreen(
     state: GeistUiState,
     viewModel: GeistViewModel,
+    activeProfile: com.geist.commandcenter.data.FamilyProfile = com.geist.commandcenter.data.FamilyProfile.YOU,
+    onOpenGarage: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
     val syncedGeistKeys = remember(hubState.unifiedEvents) {
         hubState.unifiedEvents.mapNotNull { it.geistSyncKey.takeIf(String::isNotBlank) }.toSet()
     }
-    var laneFilter by remember { mutableStateOf("all") }
+    var laneFilter by remember(activeProfile.id) {
+        mutableStateOf(
+            when (activeProfile) {
+                com.geist.commandcenter.data.FamilyProfile.AUBREE -> "aubree"
+                com.geist.commandcenter.data.FamilyProfile.CHASE -> "chase"
+                else -> "all"
+            }
+        )
+    }
     var showAddDialog by remember { mutableStateOf(false) }
 
     val dannyLast = state.settings["dannyLastContact"] ?: LocalDate.now().toString()
@@ -114,7 +124,11 @@ fun FamilyHubScreen(
     ) {
         item {
             ExpressiveScreenHeader(
-                eyebrow = "Home Base · Scouting · Youth Sports",
+                eyebrow = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
+                    "Home Base · Scouting · Youth Sports"
+                } else {
+                    activeProfile.badgeTitle
+                },
                 title = "Family Hub",
                 trailing = {
                     ExpressivePrimaryButton(
@@ -126,6 +140,51 @@ fun FamilyHubScreen(
             )
         }
 
+        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA) {
+            item {
+                AlyssaCoCaptainHeroCard(
+                    state = state,
+                    onOpenGarage = onOpenGarage,
+                )
+            }
+        }
+
+        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE || laneFilter == "aubree") {
+            item {
+                YouthAdvancementChecklistCard(
+                    title = "Aubree · Star → Life → Eagle Tracker",
+                    subtitle = "Scouting America Life Rank milestones & Eagle service planning",
+                    milestones = com.geist.commandcenter.data.YouthScoutAdvancement.aubreeStarToEagleMilestones,
+                    donePipe = state.settings["aubreeAdvancementDonePipe"],
+                    onToggleMilestone = { id ->
+                        val next = com.geist.commandcenter.data.YouthScoutAdvancement.toggleDoneId(
+                            state.settings["aubreeAdvancementDonePipe"],
+                            id,
+                        )
+                        viewModel.saveSetting("aubreeAdvancementDonePipe", next)
+                    },
+                )
+            }
+        }
+
+        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE || laneFilter == "chase") {
+            item {
+                YouthAdvancementChecklistCard(
+                    title = "Chase · Trail to First Class Tracker",
+                    subtitle = "Scouting America Scout, Tenderfoot, Second Class & First Class skills",
+                    milestones = com.geist.commandcenter.data.YouthScoutAdvancement.chaseTrailToFirstClassMilestones,
+                    donePipe = state.settings["chaseAdvancementDonePipe"],
+                    onToggleMilestone = { id ->
+                        val next = com.geist.commandcenter.data.YouthScoutAdvancement.toggleDoneId(
+                            state.settings["chaseAdvancementDonePipe"],
+                            id,
+                        )
+                        viewModel.saveSetting("chaseAdvancementDonePipe", next)
+                    },
+                )
+            }
+        }
+
         // Offline BICYFL Football Scoreboard & Chase/Aubree Baseball/Softball Counter
         if (laneFilter == "all" || laneFilter == "football" || laneFilter == "chase" || laneFilter == "aubree") {
             item {
@@ -133,15 +192,18 @@ fun FamilyHubScreen(
             }
         }
 
-        // Danny Catch-Up Bento Banner
-        item {
-            BentoCard(
-                containerColor = if (daysSinceDanny >= dannyCadence) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                }
-            ) {
+        // Danny Catch-Up Bento Banner (Admin & Alyssa Co-Captain)
+        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
+        ) {
+            item {
+                BentoCard(
+                    containerColor = if (daysSinceDanny >= dannyCadence) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -181,6 +243,7 @@ fun FamilyHubScreen(
                         onClick = { viewModel.logDannyCatchUp(dannyNotes) },
                         shape = CircleShape,
                     ) { Text("Log Call") }
+                }
                 }
             }
         }
@@ -407,6 +470,10 @@ fun FamilyHubScreen(
                     }
                 }
             }
+        }
+
+        item {
+            HouseholdFridgeBinderCard(state = state, viewModel = viewModel)
         }
     }
 

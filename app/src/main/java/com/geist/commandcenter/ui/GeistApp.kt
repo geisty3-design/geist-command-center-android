@@ -137,11 +137,46 @@ fun GeistApp(
     var showQuickLockerSheet by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showGlobalSearch by remember { mutableStateOf(false) }
+    var showFamilyPortabilityHub by remember { mutableStateOf(false) }
+
+    val activeProfile = remember(state.settings["activeFamilyProfile"]) {
+        com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"])
+    }
+    val savedVaultPin = state.settings["vaultPin"].orEmpty()
+    val vaultBiometricOn = state.settings["vaultBiometricEnabled"] == "true"
+    val vaultProtectionActive = vaultBiometricOn || savedVaultPin.isNotBlank()
+    var vaultUnlocked by remember(vaultProtectionActive) {
+        mutableStateOf(!vaultProtectionActive)
+    }
+
+    val visibleTabs = remember(activeProfile) {
+        when (activeProfile) {
+            com.geist.commandcenter.data.FamilyProfile.YOU -> GeistTab.entries
+            com.geist.commandcenter.data.FamilyProfile.ALYSSA -> listOf(
+                GeistTab.FAMILY,
+                GeistTab.CALENDAR,
+                GeistTab.CLINIC,
+            )
+            com.geist.commandcenter.data.FamilyProfile.AUBREE,
+            com.geist.commandcenter.data.FamilyProfile.CHASE,
+            -> listOf(
+                GeistTab.FAMILY,
+                GeistTab.CALENDAR,
+            )
+            com.geist.commandcenter.data.FamilyProfile.DONNA -> listOf(GeistTab.FAMILY)
+        }
+    }
+
+    LaunchedEffect(activeProfile) {
+        if (activeTab !in visibleTabs) {
+            activeTab = visibleTabs.first()
+        }
+    }
 
     LaunchedEffect(requestedTab) {
         val targetName = requestedTab ?: return@LaunchedEffect
         val matched = GeistTab.entries.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
-        if (matched != null) {
+        if (matched != null && matched in visibleTabs) {
             showGoogleHub = false
             activeTab = matched
         }
@@ -190,7 +225,7 @@ fun GeistApp(
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
                                     showGoogleHub = false
-                                    activeTab = GeistTab.RHYTHM
+                                    activeTab = visibleTabs.first()
                                 },
                         ) {
                             Box(
@@ -219,7 +254,11 @@ fun GeistApp(
                                     color = MaterialTheme.colorScheme.onBackground,
                                 )
                                 Text(
-                                    text = "Command Center · v${BuildConfig.VERSION_NAME}",
+                                    text = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
+                                        "Command Center · v${BuildConfig.VERSION_NAME}"
+                                    } else {
+                                        "${activeProfile.shortLabel} Mode · v${BuildConfig.VERSION_NAME}"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -231,6 +270,47 @@ fun GeistApp(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // Family Profile, QR Beam & Vault Capsule
+                            Surface(
+                                shape = CircleShape,
+                                color = if (activeProfile != com.geist.commandcenter.data.FamilyProfile.YOU) {
+                                    Gold500
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showFamilyPortabilityHub = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Groups,
+                                        contentDescription = "Family Profiles & QR Beam",
+                                        tint = if (activeProfile != com.geist.commandcenter.data.FamilyProfile.YOU) {
+                                            Color(0xFF14221B)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = activeProfile.shortLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (activeProfile != com.geist.commandcenter.data.FamilyProfile.YOU) {
+                                            Color(0xFF14221B)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
+                            }
+
                             // Google Workspace Hub Capsule with Live Account Count
                             Surface(
                                 shape = CircleShape,
@@ -262,12 +342,14 @@ fun GeistApp(
                                 }
                             }
 
-                            HeaderCircleAction(
-                                icon = Icons.Default.Search,
-                                contentDescription = "Command Spotlight Search",
-                                active = showGlobalSearch,
-                                onClick = { showGlobalSearch = true },
-                            )
+                            if (activeProfile.isVaultOwner) {
+                                HeaderCircleAction(
+                                    icon = Icons.Default.Search,
+                                    contentDescription = "Command Spotlight Search",
+                                    active = showGlobalSearch,
+                                    onClick = { showGlobalSearch = true },
+                                )
+                            }
 
                             // Pixel Wallpaper Dynamic Color (Material You) Toggle on Android 12+
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -281,7 +363,7 @@ fun GeistApp(
                                 )
                             }
 
-                            if (activeTab != GeistTab.LOCKER && !showGoogleHub) {
+                            if (activeProfile.isVaultOwner && activeTab != GeistTab.LOCKER && !showGoogleHub) {
                                 HeaderCircleAction(
                                     icon = Icons.Default.SportsEsports,
                                     contentDescription = "Quick Downtime Locker",
@@ -304,11 +386,11 @@ fun GeistApp(
                         }
                     }
 
-                    // Live Active Shift Capsule Banner when Clocked In on any other tab
+                    // Live Active Shift Capsule Banner when Clocked In on any other tab (Admin Only)
                     val activePunch = remember(state.timeEntries) {
                         state.timeEntries.firstOrNull { it.isActive }
                     }
-                    if (activePunch != null && (showGoogleHub || activeTab != GeistTab.CLOCK)) {
+                    if (activeProfile.isVaultOwner && activePunch != null && (showGoogleHub || activeTab != GeistTab.CLOCK)) {
                         var headerNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
                         LaunchedEffect(activePunch.id, activePunch.breakStartEpochMs) {
                             while (true) {
@@ -422,7 +504,11 @@ fun GeistApp(
                 if (!state.isReady) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 } else {
-                    val destinationKey = if (showGoogleHub) "GOOGLE_HUB" else activeTab.name
+                    val destinationKey = when {
+                        showGoogleHub -> "GOOGLE_HUB"
+                        activeProfile == com.geist.commandcenter.data.FamilyProfile.DONNA -> "DONNA_SIMPLE"
+                        else -> activeTab.name
+                    }
                     AnimatedContent(
                         targetState = destinationKey,
                         transitionSpec = {
@@ -437,6 +523,10 @@ fun GeistApp(
                                 viewModel = viewModel,
                                 onClose = { showGoogleHub = false },
                             )
+                            "DONNA_SIMPLE" -> com.geist.commandcenter.ui.screens.MomDonnaSimpleSupportScreen(
+                                state = state,
+                                viewModel = viewModel,
+                            )
                             GeistTab.RHYTHM.name -> WeeklyRhythmScreen(
                                 state = state,
                                 viewModel = viewModel,
@@ -450,8 +540,26 @@ fun GeistApp(
                             )
                             GeistTab.CLOCK.name -> TimeClockScreen(state = state, viewModel = viewModel)
                             GeistTab.CLINIC.name -> ClinicCommuteScreen(state = state, viewModel = viewModel)
-                            GeistTab.FAMILY.name -> FamilyHubScreen(state = state, viewModel = viewModel)
-                            GeistTab.JOURNAL.name -> AnchorJournalScreen(state = state, viewModel = viewModel)
+                            GeistTab.FAMILY.name -> FamilyHubScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                activeProfile = activeProfile,
+                                onOpenGarage = {
+                                    viewModel.saveSetting("activeVehicleId", "kia-2016")
+                                    activeTab = GeistTab.CLINIC
+                                },
+                            )
+                            GeistTab.JOURNAL.name -> {
+                                if (vaultProtectionActive && !vaultUnlocked) {
+                                    com.geist.commandcenter.ui.screens.PrivateVaultGateCard(
+                                        savedPin = savedVaultPin,
+                                        biometricEnabled = vaultBiometricOn,
+                                        onUnlocked = { vaultUnlocked = true },
+                                    )
+                                } else {
+                                    AnchorJournalScreen(state = state, viewModel = viewModel)
+                                }
+                            }
                             GeistTab.LOCKER.name -> DowntimeLockerScreen(state = state, viewModel = viewModel)
                         }
                     }
@@ -462,76 +570,83 @@ fun GeistApp(
         // =====================================================================
         // ANDROID 18 FLOATING SPATIAL CAPSULE NAVIGATION DOCK
         // =====================================================================
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(36.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
-                shadowElevation = 14.dp,
-                tonalElevation = 6.dp,
+        if (visibleTabs.size > 1) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(1.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(36.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                    shadowElevation = 14.dp,
+                    tonalElevation = 6.dp,
                 ) {
-                    GeistTab.entries.forEach { tab ->
-                        val isSelected = !showGoogleHub && activeTab == tab
-                        val pillBg by animateColorAsState(
-                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "navPillBg",
-                        )
-                        val iconTint by animateColorAsState(
-                            targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "navIconTint",
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .height(44.dp)
-                                .clip(CircleShape)
-                                .background(pillBg)
-                                .clickable {
-                                    showGoogleHub = false
-                                    activeTab = tab
-                                }
-                                .padding(horizontal = if (isSelected) 11.dp else 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = iconTint,
-                                modifier = Modifier.size(20.dp),
+                    Row(
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        visibleTabs.forEach { tab ->
+                            val isSelected = !showGoogleHub && activeTab == tab
+                            val pillBg by animateColorAsState(
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "navPillBg",
                             )
-                            AnimatedVisibility(
-                                visible = isSelected,
-                                enter = fadeIn() + expandHorizontally(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    )
-                                ),
-                                exit = fadeOut() + shrinkHorizontally(),
+                            val iconTint by animateColorAsState(
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "navIconTint",
+                            )
+                            val tabLabel = if (tab == GeistTab.CLINIC && !activeProfile.isVaultOwner) {
+                                "Garage"
+                            } else {
+                                tab.label
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .clip(CircleShape)
+                                    .background(pillBg)
+                                    .clickable {
+                                        showGoogleHub = false
+                                        activeTab = tab
+                                    }
+                                    .padding(horizontal = if (isSelected) 11.dp else 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
                             ) {
-                                Row {
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = iconTint,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                    )
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tabLabel,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                AnimatedVisibility(
+                                    visible = isSelected,
+                                    enter = fadeIn() + expandHorizontally(
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        )
+                                    ),
+                                    exit = fadeOut() + shrinkHorizontally(),
+                                ) {
+                                    Row {
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = tabLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = iconTint,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -539,6 +654,24 @@ fun GeistApp(
                 }
             }
         }
+    }
+
+    if (showFamilyPortabilityHub) {
+        com.geist.commandcenter.ui.screens.FamilyPortabilityCenterDialog(
+            state = state,
+            viewModel = viewModel,
+            activeProfile = activeProfile,
+            vaultUnlocked = vaultUnlocked,
+            onSelectProfile = { target ->
+                viewModel.saveSetting("activeFamilyProfile", target.id)
+                if (target == com.geist.commandcenter.data.FamilyProfile.ALYSSA) {
+                    viewModel.saveSetting("activeVehicleId", "kia-2016")
+                }
+                showGoogleHub = false
+            },
+            onSetVaultUnlocked = { vaultUnlocked = it },
+            onDismiss = { showFamilyPortabilityHub = false },
+        )
     }
 
     if (showGlobalSearch) {

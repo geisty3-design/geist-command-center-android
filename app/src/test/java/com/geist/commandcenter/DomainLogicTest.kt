@@ -231,4 +231,32 @@ class DomainLogicTest {
         val bicyfl = com.geist.commandcenter.autopilot.AutopilotEngine.detectFamilyLaneForEvent("BICYFL Scorekeeping Press Box")
         assertEquals("football", bicyfl?.first)
     }
+
+    @Test
+    fun familyAndPortabilityToolsEncodeQrEtaAndYouthAdvancementCorrectly() {
+        assertEquals(com.geist.commandcenter.data.FamilyProfile.YOU, com.geist.commandcenter.data.FamilyProfile.fromId(""))
+        assertEquals(com.geist.commandcenter.data.FamilyProfile.ALYSSA, com.geist.commandcenter.data.FamilyProfile.fromId("alyssa"))
+        assertFalse(com.geist.commandcenter.data.FamilyProfile.ALYSSA.isVaultOwner)
+        assertTrue(com.geist.commandcenter.data.FamilyProfile.YOU.isVaultOwner)
+
+        val toggled = com.geist.commandcenter.data.YouthScoutAdvancement.toggleDoneId("", "aubree-life-1")
+        assertEquals(setOf("aubree-life-1"), com.geist.commandcenter.data.YouthScoutAdvancement.parseDoneIds(toggled))
+        val untoggled = com.geist.commandcenter.data.YouthScoutAdvancement.toggleDoneId(toggled, "aubree-life-1")
+        assertTrue(com.geist.commandcenter.data.YouthScoutAdvancement.parseDoneIds(untoggled).isEmpty())
+
+        val lancaster = SeedData.clinics().first { it.id == "lancaster" }
+        val eta = com.geist.commandcenter.data.HeadingHomeEtaBuilder.build(lancaster, java.time.LocalTime.of(16, 30))
+        assertTrue(eta.smsBody.contains("Lancaster"))
+        assertTrue(eta.smsBody.contains("Birdsboro"))
+
+        val qr = com.geist.commandcenter.data.QrMatrixEncoder.encode("https://geisty3-design.github.io/geist-command-center/?profile=alyssa")
+        assertEquals(37, qr.size)
+        assertEquals(37, qr[0].size)
+        // Finder pattern top-left corner (0,0) and center (3,3) must be dark, separator (7,0) light
+        assertTrue(qr[0][0])
+        assertTrue(qr[3][3])
+        assertFalse(qr[7][0])
+        // Dark module at (29, 8)
+        assertTrue(qr[29][8])
+    }
 }

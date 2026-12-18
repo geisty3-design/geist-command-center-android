@@ -19,8 +19,11 @@ import com.geist.commandcenter.data.JournalEntryEntity
 import com.geist.commandcenter.data.MbSessionEntity
 import com.geist.commandcenter.data.PhillyTeamEntity
 import com.geist.commandcenter.data.ScoutProgressEntity
+import com.geist.commandcenter.data.ServiceLogEntity
+import com.geist.commandcenter.data.SettingEntity
 import com.geist.commandcenter.data.ShiftEntity
 import com.geist.commandcenter.data.TimeEntryEntity
+import com.geist.commandcenter.data.VehicleEntity
 import com.geist.commandcenter.ui.GeistUiState
 import org.json.JSONArray
 import org.json.JSONObject
@@ -590,6 +593,131 @@ object GoogleDeviceBridge {
             }
         })
 
+        root.put("vehicles", JSONArray().apply {
+            state.vehicles.forEach { v ->
+                put(JSONObject().apply {
+                    put("id", v.id)
+                    put("name", v.name)
+                    put("owner", v.owner)
+                    put("year", v.year)
+                    put("odometer", v.odometer)
+                    put("last_oil_odometer", v.lastOilOdometer)
+                    put("oil_interval_miles", v.oilIntervalMiles)
+                    put("last_tire_odometer", v.lastTireOdometer)
+                    put("tire_interval_miles", v.tireIntervalMiles)
+                    put("inspection_due", v.inspectionDue)
+                    put("notes", v.notes)
+                })
+            }
+        })
+
+        root.put("serviceLogs", JSONArray().apply {
+            state.serviceLogs.forEach { sl ->
+                put(JSONObject().apply {
+                    put("id", sl.id)
+                    put("vehicle_id", sl.vehicleId)
+                    put("date", sl.dateIso)
+                    put("service_type", sl.serviceType)
+                    put("odometer", sl.odometer)
+                    put("notes", sl.notes)
+                })
+            }
+        })
+
+        return root.toString(2)
+    }
+
+    /**
+     * Family-Safe Shared Board JSON (geist-family-shared.json):
+     * Strictly excludes Private Vault data (journalEntries, timeEntries, hourlyPayRate,
+     * clinicPlaybooks/doorCodes, credentials, commissionerLogs, vaultPin, OAuth tokens)
+     * while syncing Family Hub lanes, 2023 & 2016 Kia Soul garage, Aubree/Chase Scout advancement,
+     * Household Fridge Binder, and sanitized shift town/hours ("Where's Dad working today?").
+     */
+    fun exportFamilySharedSyncJson(state: GeistUiState): String {
+        val root = JSONObject()
+        root.put("schemaVersion", 1)
+        root.put("syncScope", "family_shared")
+        root.put("exportedAt", Instant.now().toString())
+
+        val sharedSettingKeys = setOf(
+            "aubreeAdvancementDonePipe",
+            "chaseAdvancementDonePipe",
+            "householdBinderJson",
+            "dannyLastContact",
+            "dannyCadenceDays",
+            "dannyNotes",
+        )
+        val settingsObj = JSONObject()
+        sharedSettingKeys.forEach { key ->
+            state.settings[key]?.let { settingsObj.put(key, it) }
+        }
+        root.put("settings", settingsObj)
+
+        root.put("familyItems", JSONArray().apply {
+            state.familyItems.forEach { f ->
+                put(JSONObject().apply {
+                    put("id", f.id)
+                    put("lane", f.lane)
+                    put("title", f.title)
+                    put("subtag", f.subtag)
+                    put("due_date", f.dueDateIso)
+                    put("completed", f.completed)
+                    put("notes", f.notes)
+                })
+            }
+        })
+
+        root.put("vehicles", JSONArray().apply {
+            state.vehicles.forEach { v ->
+                put(JSONObject().apply {
+                    put("id", v.id)
+                    put("name", v.name)
+                    put("owner", v.owner)
+                    put("year", v.year)
+                    put("odometer", v.odometer)
+                    put("last_oil_odometer", v.lastOilOdometer)
+                    put("oil_interval_miles", v.oilIntervalMiles)
+                    put("last_tire_odometer", v.lastTireOdometer)
+                    put("tire_interval_miles", v.tireIntervalMiles)
+                    put("inspection_due", v.inspectionDue)
+                    put("notes", v.notes)
+                })
+            }
+        })
+
+        root.put("serviceLogs", JSONArray().apply {
+            state.serviceLogs.forEach { sl ->
+                put(JSONObject().apply {
+                    put("id", sl.id)
+                    put("vehicle_id", sl.vehicleId)
+                    put("date", sl.dateIso)
+                    put("service_type", sl.serviceType)
+                    put("odometer", sl.odometer)
+                    put("notes", sl.notes)
+                })
+            }
+        })
+
+        // Sanitized clinic town schedule (date + clinicId + start/end + leaveBy only, no private notes)
+        root.put("shifts", JSONArray().apply {
+            state.shifts.forEach { s ->
+                put(JSONObject().apply {
+                    put("id", s.id)
+                    put("date", s.dateIso)
+                    put("clinic_id", s.clinicId)
+                    put("start_time", s.startTime)
+                    put("end_time", s.endTime)
+                    put("buffer_minutes", s.bufferMinutes)
+                    put("vehicle_id", s.vehicleId)
+                    put("round_trip_miles", s.roundTripMiles)
+                    put("leave_by", s.leaveBy)
+                    put("mileage_applied", s.mileageApplied)
+                    put("notes", "")
+                })
+            }
+        })
+
         return root.toString(2)
     }
 
@@ -597,6 +725,78 @@ object GoogleDeviceBridge {
         val root = JSONObject(jsonStr)
         var importedItems = 0
         val nowMs = System.currentTimeMillis()
+        val isFamilyOnly = root.optString("syncScope") == "family_shared"
+
+        val blockedSettingKeys = setOf(
+            "oauth_pkce_verifier",
+            "oauth_pkce_state",
+            "persistedDriveUri",
+            "activeFamilyProfile",
+        )
+        val familyAllowedSettingKeys = setOf(
+            "aubreeAdvancementDonePipe",
+            "chaseAdvancementDonePipe",
+            "householdBinderJson",
+            "dannyLastContact",
+            "dannyCadenceDays",
+            "dannyNotes",
+        )
+
+        root.optJSONObject("settings")?.let { sObj ->
+            val keys = sObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (k.startsWith("oauth_") || k in blockedSettingKeys) continue
+                if (isFamilyOnly && k !in familyAllowedSettingKeys) continue
+                val v = sObj.optString(k, "")
+                dao.upsertSetting(SettingEntity(k, v))
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("vehicles")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank()) continue
+                val existing = dao.getVehicleById(id)
+                dao.upsertVehicle(
+                    VehicleEntity(
+                        id = id,
+                        name = o.optString("name", existing?.name ?: "Kia Soul"),
+                        owner = o.optString("owner", existing?.owner ?: "Family"),
+                        year = o.optInt("year", existing?.year ?: 2023),
+                        odometer = o.optInt("odometer", existing?.odometer ?: 0),
+                        lastOilOdometer = o.optInt("last_oil_odometer", existing?.lastOilOdometer ?: 0),
+                        oilIntervalMiles = o.optInt("oil_interval_miles", existing?.oilIntervalMiles ?: 5000),
+                        lastTireOdometer = o.optInt("last_tire_odometer", existing?.lastTireOdometer ?: 0),
+                        tireIntervalMiles = o.optInt("tire_interval_miles", existing?.tireIntervalMiles ?: 6000),
+                        inspectionDue = o.optString("inspection_due", existing?.inspectionDue ?: ""),
+                        notes = o.optString("notes", existing?.notes ?: ""),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("serviceLogs")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank()) continue
+                dao.insertServiceLog(
+                    ServiceLogEntity(
+                        id = id,
+                        vehicleId = o.optString("vehicle_id", "kia-2023"),
+                        dateIso = o.optString("date"),
+                        serviceType = o.optString("service_type", "Oil & Filter Change"),
+                        odometer = o.optInt("odometer", 0),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
 
         root.optJSONArray("mbSessions")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -699,150 +899,152 @@ object GoogleDeviceBridge {
             }
         }
 
-        root.optJSONArray("journalEntries")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val dateIso = o.optString("entry_date")
-                val mode = o.optString("mode", "morning")
-                val existing = dao.getJournalEntry(dateIso, mode)
-                dao.upsertJournalEntry(
-                    JournalEntryEntity(
-                        id = existing?.id ?: o.optString("id"),
-                        entryDateIso = dateIso,
-                        mode = mode,
-                        prompt1 = o.optString("prompt_1", o.optString("p1")),
-                        prompt2 = o.optString("prompt_2", o.optString("p2")),
-                        prompt3 = o.optString("prompt_3", o.optString("p3")),
-                        prompt4 = o.optString("prompt_4", o.optString("p4")),
-                        prompt5 = o.optString("prompt_5", o.optString("p5")),
-                        updatedAt = nowMs,
+        if (!isFamilyOnly) {
+            root.optJSONArray("journalEntries")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val dateIso = o.optString("entry_date")
+                    val mode = o.optString("mode", "morning")
+                    val existing = dao.getJournalEntry(dateIso, mode)
+                    dao.upsertJournalEntry(
+                        JournalEntryEntity(
+                            id = existing?.id ?: o.optString("id"),
+                            entryDateIso = dateIso,
+                            mode = mode,
+                            prompt1 = o.optString("prompt_1", o.optString("p1")),
+                            prompt2 = o.optString("prompt_2", o.optString("p2")),
+                            prompt3 = o.optString("prompt_3", o.optString("p3")),
+                            prompt4 = o.optString("prompt_4", o.optString("p4")),
+                            prompt5 = o.optString("prompt_5", o.optString("p5")),
+                            updatedAt = nowMs,
+                        )
                     )
-                )
-                importedItems++
+                    importedItems++
+                }
             }
-        }
 
-        root.optJSONArray("downtimeGames")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                dao.upsertDowntimeGame(
-                    DowntimeGameEntity(
-                        id = o.optString("id"),
-                        title = o.optString("title"),
-                        modeLabel = o.optString("mode_label"),
-                        teamName = o.optString("team_name"),
-                        seasonLabel = o.optString("season_label"),
-                        record = o.optString("record"),
-                        notes = o.optString("notes"),
+            root.optJSONArray("downtimeGames")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    dao.upsertDowntimeGame(
+                        DowntimeGameEntity(
+                            id = o.optString("id"),
+                            title = o.optString("title"),
+                            modeLabel = o.optString("mode_label"),
+                            teamName = o.optString("team_name"),
+                            seasonLabel = o.optString("season_label"),
+                            record = o.optString("record"),
+                            notes = o.optString("notes"),
+                        )
                     )
-                )
-                importedItems++
+                    importedItems++
+                }
             }
-        }
 
-        root.optJSONArray("phillyTeams")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                dao.upsertPhillyTeam(
-                    PhillyTeamEntity(
-                        id = o.optString("id"),
-                        name = o.optString("name"),
-                        league = o.optString("league"),
-                        record = o.optString("record"),
-                        lastScore = o.optString("last_score"),
-                        nextGame = o.optString("next_game"),
-                        notes = o.optString("notes"),
+            root.optJSONArray("phillyTeams")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    dao.upsertPhillyTeam(
+                        PhillyTeamEntity(
+                            id = o.optString("id"),
+                            name = o.optString("name"),
+                            league = o.optString("league"),
+                            record = o.optString("record"),
+                            lastScore = o.optString("last_score"),
+                            nextGame = o.optString("next_game"),
+                            notes = o.optString("notes"),
+                        )
                     )
-                )
-                importedItems++
+                    importedItems++
+                }
             }
-        }
 
-        root.optJSONArray("timeEntries")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("id")
-                val dateIso = o.optString("date")
-                if (id.isBlank() || dateIso.isBlank()) continue
-                dao.upsertTimeEntry(
-                    TimeEntryEntity(
-                        id = id,
-                        dateIso = dateIso,
-                        clinicId = o.optString("clinic_id", "exeter"),
-                        clockInTime = o.optString("clock_in_time"),
-                        clockOutTime = o.optString("clock_out_time"),
-                        clockInEpochMs = o.optLong("clock_in_epoch_ms", 0L),
-                        clockOutEpochMs = o.optLong("clock_out_epoch_ms", 0L),
-                        breakMinutes = o.optInt("break_minutes", 0),
-                        breakStartEpochMs = o.optLong("break_start_epoch_ms", 0L),
-                        notes = o.optString("notes"),
+            root.optJSONArray("timeEntries")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    val dateIso = o.optString("date")
+                    if (id.isBlank() || dateIso.isBlank()) continue
+                    dao.upsertTimeEntry(
+                        TimeEntryEntity(
+                            id = id,
+                            dateIso = dateIso,
+                            clinicId = o.optString("clinic_id", "exeter"),
+                            clockInTime = o.optString("clock_in_time"),
+                            clockOutTime = o.optString("clock_out_time"),
+                            clockInEpochMs = o.optLong("clock_in_epoch_ms", 0L),
+                            clockOutEpochMs = o.optLong("clock_out_epoch_ms", 0L),
+                            breakMinutes = o.optInt("break_minutes", 0),
+                            breakStartEpochMs = o.optLong("break_start_epoch_ms", 0L),
+                            notes = o.optString("notes"),
+                        )
                     )
-                )
-                importedItems++
+                    importedItems++
+                }
             }
-        }
 
-        root.optJSONArray("clinicPlaybooks")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val cid = o.optString("clinic_id")
-                if (cid.isBlank()) continue
-                dao.upsertClinicPlaybook(
-                    ClinicPlaybookEntity(
-                        clinicId = cid,
-                        doorCodes = o.optString("door_codes"),
-                        parkingNote = o.optString("parking_note"),
-                        providerPrefs = o.optString("provider_prefs"),
-                        wifiInfo = o.optString("wifi_info"),
-                        lunchSpot = o.optString("lunch_spot"),
-                        notes = o.optString("notes"),
-                        updatedAt = o.optLong("updated_at_ms", nowMs),
+            root.optJSONArray("clinicPlaybooks")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val cid = o.optString("clinic_id")
+                    if (cid.isBlank()) continue
+                    dao.upsertClinicPlaybook(
+                        ClinicPlaybookEntity(
+                            clinicId = cid,
+                            doorCodes = o.optString("door_codes"),
+                            parkingNote = o.optString("parking_note"),
+                            providerPrefs = o.optString("provider_prefs"),
+                            wifiInfo = o.optString("wifi_info"),
+                            lunchSpot = o.optString("lunch_spot"),
+                            notes = o.optString("notes"),
+                            updatedAt = o.optLong("updated_at_ms", nowMs),
+                        )
                     )
-                )
-                importedItems++
+                    importedItems++
+                }
             }
-        }
 
-        root.optJSONArray("credentials")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("id")
-                val title = o.optString("title")
-                if (id.isBlank() || title.isBlank()) continue
-                dao.upsertCredential(
-                    CredentialEntity(
-                        id = id,
-                        title = title,
-                        category = o.optString("category", "Clinical"),
-                        credentialNumber = o.optString("credential_number"),
-                        expirationDateIso = o.optString("expiration_date"),
-                        ceuEarned = o.optDouble("ceu_earned", 0.0),
-                        ceuTarget = o.optDouble("ceu_target", 0.0),
-                        referenceUrl = o.optString("reference_url"),
-                        notes = o.optString("notes"),
+            root.optJSONArray("credentials")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    val title = o.optString("title")
+                    if (id.isBlank() || title.isBlank()) continue
+                    dao.upsertCredential(
+                        CredentialEntity(
+                            id = id,
+                            title = title,
+                            category = o.optString("category", "Clinical"),
+                            credentialNumber = o.optString("credential_number"),
+                            expirationDateIso = o.optString("expiration_date"),
+                            ceuEarned = o.optDouble("ceu_earned", 0.0),
+                            ceuTarget = o.optDouble("ceu_target", 0.0),
+                            referenceUrl = o.optString("reference_url"),
+                            notes = o.optString("notes"),
+                        )
                     )
-                )
-                importedItems++
+                    importedItems++
+                }
             }
-        }
 
-        root.optJSONArray("commissionerLogs")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("id")
-                val unitName = o.optString("unit_name")
-                if (id.isBlank() || unitName.isBlank()) continue
-                dao.upsertCommissionerLog(
-                    CommissionerLogEntity(
-                        id = id,
-                        unitName = unitName,
-                        contactDateIso = o.optString("contact_date"),
-                        touchpointType = o.optString("touchpoint_type", "Unit Visit"),
-                        healthStatus = o.optString("health_status", "Strong"),
-                        notes = o.optString("notes"),
+            root.optJSONArray("commissionerLogs")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    val unitName = o.optString("unit_name")
+                    if (id.isBlank() || unitName.isBlank()) continue
+                    dao.upsertCommissionerLog(
+                        CommissionerLogEntity(
+                            id = id,
+                            unitName = unitName,
+                            contactDateIso = o.optString("contact_date"),
+                            touchpointType = o.optString("touchpoint_type", "Unit Visit"),
+                            healthStatus = o.optString("health_status", "Strong"),
+                            notes = o.optString("notes"),
+                        )
                     )
-                )
-                importedItems++
+                    importedItems++
+                }
             }
         }
 

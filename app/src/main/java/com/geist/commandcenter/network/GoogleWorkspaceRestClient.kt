@@ -440,9 +440,21 @@ object GoogleWorkspaceRestClient {
             results
         }.getOrDefault(emptyList())
 
-    // 4. Google Drive v3 Cloud Backup & Pull
-    fun uploadSyncBackupToDrive(accessToken: String, jsonPayload: String): Result<String> = runCatching {
-        val existingId = findDriveSyncFileId(accessToken)
+    // 4. Google Drive v3 Cloud Backup & Pull (Personal Full Vault + Shared Family Board)
+    const val FAMILY_SYNC_FILENAME = "geist-family-shared.json"
+
+    fun uploadSyncBackupToDrive(accessToken: String, jsonPayload: String): Result<String> =
+        uploadNamedJsonToDrive(accessToken, SYNC_FILENAME, jsonPayload)
+
+    fun downloadSyncBackupFromDrive(accessToken: String): Result<String> =
+        downloadNamedJsonFromDrive(accessToken, SYNC_FILENAME)
+
+    fun uploadNamedJsonToDrive(
+        accessToken: String,
+        filename: String,
+        jsonPayload: String,
+    ): Result<String> = runCatching {
+        val existingId = findDriveFileIdByName(accessToken, filename)
         if (existingId != null) {
             httpApiRequest(
                 method = "PATCH",
@@ -455,7 +467,7 @@ object GoogleWorkspaceRestClient {
         } else {
             val boundary = "geist_sync_${System.currentTimeMillis()}"
             val metadata = JSONObject()
-                .put("name", SYNC_FILENAME)
+                .put("name", filename)
                 .put("mimeType", "application/json")
                 .toString()
             val multipart = buildString {
@@ -480,9 +492,9 @@ object GoogleWorkspaceRestClient {
         }
     }
 
-    fun downloadSyncBackupFromDrive(accessToken: String): Result<String> = runCatching {
-        val fileId = findDriveSyncFileId(accessToken)
-            ?: throw IllegalStateException("No $SYNC_FILENAME backup found yet in this Google Drive account.")
+    fun downloadNamedJsonFromDrive(accessToken: String, filename: String): Result<String> = runCatching {
+        val fileId = findDriveFileIdByName(accessToken, filename)
+            ?: throw IllegalStateException("No $filename found yet in this Google Drive account.")
         httpApiRequest(
             method = "GET",
             urlStr = "https://www.googleapis.com/drive/v3/files/$fileId?alt=media",
@@ -490,8 +502,8 @@ object GoogleWorkspaceRestClient {
         )
     }
 
-    private fun findDriveSyncFileId(accessToken: String): String? {
-        val q = URLEncoder.encode("name='$SYNC_FILENAME' and trashed=false", "UTF-8")
+    private fun findDriveFileIdByName(accessToken: String, filename: String): String? {
+        val q = URLEncoder.encode("name='$filename' and trashed=false", "UTF-8")
         val url = "https://www.googleapis.com/drive/v3/files?q=$q&spaces=drive&fields=files(id,name,modifiedTime)&pageSize=1"
         val json = JSONObject(httpApiRequest("GET", url, accessToken))
         val files = json.optJSONArray("files") ?: return null

@@ -252,21 +252,24 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
             val snapshot = uiState.value
             if (!snapshot.isReady) return@launch
-            val payload = GoogleDeviceBridge.exportUniversalSyncJson(snapshot)
+            val activeProfile = settings["activeFamilyProfile"].orEmpty().ifBlank { "you" }
+            val isAdminDevice = activeProfile.equals("you", ignoreCase = true)
+            val fullPayload = GoogleDeviceBridge.exportUniversalSyncJson(snapshot)
+            val familyPayload = GoogleDeviceBridge.exportFamilySharedSyncJson(snapshot)
 
-            // 1. Auto-save to persisted Pixel Drive SAF URI if configured
+            // 1. Auto-save to persisted Pixel Drive SAF URI if configured (Admin device only for full vault)
             val persistedUri = settings["persistedDriveUri"].orEmpty()
             var backedUp = false
-            if (persistedUri.isNotBlank()) {
+            if (isAdminDevice && persistedUri.isNotBlank()) {
                 runCatching {
                     appCtx.contentResolver.openOutputStream(Uri.parse(persistedUri), "wt")?.use { out ->
-                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.write(fullPayload.toByteArray(Charsets.UTF_8))
                     }
                     backedUp = true
                 }
             }
 
-            // 2. Also auto-save to Default OAuth Drive account (Geisty3@gmail.com) first if enabled
+            // 2. Auto-save to OAuth Drive account (Geisty3@gmail.com preferred)
             val defaultEmail = settings["defaultGoogleAccountEmail"].orEmpty().ifBlank { DEFAULT_GOOGLE_ACCOUNT_EMAIL }
             val driveAccounts = dao.getAllGoogleAccounts()
                 .filter { it.syncDrive && it.source == "oauth" && it.accessToken.isNotBlank() }
@@ -275,8 +278,20 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 val clientId = settings["googleOAuthClientId"].orEmpty()
                 val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, driveAccounts.first(), appCtx)
                 if (fresh != null) {
-                    if (GoogleWorkspaceRestClient.uploadSyncBackupToDrive(fresh.accessToken, payload).isSuccess) {
-                        backedUp = true
+                    if (isAdminDevice) {
+                        if (GoogleWorkspaceRestClient.uploadSyncBackupToDrive(fresh.accessToken, fullPayload).isSuccess) {
+                            backedUp = true
+                        }
+                    }
+                    if (settings["familySharedSyncEnabled"] != "false") {
+                        if (GoogleWorkspaceRestClient.uploadNamedJsonToDrive(
+                                fresh.accessToken,
+                                GoogleWorkspaceRestClient.FAMILY_SYNC_FILENAME,
+                                familyPayload,
+                            ).isSuccess
+                        ) {
+                            backedUp = true
+                        }
                     }
                 }
             }
@@ -284,6 +299,36 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (backedUp) {
                 val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
                 dao.upsertSetting(SettingEntity("lastDriveSyncLabel", "Auto-saved to Google Drive at $stamp"))
+            }
+        }
+    }
+
+    private suspend fun tryNewPhoneAutoRestoreFromDriveInternal(email: String, accessToken: String) {
+        val settings = dao.observeSettings().first().associate { it.key to it.value }
+        if (settings["autoRestoredFromDriveOnce"] == "true") return
+        val activeProfile = settings["activeFamilyProfile"].orEmpty().ifBlank { "you" }
+        val defaultEmail = settings["defaultGoogleAccountEmail"].orEmpty().ifBlank { DEFAULT_GOOGLE_ACCOUNT_EMAIL }
+
+        if (activeProfile.equals("you", ignoreCase = true) && email.equals(defaultEmail, ignoreCase = true)) {
+            GoogleWorkspaceRestClient.downloadSyncBackupFromDrive(accessToken).onSuccess { json ->
+                val count = GoogleDeviceBridge.importUniversalSyncJson(dao, json)
+                dao.upsertSetting(SettingEntity("autoRestoredFromDriveOnce", "true"))
+                val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                dao.upsertSetting(SettingEntity("lastDriveSyncLabel", "New-Phone Auto-Restored ($count items) at $stamp"))
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "New-Phone Auto-Restore complete: restored $count records from $email Drive!"
+                )
+            }
+        } else if (!activeProfile.equals("you", ignoreCase = true)) {
+            GoogleWorkspaceRestClient.downloadNamedJsonFromDrive(
+                accessToken,
+                GoogleWorkspaceRestClient.FAMILY_SYNC_FILENAME,
+            ).onSuccess { json ->
+                val count = GoogleDeviceBridge.importUniversalSyncJson(dao, json)
+                dao.upsertSetting(SettingEntity("autoRestoredFromDriveOnce", "true"))
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "Synced $count Shared Family Hub records from $email Drive!"
+                )
             }
         }
     }
@@ -549,6 +594,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                                     syncing = false,
                                     statusMessage = "Authorized $cleanEmail natively (Calendar, Drive & Gmail active)!",
                                 )
+                                runCatching { tryNewPhoneAutoRestoreFromDriveInternal(cleanEmail, token) }
                                 refreshAllGoogleServices(getApplication(), silent = true)
                                 return@launch
                             }
@@ -644,6 +690,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         syncing = false,
                         statusMessage = "Connected ${merged.email} (Calendar, Drive & Gmail ready)!",
                     )
+                    runCatching { tryNewPhoneAutoRestoreFromDriveInternal(merged.email, merged.accessToken) }
                     refreshAllGoogleServices(getApplication(), silent = true)
                 },
                 onFailure = { e ->
@@ -2108,6 +2155,175 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.deleteCommissionerLog(id)
             scheduleAutoDriveBackup()
+        }
+    }
+
+    // =========================================================================
+    // Module 8: Family Profiles, Shared Family Drive Sync & Lifetime Portability
+    // =========================================================================
+
+    private suspend fun resolvePrimaryDriveToken(): Pair<String, String>? {
+        val appCtx = getApplication<Application>()
+        val settings = dao.observeSettings().first().associate { it.key to it.value }
+        val defaultEmail = settings["defaultGoogleAccountEmail"].orEmpty().ifBlank { DEFAULT_GOOGLE_ACCOUNT_EMAIL }
+        val driveAccounts = dao.getAllGoogleAccounts()
+            .filter { it.syncDrive && it.source == "oauth" && it.accessToken.isNotBlank() }
+            .sortedByDescending { it.email.equals(defaultEmail, ignoreCase = true) }
+        val chosen = driveAccounts.firstOrNull() ?: return null
+        val clientId = settings["googleOAuthClientId"].orEmpty()
+        val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, chosen, appCtx) ?: return null
+        return fresh.email to fresh.accessToken
+    }
+
+    fun runNewPhoneAutoRestoreNow(onMessage: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pair = resolvePrimaryDriveToken()
+            if (pair == null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onMessage("Connect Geisty3@gmail.com (or a Google Drive account) in Google Accounts Hub first.")
+                }
+                return@launch
+            }
+            val (email, token) = pair
+            val activeProfile = uiState.value.settings["activeFamilyProfile"].orEmpty().ifBlank { "you" }
+            val filename = if (activeProfile.equals("you", ignoreCase = true)) {
+                GoogleWorkspaceRestClient.SYNC_FILENAME
+            } else {
+                GoogleWorkspaceRestClient.FAMILY_SYNC_FILENAME
+            }
+            GoogleWorkspaceRestClient.downloadNamedJsonFromDrive(token, filename).fold(
+                onSuccess = { json ->
+                    val count = GoogleDeviceBridge.importUniversalSyncJson(dao, json)
+                    dao.upsertSetting(SettingEntity("autoRestoredFromDriveOnce", "true"))
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage("Restored $count records from $email ($filename)!")
+                    }
+                },
+                onFailure = { err ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(err.message ?: "No cloud backup file found yet on $email.")
+                    }
+                },
+            )
+        }
+    }
+
+    fun pushFamilySharedDriveNow(onMessage: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pair = resolvePrimaryDriveToken()
+            if (pair == null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onMessage("Connect a Google Drive account in Google Hub first.")
+                }
+                return@launch
+            }
+            val (email, token) = pair
+            val payload = GoogleDeviceBridge.exportFamilySharedSyncJson(uiState.value)
+            GoogleWorkspaceRestClient.uploadNamedJsonToDrive(
+                token,
+                GoogleWorkspaceRestClient.FAMILY_SYNC_FILENAME,
+                payload,
+            ).fold(
+                onSuccess = {
+                    val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage("Pushed Shared Family Board to $email Drive ($stamp) — private vault excluded!")
+                    }
+                },
+                onFailure = { err ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(err.message ?: "Shared Family Drive upload failed.")
+                    }
+                },
+            )
+        }
+    }
+
+    fun pullFamilySharedDriveNow(onMessage: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pair = resolvePrimaryDriveToken()
+            if (pair == null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onMessage("Connect a Google Drive account in Google Hub first.")
+                }
+                return@launch
+            }
+            val (email, token) = pair
+            GoogleWorkspaceRestClient.downloadNamedJsonFromDrive(
+                token,
+                GoogleWorkspaceRestClient.FAMILY_SYNC_FILENAME,
+            ).fold(
+                onSuccess = { json ->
+                    val count = GoogleDeviceBridge.importUniversalSyncJson(dao, json)
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage("Pulled & merged $count Shared Family records from $email Drive!")
+                    }
+                },
+                onFailure = { err ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(err.message ?: "No Shared Family file found yet on $email Drive.")
+                    }
+                },
+            )
+        }
+    }
+
+    fun exportPortableBackupToUri(
+        context: Context,
+        uri: Uri,
+        familyOnly: Boolean,
+        onMessage: (String) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val payload = if (familyOnly) {
+                    GoogleDeviceBridge.exportFamilySharedSyncJson(uiState.value)
+                } else {
+                    GoogleDeviceBridge.exportUniversalSyncJson(uiState.value)
+                }
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(payload.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Could not write backup file.")
+            }.fold(
+                onSuccess = {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(
+                            if (familyOnly) "Saved Family-Safe .geistfamily.json file!"
+                            else "Saved Full Lifetime .geistbackup.json file!"
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(err.message ?: "Backup export failed.")
+                    }
+                },
+            )
+        }
+    }
+
+    fun importPortableBackupFromUri(
+        context: Context,
+        uri: Uri,
+        onMessage: (String) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: throw IllegalStateException("Could not read selected backup file.")
+                GoogleDeviceBridge.importUniversalSyncJson(dao, json)
+            }.fold(
+                onSuccess = { count ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage("Imported & merged $count records from portable backup!")
+                    }
+                },
+                onFailure = { err ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(err.message ?: "Portable backup import failed.")
+                    }
+                },
+            )
         }
     }
 }

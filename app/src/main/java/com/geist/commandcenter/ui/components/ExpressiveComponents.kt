@@ -174,6 +174,7 @@ fun ModernTextField(
     placeholder: String? = null,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
@@ -184,6 +185,7 @@ fun ModernTextField(
         placeholder = if (placeholder != null) ({ Text(placeholder) }) else null,
         singleLine = singleLine,
         minLines = minLines,
+        visualTransformation = visualTransformation,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         shape = RoundedCornerShape(18.dp),
