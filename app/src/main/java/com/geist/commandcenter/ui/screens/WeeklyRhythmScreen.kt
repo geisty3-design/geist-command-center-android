@@ -148,8 +148,18 @@ fun WeeklyRhythmScreen(
     val syncedGeistKeys = remember(hubState.unifiedEvents) {
         hubState.unifiedEvents.mapNotNull { it.geistSyncKey.takeIf(String::isNotBlank) }.toSet()
     }
-    val externalGoogleByDate = remember(hubState.unifiedEvents) {
-        hubState.unifiedEvents.filter { it.geistSyncKey.isBlank() }.groupBy { it.dateIso }
+    val activeLocalKeys = remember(state.shifts, state.mbSessions, state.councilEvents, state.familyItems) {
+        buildSet {
+            state.shifts.forEach { add("shift:${it.id}") }
+            state.mbSessions.forEach { add("mb:${it.id}") }
+            state.councilEvents.forEach { add("council:${it.id}") }
+            state.familyItems.forEach { add("family:${it.id}") }
+        }
+    }
+    val externalGoogleByDate = remember(hubState.unifiedEvents, activeLocalKeys) {
+        hubState.unifiedEvents
+            .filter { it.geistSyncKey.isBlank() || it.geistSyncKey !in activeLocalKeys }
+            .groupBy { it.dateIso }
     }
 
     // Spring-collapsible Merit Badge Composer (clean Android 18 progressive disclosure)
@@ -217,14 +227,16 @@ fun WeeklyRhythmScreen(
         state.shifts.filter { it.dateIso == dateIso }.forEach { sh ->
             val cName = clinicMap[sh.clinicId]?.name ?: sh.clinicId
             val synced = "shift:${sh.id}" in syncedGeistKeys
-            val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct)
-            val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deduct, rate))
+            val isEligible = CommuteMath.isClinicReimbursable(sh.clinicId)
+            val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct, sh.clinicId)
+            val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deduct, rate, sh.clinicId))
+            val reimbText = if (isEligible) "Reimb $reimbMi mi ($payout)" else "No Reimb ($0.00)"
             rows += DayAgendaRow(
                 sortKey = "${sh.startTime}|1|$cName",
                 timeText = "${CommuteMath.formatTime12h(sh.startTime)}–${CommuteMath.formatTime12h(sh.endTime)}",
                 kindLabel = "Clinic Shift",
                 title = "Derm Partners — $cName",
-                subtitle = "Leave 19508 by ${CommuteMath.formatTime12h(sh.leaveBy)} · Car ${sh.roundTripMiles}mi · Reimb $reimbMi mi ($payout)",
+                subtitle = "Leave 19508 by ${CommuteMath.formatTime12h(sh.leaveBy)} · Car ${sh.roundTripMiles}mi · $reimbText",
                 sourcePill = if (synced) "On GCal" else "+ GCal",
                 accentColor = Color(0xFF059669),
                 isSyncedToGCal = synced,

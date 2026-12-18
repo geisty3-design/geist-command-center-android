@@ -171,11 +171,22 @@ fun UnifiedCalendarScreen(
             map.getOrPut(dateIso) { mutableListOf() }.add(item)
         }
 
-        // 1. Linked Google Calendar Events (skip events that were pushed from Geist so they never double-appear)
+        // 1. All Google Calendar Events Across Every Calendar
+        // In 'all' mode, only skip twin duplicates when the exact local shift/mb/council/family item exists;
+        // in 'gcal' filter mode, show 100% of Google Calendar events directly.
+        val activeLocalKeys = buildSet {
+            state.shifts.forEach { add("shift:${it.id}") }
+            state.mbSessions.forEach { add("mb:${it.id}") }
+            state.councilEvents.forEach { add("council:${it.id}") }
+            state.familyItems.forEach { add("family:${it.id}") }
+        }
         val zone = ZoneId.systemDefault()
         val hhmmFmt = DateTimeFormatter.ofPattern("HH:mm")
         hubState.unifiedEvents
-            .filter { it.geistSyncKey.isBlank() && it.dateIso.matches(Regex("""\d{4}-\d{2}-\d{2}""")) }
+            .filter { ev ->
+                ev.dateIso.matches(Regex("""\d{4}-\d{2}-\d{2}""")) &&
+                    (categoryFilter == "gcal" || ev.geistSyncKey.isBlank() || ev.geistSyncKey !in activeLocalKeys)
+            }
             .forEach { ev ->
                 val sortT = if (ev.allDay || ev.startMillis <= 0L) {
                     "00:00"
@@ -214,7 +225,12 @@ fun UnifiedCalendarScreen(
         state.shifts.forEach { sh ->
             val clinic = clinicMap[sh.clinicId]
             val cName = clinic?.name ?: sh.clinicId
-            val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deductionMiles, ratePerMile))
+            val isEligible = CommuteMath.isClinicReimbursable(sh.clinicId)
+            val payout = if (isEligible) {
+                "Net Reimb ${CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deductionMiles, ratePerMile, sh.clinicId))}"
+            } else {
+                "$0.00 Reimb (Home Office Rule)"
+            }
             put(
                 sh.dateIso,
                 MasterCalItem(
@@ -225,7 +241,7 @@ fun UnifiedCalendarScreen(
                     badgeText = "Clinic · Leave ${CommuteMath.formatTime12h(sh.leaveBy)}",
                     dotColor = colorClinic,
                     title = "Derm Partners — $cName",
-                    subtitle = "${sh.roundTripMiles} mi RT · Net Reimb $payout${if (sh.mileageApplied) " · Mileage Applied" else " · Auto-Applies After Shift"}",
+                    subtitle = "Car: ${sh.roundTripMiles} mi RT · $payout${if (sh.mileageApplied) " · Mileage Applied" else " · Auto-Applies After Shift"}",
                 ),
             )
         }

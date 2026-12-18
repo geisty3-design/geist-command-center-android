@@ -482,7 +482,7 @@ fun GoogleHubScreen(
         if (subTab == "calendar") {
             item {
                 val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] != "false"
-                val onlyOwnedOn = state.settings["onlyOwnedCalendars"] != "false"
+                val onlyOwnedOn = state.settings["onlyOwnedCalendars"] == "true"
                 BentoCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -495,14 +495,14 @@ fun GoogleHubScreen(
                         }
                     }
                     Text(
-                        "Only syncs Google accounts you explicitly link above — hides other people's shared calendars and unknown names.",
+                        "Shows every event from every visible calendar in your Google Calendar app across your whole schedule.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     Surface(
                         shape = CircleShape,
-                        color = if (onlyOwnedOn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        color = if (!onlyOwnedOn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(CircleShape)
@@ -518,7 +518,7 @@ fun GoogleHubScreen(
                         ) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Text(
-                                if (onlyOwnedOn) "My Own Primary Calendars Only: ON (Shared Hidden)" else "Include Subscribed / Shared Calendars: ON",
+                                if (!onlyOwnedOn) "Show All Events From Every Calendar: ON" else "My Own Primary Calendars Only: ON",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                             )

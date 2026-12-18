@@ -248,6 +248,22 @@ object CommuteMath {
     const val DEFAULT_DEDUCTION_MILES = 6.9
     const val DEFAULT_RATE_PER_MILE = 0.76
 
+    val NON_REIMBURSABLE_CLINIC_IDS: Set<String> = setOf(
+        "pottstown",
+        "douglassville",
+        "exeter",
+        "wyomissing",
+        "west-lawn",
+    )
+
+    fun isClinicReimbursable(clinicIdOrName: String?): Boolean {
+        if (clinicIdOrName.isNullOrBlank()) return true
+        val norm = clinicIdOrName.trim().lowercase(java.util.Locale.US)
+        if (norm in NON_REIMBURSABLE_CLINIC_IDS) return false
+        return listOf("pottstown", "douglassville", "exeter", "wyomissing", "west lawn", "west-lawn")
+            .none { norm.startsWith(it) || norm == it }
+    }
+
     private val fmt24 = DateTimeFormatter.ofPattern("HH:mm")
     private val fmt12 = DateTimeFormatter.ofPattern("h:mm a")
 
@@ -257,15 +273,21 @@ object CommuteMath {
     fun reimbursableMiles(
         roundTripMiles: Double,
         deductionMiles: Double = DEFAULT_DEDUCTION_MILES,
-    ): Double =
-        Math.round((roundTripMiles - deductionMiles).coerceAtLeast(0.0) * 10.0) / 10.0
+        clinicId: String? = null,
+    ): Double {
+        if (!isClinicReimbursable(clinicId)) return 0.0
+        return Math.round((roundTripMiles - deductionMiles).coerceAtLeast(0.0) * 10.0) / 10.0
+    }
 
     fun reimbursementDollars(
         roundTripMiles: Double,
         deductionMiles: Double = DEFAULT_DEDUCTION_MILES,
         ratePerMile: Double = DEFAULT_RATE_PER_MILE,
-    ): Double =
-        Math.round(reimbursableMiles(roundTripMiles, deductionMiles) * ratePerMile * 100.0) / 100.0
+        clinicId: String? = null,
+    ): Double {
+        if (!isClinicReimbursable(clinicId)) return 0.0
+        return Math.round(reimbursableMiles(roundTripMiles, deductionMiles, clinicId) * ratePerMile * 100.0) / 100.0
+    }
 
     fun formatUsd(amount: Double): String =
         java.lang.String.format(java.util.Locale.US, "$%.2f", amount)

@@ -150,10 +150,11 @@ fun ClinicCommuteScreen(
     }
 
     val selectedClinic = clinicMap[selectedClinicId] ?: state.clinics.firstOrNull()
+    val selectedClinicEligible = CommuteMath.isClinicReimbursable(selectedClinic?.id)
     val bufferMin = bufferText.toIntOrNull() ?: 15
     val previewRt = selectedClinic?.let { CommuteMath.roundTripMiles(it.oneWayMiles) } ?: 0.0
-    val previewReimbMi = CommuteMath.reimbursableMiles(previewRt, deductionMiles)
-    val previewReimbUsd = CommuteMath.reimbursementDollars(previewRt, deductionMiles, ratePerMile)
+    val previewReimbMi = CommuteMath.reimbursableMiles(previewRt, deductionMiles, selectedClinic?.id)
+    val previewReimbUsd = CommuteMath.reimbursementDollars(previewRt, deductionMiles, ratePerMile, selectedClinic?.id)
     val previewLeave = selectedClinic?.let { CommuteMath.computeLeaveBy24(startTime, it.estDriveMinutes, bufferMin) } ?: ""
 
     // Period filtering for Reimbursement Bento Card
@@ -166,11 +167,11 @@ fun ClinicCommuteScreen(
         }
     }
     val scopedCarMiles = scopedShifts.sumOf { it.roundTripMiles }
-    val scopedReimbMiles = scopedShifts.sumOf { CommuteMath.reimbursableMiles(it.roundTripMiles, deductionMiles) }
-    val scopedReimbDollars = scopedShifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile) }
+    val scopedReimbMiles = scopedShifts.sumOf { CommuteMath.reimbursableMiles(it.roundTripMiles, deductionMiles, it.clinicId) }
+    val scopedReimbDollars = scopedShifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile, it.clinicId) }
 
     val totalCarMilesAll = state.shifts.sumOf { it.roundTripMiles }
-    val totalReimbDollarsAll = state.shifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile) }
+    val totalReimbDollarsAll = state.shifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile, it.clinicId) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -183,7 +184,7 @@ fun ClinicCommuteScreen(
                 ExpressiveScreenHeader(
                     eyebrow = "${state.clinics.size} Offices · From Birdsboro 19508",
                     title = "Clinic & Commute",
-                    subtitle = "Full car miles go to your Kia Soul; reimbursable miles deduct $deductionMiles mi RT @ ${CommuteMath.formatUsd(ratePerMile)}/mi.",
+                    subtitle = "Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = $0.00 reimb (full car miles still go to Kia Soul); all other 46 offices reimburse -$deductionMiles mi @ ${CommuteMath.formatUsd(ratePerMile)}/mi.",
                 )
 
                 if (state.vehicles.size >= 2) {
@@ -233,7 +234,7 @@ fun ClinicCommuteScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    "REIMB (${CommuteMath.formatUsd(ratePerMile)}/MI)",
+                                    if (selectedClinicEligible) "REIMB (${CommuteMath.formatUsd(ratePerMile)}/MI)" else "NO REIMBURSEMENT",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Gold400,
                                     fontWeight = FontWeight.Bold,
@@ -246,7 +247,7 @@ fun ClinicCommuteScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                 )
                                 Text(
-                                    "$previewReimbMi mi ($previewRt - $deductionMiles)",
+                                    if (selectedClinicEligible) "$previewReimbMi mi ($previewRt - $deductionMiles)" else "Home Cluster Office",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
                                     color = Color(0xFFD5E6DC),
@@ -284,7 +285,7 @@ fun ClinicCommuteScreen(
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text("NET REIMBURSABLE", style = MaterialTheme.typography.labelSmall, color = Gold400)
                                 Text(
-                                    "$previewReimbMi mi · ${CommuteMath.formatUsd(previewReimbUsd)}",
+                                    if (selectedClinicEligible) "$previewReimbMi mi · ${CommuteMath.formatUsd(previewReimbUsd)}" else "0.0 mi · $0.00 (Excluded)",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontFamily = FontFamily.Monospace,
                                     color = Gold400,
@@ -354,7 +355,11 @@ fun ClinicCommuteScreen(
                     filteredClinics.take(16).forEach { c ->
                         val picked = c.id == selectedClinicId
                         val rt = CommuteMath.roundTripMiles(c.oneWayMiles)
-                        val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile))
+                        val payout = if (CommuteMath.isClinicReimbursable(c.id)) {
+                            CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile, c.id))
+                        } else {
+                            "No Reimb"
+                        }
                         Surface(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -827,12 +832,18 @@ fun ClinicCommuteScreen(
                                         "Dermatology Partners Mileage Reimbursement (${if (reimbScope == "month") currentMonthPrefix else "All Logged Shifts"})"
                                     )
                                     appendLine("Origin: Birdsboro, PA 19508 | Base Deduction: -$deductionMiles mi RT | Rate: ${CommuteMath.formatUsd(ratePerMile)}/mi")
+                                    appendLine("Rule: Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = $0.00 reimb (home cluster)")
                                     appendLine("------------------------------------------------------------")
                                     scopedShifts.sortedBy { it.dateIso }.forEach { s ->
                                         val cName = clinicMap[s.clinicId]?.name ?: s.clinicId
-                                        val rMi = CommuteMath.reimbursableMiles(s.roundTripMiles, deductionMiles)
-                                        val usd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(s.roundTripMiles, deductionMiles, ratePerMile))
-                                        appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT - $deductionMiles = $rMi reimb mi | $usd")
+                                        val eligible = CommuteMath.isClinicReimbursable(s.clinicId)
+                                        val rMi = CommuteMath.reimbursableMiles(s.roundTripMiles, deductionMiles, s.clinicId)
+                                        val usd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(s.roundTripMiles, deductionMiles, ratePerMile, s.clinicId))
+                                        if (eligible) {
+                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT - $deductionMiles = $rMi reimb mi | $usd")
+                                        } else {
+                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT | Non-Reimbursable ($0.00)")
+                                        }
                                     }
                                     appendLine("------------------------------------------------------------")
                                     append(
@@ -1030,8 +1041,13 @@ fun ClinicCommuteScreen(
                 state.shifts.forEach { shift ->
                     val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
                     val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
-                    val reimbMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deductionMiles)
-                    val reimbUsd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deductionMiles, ratePerMile))
+                    val isEligible = CommuteMath.isClinicReimbursable(shift.clinicId)
+                    val reimbMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deductionMiles, shift.clinicId)
+                    val reimbUsd = if (isEligible) {
+                        CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deductionMiles, ratePerMile, shift.clinicId))
+                    } else {
+                        "No Reimb"
+                    }
 
                     TonalListTile {
                         Row(
@@ -1057,7 +1073,7 @@ fun ClinicCommuteScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    "Car: +${shift.roundTripMiles} mi · Reimb: $reimbMi mi (-$deductionMiles)",
+                                    if (isEligible) "Car: +${shift.roundTripMiles} mi · Reimb: $reimbMi mi (-$deductionMiles)" else "Car: +${shift.roundTripMiles} mi · Reimb: $0.00 (Home Office Rule)",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.primary,
@@ -1103,7 +1119,7 @@ fun ClinicCommuteScreen(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            "Tap any office to preview Leave-By & ${CommuteMath.formatUsd(ratePerMile)}/mi reimbursement",
+                            "Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = No Reimb; all other 46 reimburse @ ${CommuteMath.formatUsd(ratePerMile)}/mi",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1148,8 +1164,13 @@ fun ClinicCommuteScreen(
                 visibleClinics.forEach { c ->
                     val picked = c.id == selectedClinicId
                     val rt = CommuteMath.roundTripMiles(c.oneWayMiles)
-                    val rMi = CommuteMath.reimbursableMiles(rt, deductionMiles)
-                    val rUsd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile))
+                    val eligible = CommuteMath.isClinicReimbursable(c.id)
+                    val rMi = CommuteMath.reimbursableMiles(rt, deductionMiles, c.id)
+                    val rUsd = if (eligible) {
+                        CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile, c.id))
+                    } else {
+                        "No Reimb"
+                    }
 
                     TonalListTile(
                         containerColor = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,

@@ -203,33 +203,29 @@ object GoogleWorkspaceRestClient {
         }.getOrNull()
     }
 
-    // 1. Google Calendar v3 (fetches user's own primary calendar by default; shared calendars only if opted in)
+    // 1. Google Calendar v3 (fetches ALL calendars — primary, secondary, shared, family, work, holidays — by default)
     fun fetchCalendarEvents(
         account: GoogleAccountEntity,
         accessToken: String,
-        onlyOwnedCalendars: Boolean = true,
+        onlyOwnedCalendars: Boolean = false,
     ): List<UnifiedGoogleEvent> =
         runCatching {
-            val timeMin = URLEncoder.encode(Instant.now().minusSeconds(3600L * 24 * 35).toString(), "UTF-8")
-            val timeMax = URLEncoder.encode(Instant.now().plusSeconds(3600L * 24 * 90).toString(), "UTF-8")
+            val timeMin = URLEncoder.encode(Instant.now().minusSeconds(3600L * 24 * 90).toString(), "UTF-8")
+            val timeMax = URLEncoder.encode(Instant.now().plusSeconds(3600L * 24 * 365).toString(), "UTF-8")
 
             val calTargets = mutableListOf("primary" to account.roleLabel)
             if (!onlyOwnedCalendars) {
                 runCatching {
                     val calListJson = JSONObject(
-                        httpApiRequest("GET", "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=15", accessToken)
+                        httpApiRequest("GET", "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250", accessToken)
                     )
                     val cals = calListJson.optJSONArray("items") ?: JSONArray()
                     val discovered = mutableListOf<Pair<String, String>>()
                     for (i in 0 until cals.length()) {
                         val c = cals.optJSONObject(i) ?: continue
                         val cid = c.optString("id")
-                        val lowerId = cid.lowercase()
-                        if (lowerId.contains("#contacts@group.v.calendar.google.com") ||
-                            lowerId.contains("#holiday@group.v.calendar.google.com")
-                        ) continue
-                        if (c.optBoolean("selected", true) && cid.isNotBlank()) {
-                            val cName = c.optString("summary", account.roleLabel)
+                        if (!c.optBoolean("deleted", false) && !c.optBoolean("hidden", false) && cid.isNotBlank()) {
+                            val cName = c.optString("summaryOverride").ifBlank { c.optString("summary", account.roleLabel) }
                             discovered.add(cid to cName)
                         }
                     }
@@ -243,18 +239,18 @@ object GoogleWorkspaceRestClient {
             val zone = ZoneId.systemDefault()
             val list = mutableListOf<UnifiedGoogleEvent>()
 
-            for ((calId, calLabel) in calTargets.take(8)) {
+            for ((calId, calLabel) in calTargets.take(50)) {
                 runCatching {
                     val encCal = URLEncoder.encode(calId, "UTF-8")
-                    val url = "https://www.googleapis.com/calendar/v3/calendars/$encCal/events?singleEvents=true&orderBy=startTime&maxResults=80&timeMin=$timeMin&timeMax=$timeMax"
+                    val url = "https://www.googleapis.com/calendar/v3/calendars/$encCal/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=$timeMin&timeMax=$timeMax"
                     val json = JSONObject(httpApiRequest("GET", url, accessToken))
                     val items = json.optJSONArray("items") ?: JSONArray()
 
                     for (i in 0 until items.length()) {
                         val ev = items.optJSONObject(i) ?: continue
+                        if (ev.optString("status") == "cancelled") continue
                         val id = ev.optString("id")
-                        val summary = ev.optString("summary", "").trim()
-                        if (summary.isEmpty()) continue
+                        val summary = ev.optString("summary", "").trim().ifBlank { calLabel.ifBlank { "(Calendar Event)" } }
                         val loc = ev.optString("location", "")
                         val desc = ev.optString("description", "")
                         val startObj = ev.optJSONObject("start")
@@ -270,7 +266,7 @@ object GoogleWorkspaceRestClient {
                             val endLbl = Instant.ofEpochMilli(endMillis).atZone(zone).toLocalTime().format(timeFmt)
                             list.add(
                                 UnifiedGoogleEvent(
-                                    id = "oauth-$id",
+                                    id = "oauth-$calId-$id",
                                     accountEmail = account.email,
                                     calendarName = calLabel,
                                     title = summary,
@@ -290,7 +286,7 @@ object GoogleWorkspaceRestClient {
                             val millis = ld.atStartOfDay(zone).toInstant().toEpochMilli()
                             list.add(
                                 UnifiedGoogleEvent(
-                                    id = "oauth-$id",
+                                    id = "oauth-$calId-$id",
                                     accountEmail = account.email,
                                     calendarName = calLabel,
                                     title = summary,

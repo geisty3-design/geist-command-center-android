@@ -138,8 +138,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            if (bootSettings["onlyOwnedCalendars"].isNullOrBlank()) {
-                dao.upsertSetting(SettingEntity("onlyOwnedCalendars", "true"))
+            if (bootSettings["onlyOwnedCalendars"].isNullOrBlank() || bootSettings["showAllCalendars_v192"] != "true") {
+                dao.upsertSetting(SettingEntity("onlyOwnedCalendars", "false"))
+                dao.upsertSetting(SettingEntity("showAllCalendars_v192", "true"))
             }
             if (bootSettings["defaultGoogleAccountEmail"].isNullOrBlank()) {
                 dao.upsertSetting(SettingEntity("defaultGoogleAccountEmail", DEFAULT_GOOGLE_ACCOUNT_EMAIL))
@@ -610,7 +611,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             val allAccounts = dao.getAllGoogleAccounts()
             val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
             val clientId = settingsMap["googleOAuthClientId"].orEmpty()
-            val onlyOwnedCalendars = settingsMap["onlyOwnedCalendars"] != "false"
+            val onlyOwnedCalendars = settingsMap["onlyOwnedCalendars"] == "true"
 
             val linkedEmails = allAccounts.map { it.email }.toSet()
             val enabledCalEmails = allAccounts.filter { it.syncCalendar }.map { it.email }.toSet()
@@ -639,7 +640,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         if (fresh.accessToken != acc.accessToken) {
                             dao.upsertGoogleAccount(fresh)
                         }
-                        if (fresh.syncCalendar && pixelCalendars.none { it.accountEmail.equals(fresh.email, ignoreCase = true) }) {
+                        if (fresh.syncCalendar) {
                             mergedEvents.addAll(
                                 GoogleWorkspaceRestClient.fetchCalendarEvents(
                                     account = fresh,
@@ -656,7 +657,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val sortedEvents = mergedEvents.sortedBy { it.startMillis }
-                .distinctBy { "${it.accountEmail}|${it.title}|${it.dateIso}|${it.timeLabel}" }
+                .distinctBy { "${it.title.lowercase()}|${it.dateIso}|${it.timeLabel}" }
 
             // Run Hands-Free Autopilot Engine (Auto-Import Calendar/Gmail, Auto-Mileage, Weekly Routines)
             val autopilotSummary = AutopilotEngine.runFullCycle(
@@ -685,8 +686,8 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 ""
             }
             val summary = when {
-                allAccounts.isEmpty() -> "Tap 'Link Pixel Account' or '+ Authorize Calendar / Drive / Gmail' to choose your Google accounts$autoNote."
-                else -> "Synced ${allAccounts.size} chosen Google account${if (allAccounts.size == 1) "" else "s"} at $stamp (${sortedEvents.size} Calendar events · ${allGmail.size} Gmail)$autoNote"
+                allAccounts.isEmpty() && sortedEvents.isEmpty() -> "Tap 'Scan Calendars' or '+ Authorize' to load all Google Calendar events$autoNote."
+                else -> "Synced ${sortedEvents.size} Calendar events across all calendars & ${allGmail.size} Gmail at $stamp$autoNote"
             }
 
             _googleHubState.value = GoogleHubUiState(
@@ -705,7 +706,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         category: String, // scouting | clinic | family
     ): PixelGoogleCalendar? {
         val enabledEmails = uiState.value.googleAccounts.filter { it.syncCalendar }.map { it.email }.toSet()
-        val onlyOwned = uiState.value.settings["onlyOwnedCalendars"] != "false"
+        val onlyOwned = uiState.value.settings["onlyOwnedCalendars"] == "true"
         val writable = GoogleDeviceBridge.readPixelGoogleCalendars(
             context = context,
             linkedAccountEmails = enabledEmails,
@@ -876,13 +877,18 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             val reminder = (clinic?.estDriveMinutes ?: 30) + shift.bufferMinutes + 10
             val deduct = uiState.value.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
             val rate = uiState.value.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
-            val reimbMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deduct)
-            val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deduct, rate))
+            val reimbMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deduct, shift.clinicId)
+            val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deduct, rate, shift.clinicId))
+            val reimbDesc = if (CommuteMath.isClinicReimbursable(shift.clinicId)) {
+                "Reimbursable: $reimbMi mi = $payout"
+            } else {
+                "Non-Reimbursable Home Cluster ($0.00)"
+            }
             val calLabel = writeOrPushEventToConnectedCalendar(
                 context = context,
                 category = "clinic",
                 title = "Derm Partners Shift — $cName",
-                description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(shift.leaveBy)} (Car: ${shift.roundTripMiles} mi RT · Reimbursable: $reimbMi mi = $payout · ${clinic?.routeNote.orEmpty()}). ${shift.notes}".trim(),
+                description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(shift.leaveBy)} (Car: ${shift.roundTripMiles} mi RT · $reimbDesc · ${clinic?.routeNote.orEmpty()}). ${shift.notes}".trim(),
                 location = loc,
                 dateIso = shift.dateIso,
                 startTime24 = shift.startTime,
@@ -1006,13 +1012,18 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     val cName = clinic?.name ?: sh.clinicId
                     val loc = clinic?.address?.ifBlank { "Dermatology Partners $cName" } ?: "Dermatology Partners $cName"
                     val reminder = (clinic?.estDriveMinutes ?: 30) + sh.bufferMinutes + 10
-                    val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct)
-                    val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deduct, rate))
+                    val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct, sh.clinicId)
+                    val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deduct, rate, sh.clinicId))
+                    val reimbDesc = if (CommuteMath.isClinicReimbursable(sh.clinicId)) {
+                        "Reimbursable: $reimbMi mi = $payout"
+                    } else {
+                        "Non-Reimbursable Home Cluster ($0.00)"
+                    }
                     val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
                         context = context,
                         calendarId = clinicCal.id,
                         title = "Derm Partners Shift — $cName",
-                        description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (Car: ${sh.roundTripMiles} mi RT · Reimbursable: $reimbMi mi = $payout · ${clinic?.routeNote.orEmpty()}). ${sh.notes}".trim(),
+                        description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (Car: ${sh.roundTripMiles} mi RT · $reimbDesc · ${clinic?.routeNote.orEmpty()}). ${sh.notes}".trim(),
                         location = loc,
                         dateIso = sh.dateIso,
                         startTime24 = sh.startTime,

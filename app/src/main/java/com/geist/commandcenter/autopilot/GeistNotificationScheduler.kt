@@ -123,7 +123,7 @@ object GeistNotificationScheduler {
                 val triggerAt = alertDt.atZone(zone).toInstant().toEpochMilli()
                 if (triggerAt <= nowMillis) return@forEach
 
-                val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deduct, rate))
+                val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deduct, rate, shift.clinicId))
                 val intent = Intent(context, GeistAlarmReceiver::class.java).apply {
                     action = ACTION_LEAVE_BY
                     putExtra("shiftId", shift.id)
@@ -281,7 +281,7 @@ class GeistAutopilotJobService : JobService() {
                 val settings = dao.observeSettings().first().associate { it.key to it.value }
                 if (settings["autopilotSyncEnabled"] != "false") {
                     val accounts = dao.getAllGoogleAccounts()
-                    val onlyOwned = settings["onlyOwnedCalendars"] != "false"
+                    val onlyOwned = settings["onlyOwnedCalendars"] == "true"
                     val clientId = settings["googleOAuthClientId"].orEmpty()
                     val calEmails = accounts.filter { it.syncCalendar }.map { it.email }.toSet()
 
