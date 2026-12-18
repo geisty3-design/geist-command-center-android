@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -88,6 +89,7 @@ import com.geist.commandcenter.ui.screens.ClinicCommuteScreen
 import com.geist.commandcenter.ui.screens.DowntimeLockerScreen
 import com.geist.commandcenter.ui.screens.DowntimeQuickSheetContent
 import com.geist.commandcenter.ui.screens.FamilyHubScreen
+import com.geist.commandcenter.ui.screens.GlobalCommandSearchDialog
 import com.geist.commandcenter.ui.screens.GoogleHubScreen
 import com.geist.commandcenter.ui.screens.TimeClockScreen
 import com.geist.commandcenter.ui.screens.UnifiedCalendarScreen
@@ -117,6 +119,8 @@ fun GeistApp(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
+    val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -132,6 +136,17 @@ fun GeistApp(
     var showGoogleHub by remember { mutableStateOf(false) }
     var showQuickLockerSheet by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
+
+    LaunchedEffect(requestedTab) {
+        val targetName = requestedTab ?: return@LaunchedEffect
+        val matched = GeistTab.entries.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+        if (matched != null) {
+            showGoogleHub = false
+            activeTab = matched
+        }
+        viewModel.consumeRequestedTab()
+    }
 
     val themeSetting = state.settings["theme"] ?: "system"
     val dynamicColorOn = state.settings["dynamicColor"] == "true"
@@ -246,6 +261,13 @@ fun GeistApp(
                                     }
                                 }
                             }
+
+                            HeaderCircleAction(
+                                icon = Icons.Default.Search,
+                                contentDescription = "Command Spotlight Search",
+                                active = showGlobalSearch,
+                                onClick = { showGlobalSearch = true },
+                            )
 
                             // Pixel Wallpaper Dynamic Color (Material You) Toggle on Android 12+
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -517,6 +539,18 @@ fun GeistApp(
                 }
             }
         }
+    }
+
+    if (showGlobalSearch) {
+        GlobalCommandSearchDialog(
+            state = state,
+            unifiedEvents = hubState.unifiedEvents,
+            onNavigateTab = { tab ->
+                showGoogleHub = false
+                activeTab = tab
+            },
+            onDismiss = { showGlobalSearch = false },
+        )
     }
 
     if (showQuickLockerSheet) {

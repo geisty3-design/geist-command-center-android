@@ -156,5 +156,55 @@ object SeedData {
                 PhillyTeamEntity("flyers", "Flyers", "NHL", "—", "Tap Live Sync", "Upcoming", "Flyers notes & lineup watch."),
             )
         )
+
+        dao.insertCredentialsIgnore(defaultCredentials())
     }
+
+    fun defaultCredentials(): List<CredentialEntity> = listOf(
+        CredentialEntity(
+            id = "cred-ccma",
+            title = "CCMA Certification (NHA)",
+            category = "Clinical",
+            credentialNumber = "",
+            expirationDateIso = "",
+            ceuEarned = 0.0,
+            ceuTarget = 10.0,
+            referenceUrl = "",
+            notes = "Track renewal date & 10.0 continuing education (CEU) credits per 2-year cycle.",
+        ),
+        CredentialEntity(
+            id = "cred-bls",
+            title = "BLS / CPR Healthcare Provider",
+            category = "Clinical",
+            credentialNumber = "",
+            expirationDateIso = "",
+            ceuEarned = 0.0,
+            ceuTarget = 0.0,
+            referenceUrl = "",
+            notes = "2-year CPR / AED renewal card.",
+        ),
+        CredentialEntity(
+            id = "cred-ypt",
+            title = "Scouting America Youth Protection (YPT)",
+            category = "Scouting",
+            credentialNumber = "",
+            expirationDateIso = "",
+            ceuEarned = 0.0,
+            ceuTarget = 0.0,
+            referenceUrl = "",
+            notes = "Required current YPT for Merit Badge Counselor & Frontier District Unit Commissioner.",
+        ),
+        CredentialEntity(
+            id = "cred-pa-clearances",
+            title = "PA Child Abuse & State Clearances",
+            category = "Scouting",
+            credentialNumber = "",
+            expirationDateIso = "",
+            ceuEarned = 0.0,
+            ceuTarget = 0.0,
+            referenceUrl = "",
+            notes = "PA volunteer / clinical background clearances.",
+        ),
+    )
 }
+

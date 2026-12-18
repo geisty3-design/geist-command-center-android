@@ -8,7 +8,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import com.geist.commandcenter.data.ClinicPlaybookEntity
+import com.geist.commandcenter.data.CommissionerLogEntity
 import com.geist.commandcenter.data.CouncilEventEntity
+import com.geist.commandcenter.data.CredentialEntity
 import com.geist.commandcenter.data.DowntimeGameEntity
 import com.geist.commandcenter.data.FamilyItemEntity
 import com.geist.commandcenter.data.GeistDao
@@ -543,6 +546,50 @@ object GoogleDeviceBridge {
             }
         })
 
+        root.put("clinicPlaybooks", JSONArray().apply {
+            state.clinicPlaybooks.forEach { pb ->
+                put(JSONObject().apply {
+                    put("clinic_id", pb.clinicId)
+                    put("door_codes", pb.doorCodes)
+                    put("parking_note", pb.parkingNote)
+                    put("provider_prefs", pb.providerPrefs)
+                    put("wifi_info", pb.wifiInfo)
+                    put("lunch_spot", pb.lunchSpot)
+                    put("notes", pb.notes)
+                    put("updated_at_ms", pb.updatedAt)
+                })
+            }
+        })
+
+        root.put("credentials", JSONArray().apply {
+            state.credentials.forEach { c ->
+                put(JSONObject().apply {
+                    put("id", c.id)
+                    put("title", c.title)
+                    put("category", c.category)
+                    put("credential_number", c.credentialNumber)
+                    put("expiration_date", c.expirationDateIso)
+                    put("ceu_earned", c.ceuEarned)
+                    put("ceu_target", c.ceuTarget)
+                    put("reference_url", c.referenceUrl)
+                    put("notes", c.notes)
+                })
+            }
+        })
+
+        root.put("commissionerLogs", JSONArray().apply {
+            state.commissionerLogs.forEach { l ->
+                put(JSONObject().apply {
+                    put("id", l.id)
+                    put("unit_name", l.unitName)
+                    put("contact_date", l.contactDateIso)
+                    put("touchpoint_type", l.touchpointType)
+                    put("health_status", l.healthStatus)
+                    put("notes", l.notes)
+                })
+            }
+        })
+
         return root.toString(2)
     }
 
@@ -728,6 +775,70 @@ object GoogleDeviceBridge {
                         clockOutEpochMs = o.optLong("clock_out_epoch_ms", 0L),
                         breakMinutes = o.optInt("break_minutes", 0),
                         breakStartEpochMs = o.optLong("break_start_epoch_ms", 0L),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("clinicPlaybooks")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val cid = o.optString("clinic_id")
+                if (cid.isBlank()) continue
+                dao.upsertClinicPlaybook(
+                    ClinicPlaybookEntity(
+                        clinicId = cid,
+                        doorCodes = o.optString("door_codes"),
+                        parkingNote = o.optString("parking_note"),
+                        providerPrefs = o.optString("provider_prefs"),
+                        wifiInfo = o.optString("wifi_info"),
+                        lunchSpot = o.optString("lunch_spot"),
+                        notes = o.optString("notes"),
+                        updatedAt = o.optLong("updated_at_ms", nowMs),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("credentials")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val title = o.optString("title")
+                if (id.isBlank() || title.isBlank()) continue
+                dao.upsertCredential(
+                    CredentialEntity(
+                        id = id,
+                        title = title,
+                        category = o.optString("category", "Clinical"),
+                        credentialNumber = o.optString("credential_number"),
+                        expirationDateIso = o.optString("expiration_date"),
+                        ceuEarned = o.optDouble("ceu_earned", 0.0),
+                        ceuTarget = o.optDouble("ceu_target", 0.0),
+                        referenceUrl = o.optString("reference_url"),
+                        notes = o.optString("notes"),
+                    )
+                )
+                importedItems++
+            }
+        }
+
+        root.optJSONArray("commissionerLogs")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val unitName = o.optString("unit_name")
+                if (id.isBlank() || unitName.isBlank()) continue
+                dao.upsertCommissionerLog(
+                    CommissionerLogEntity(
+                        id = id,
+                        unitName = unitName,
+                        contactDateIso = o.optString("contact_date"),
+                        touchpointType = o.optString("touchpoint_type", "Unit Visit"),
+                        healthStatus = o.optString("health_status", "Strong"),
                         notes = o.optString("notes"),
                     )
                 )

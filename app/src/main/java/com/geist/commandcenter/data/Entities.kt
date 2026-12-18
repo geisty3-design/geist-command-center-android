@@ -446,3 +446,47 @@ object TimeClockMath {
         date.minusDays((date.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
 }
 
+@Entity(tableName = "clinic_playbooks")
+data class ClinicPlaybookEntity(
+    @PrimaryKey val clinicId: String,
+    val doorCodes: String,
+    val parkingNote: String,
+    val providerPrefs: String,
+    val wifiInfo: String,
+    val lunchSpot: String,
+    val notes: String,
+    val updatedAt: Long,
+) {
+    val hasAnyContent: Boolean
+        get() = doorCodes.isNotBlank() ||
+            parkingNote.isNotBlank() ||
+            providerPrefs.isNotBlank() ||
+            wifiInfo.isNotBlank() ||
+            lunchSpot.isNotBlank() ||
+            notes.isNotBlank()
+}
+
+@Entity(tableName = "credentials_vault")
+data class CredentialEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val category: String, // Clinical | Scouting
+    val credentialNumber: String,
+    val expirationDateIso: String,
+    val ceuEarned: Double,
+    val ceuTarget: Double,
+    val referenceUrl: String,
+    val notes: String,
+)
+
+@Entity(tableName = "commissioner_logs")
+data class CommissionerLogEntity(
+    @PrimaryKey val id: String,
+    val unitName: String,
+    val contactDateIso: String,
+    val touchpointType: String,
+    val healthStatus: String,
+    val notes: String,
+)
+
+

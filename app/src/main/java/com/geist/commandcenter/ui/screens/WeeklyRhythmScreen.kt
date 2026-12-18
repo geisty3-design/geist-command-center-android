@@ -699,6 +699,17 @@ fun WeeklyRhythmScreen(
         }
 
         // =====================================================================
+        // 1B. LIVE BIRDSBORO COMMUTE WEATHER & HANDS-FREE VOICE BRIEFING
+        // =====================================================================
+        item {
+            MorningBriefingWeatherAndVoiceCard(
+                state = state,
+                viewModel = viewModel,
+                unifiedEvents = hubState.unifiedEvents,
+            )
+        }
+
+        // =====================================================================
         // 2. ANDROID 18 VERTICAL DATE PILL CALENDAR + MERGED DAY AGENDA
         // =====================================================================
         item {
@@ -1610,6 +1621,10 @@ fun WeeklyRhythmScreen(
                                                 )
                                             }
                                         }
+                                        CopyYptBlueCardButton(
+                                            progress = sp,
+                                            badge = badge,
+                                        )
                                     }
                                 }
                             }
@@ -1651,6 +1666,14 @@ fun WeeklyRhythmScreen(
                     }
                 }
             }
+        }
+
+        // Frontier District Unit Commissioner Touchpoint Log
+        item {
+            FrontierCommissionerBentoCard(
+                state = state,
+                viewModel = viewModel,
+            )
         }
     }
 

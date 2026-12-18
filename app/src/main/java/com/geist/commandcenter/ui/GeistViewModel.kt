@@ -12,8 +12,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.geist.commandcenter.BuildConfig
 import com.geist.commandcenter.data.ClinicEntity
+import com.geist.commandcenter.data.ClinicGeoRadar
+import com.geist.commandcenter.data.ClinicPlaybookEntity
+import com.geist.commandcenter.data.CommissionerLogEntity
 import com.geist.commandcenter.data.CommuteMath
 import com.geist.commandcenter.data.CouncilEventEntity
+import com.geist.commandcenter.data.CredentialEntity
 import com.geist.commandcenter.data.DowntimeGameEntity
 import com.geist.commandcenter.data.FamilyItemEntity
 import com.geist.commandcenter.data.GeistDatabase
@@ -21,6 +25,7 @@ import com.geist.commandcenter.data.GoogleAccountEntity
 import com.geist.commandcenter.data.JournalEntryEntity
 import com.geist.commandcenter.data.MbSessionEntity
 import com.geist.commandcenter.data.MeritBadgeEntity
+import com.geist.commandcenter.data.NearbyClinicMatch
 import com.geist.commandcenter.data.PhillyTeamEntity
 import com.geist.commandcenter.data.ScoutProgressEntity
 import com.geist.commandcenter.data.SeedData
@@ -34,6 +39,8 @@ import com.geist.commandcenter.data.WeeklyGuardrails
 import com.geist.commandcenter.autopilot.AutopilotEngine
 import com.geist.commandcenter.autopilot.GeistNotificationScheduler
 import com.geist.commandcenter.network.AppUpdater
+import com.geist.commandcenter.network.CommuteWeatherClient
+import com.geist.commandcenter.network.CommuteWeatherReport
 import com.geist.commandcenter.network.GmailMessageSummary
 import com.geist.commandcenter.network.GoogleDeviceBridge
 import com.geist.commandcenter.network.GoogleTaskSummary
@@ -42,6 +49,7 @@ import com.geist.commandcenter.network.PhillyLiveSync
 import com.geist.commandcenter.network.PixelGoogleCalendar
 import com.geist.commandcenter.network.ReleaseUpdateInfo
 import com.geist.commandcenter.network.UnifiedGoogleEvent
+import com.geist.commandcenter.widget.GeistCommandWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -75,6 +83,9 @@ data class GeistUiState(
     val phillyTeams: List<PhillyTeamEntity> = emptyList(),
     val googleAccounts: List<GoogleAccountEntity> = emptyList(),
     val timeEntries: List<TimeEntryEntity> = emptyList(),
+    val clinicPlaybooks: List<ClinicPlaybookEntity> = emptyList(),
+    val credentials: List<CredentialEntity> = emptyList(),
+    val commissionerLogs: List<CommissionerLogEntity> = emptyList(),
 )
 
 data class GoogleHubUiState(
@@ -118,7 +129,24 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     private val _googleHubState = MutableStateFlow(GoogleHubUiState())
     val googleHubState: StateFlow<GoogleHubUiState> = _phillyOrGoogleHubFlow()
 
+    private val _requestedTab = MutableStateFlow<String?>(null)
+    val requestedTab: StateFlow<String?> = _requestedTab.asStateFlow()
+
+    private val _weatherReport = MutableStateFlow<CommuteWeatherReport?>(null)
+    val weatherReport: StateFlow<CommuteWeatherReport?> = _weatherReport.asStateFlow()
+
+    private val _nearbyClinic = MutableStateFlow<NearbyClinicMatch?>(null)
+    val nearbyClinic: StateFlow<NearbyClinicMatch?> = _nearbyClinic.asStateFlow()
+
     private fun _phillyOrGoogleHubFlow(): StateFlow<GoogleHubUiState> = _googleHubState.asStateFlow()
+
+    fun requestNavigateTab(tabName: String) {
+        _requestedTab.value = tabName.uppercase()
+    }
+
+    fun consumeRequestedTab() {
+        _requestedTab.value = null
+    }
 
     companion object {
         const val DEFAULT_GOOGLE_ACCOUNT_EMAIL = "Geisty3@gmail.com"
@@ -130,8 +158,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             SeedData.populateIfEmpty(dao)
-            // Always upsert full clinic directory so upgrading installs receive all 51 locations
+            // Always upsert full clinic directory & default credential templates for upgrading installs
             dao.insertClinics(SeedData.clinics())
+            dao.insertCredentialsIgnore(SeedData.defaultCredentials())
             val bootSettings = dao.observeSettings().first().associate { it.key to it.value }
             if (bootSettings["googleOAuthClientId"].isNullOrBlank()) {
                 dao.upsertSetting(
@@ -179,15 +208,22 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             }
             seeded.value = true
 
-            // Schedule 15-minute hands-free background Autopilot JobService + notification channels
-            GeistNotificationScheduler.ensureChannels(getApplication())
-            GeistNotificationScheduler.schedulePeriodicAutopilotJob(getApplication())
+            // Sync active Time Clock Lock-Screen notification & Pixel Home-Screen Widget
+            val appCtx = getApplication<Application>()
+            GeistNotificationScheduler.ensureChannels(appCtx)
+            GeistNotificationScheduler.schedulePeriodicAutopilotJob(appCtx)
+            val bootActive = dao.getActiveTimeEntry()
+            val bootClinics = dao.observeClinics().first().associateBy { it.id }
+            val bootLoc = if (bootActive?.clinicId == "admin") "Admin" else bootClinics[bootActive?.clinicId]?.name ?: bootActive?.clinicId.orEmpty()
+            GeistNotificationScheduler.syncActiveTimeClockNotification(appCtx, bootActive, bootLoc)
+            GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
 
-            // Auto-sync live Philly scoreboard in background when online
+            // Auto-sync live Philly scoreboard & Birdsboro commute weather in background when online
             refreshPhillyScoresLive(silent = true)
+            refreshCommuteWeather()
 
             // Sync chosen Google accounts & run Hands-Free Autopilot pass
-            refreshAllGoogleServices(getApplication(), silent = true)
+            refreshAllGoogleServices(appCtx, silent = true)
 
             // Auto-check GitHub Releases on startup
             val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
@@ -319,12 +355,21 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         Tuple5(family, journal, games, teams, gAccounts)
     }
 
+    private val corePart4 = combine(
+        dao.observeTimeEntries(),
+        dao.observeClinicPlaybooks(),
+        dao.observeCredentials(),
+        dao.observeCommissionerLogs(),
+    ) { timeEntries, playbooks, creds, commLogs ->
+        Tuple4(timeEntries, playbooks, creds, commLogs)
+    }
+
     val uiState: StateFlow<GeistUiState> = combine(
         corePart1,
         corePart2,
         corePart3,
-        dao.observeTimeEntries(),
-    ) { p1, p2, p3, timeEntries ->
+        corePart4,
+    ) { p1, p2, p3, p4 ->
         GeistUiState(
             isReady = p1.first,
             settings = p1.second,
@@ -341,7 +386,10 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             downtimeGames = p3.third,
             phillyTeams = p3.fourth,
             googleAccounts = p3.fifth,
-            timeEntries = timeEntries,
+            timeEntries = p4.first,
+            clinicPlaybooks = p4.second,
+            credentials = p4.third,
+            commissionerLogs = p4.fourth,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GeistUiState())
 
@@ -1732,20 +1780,21 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             val nowMs = System.currentTimeMillis()
             val todayIso = LocalDate.now().toString()
             val nowHhMm = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-            dao.upsertTimeEntry(
-                TimeEntryEntity(
-                    id = UUID.randomUUID().toString(),
-                    dateIso = todayIso,
-                    clinicId = clinicId.ifBlank { "exeter" },
-                    clockInTime = nowHhMm,
-                    clockOutTime = "",
-                    clockInEpochMs = nowMs,
-                    clockOutEpochMs = 0L,
-                    breakMinutes = 0,
-                    breakStartEpochMs = 0L,
-                    notes = notes.trim(),
-                )
+            val cid = clinicId.ifBlank { "exeter" }
+            val created = TimeEntryEntity(
+                id = UUID.randomUUID().toString(),
+                dateIso = todayIso,
+                clinicId = cid,
+                clockInTime = nowHhMm,
+                clockOutTime = "",
+                clockInEpochMs = nowMs,
+                clockOutEpochMs = 0L,
+                breakMinutes = 0,
+                breakStartEpochMs = 0L,
+                notes = notes.trim(),
             )
+            dao.upsertTimeEntry(created)
+            syncWidgetAndClockNotificationInternal(created)
             scheduleAutoDriveBackup()
         }
     }
@@ -1755,17 +1804,17 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             val entry = dao.getTimeEntryById(entryId) ?: return@launch
             if (!entry.isActive) return@launch
             val nowMs = System.currentTimeMillis()
-            if (entry.breakStartEpochMs > 0L) {
+            val updated = if (entry.breakStartEpochMs > 0L) {
                 val addedMin = (((nowMs - entry.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
-                dao.upsertTimeEntry(
-                    entry.copy(
-                        breakMinutes = entry.breakMinutes + addedMin,
-                        breakStartEpochMs = 0L,
-                    )
+                entry.copy(
+                    breakMinutes = entry.breakMinutes + addedMin,
+                    breakStartEpochMs = 0L,
                 )
             } else {
-                dao.upsertTimeEntry(entry.copy(breakStartEpochMs = nowMs))
+                entry.copy(breakStartEpochMs = nowMs)
             }
+            dao.upsertTimeEntry(updated)
+            syncWidgetAndClockNotificationInternal(updated)
             scheduleAutoDriveBackup()
         }
     }
@@ -1774,7 +1823,11 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val entry = dao.getTimeEntryById(entryId) ?: return@launch
             val nextBreak = (entry.breakMinutes + deltaMinutes).coerceAtLeast(0)
-            dao.upsertTimeEntry(entry.copy(breakMinutes = nextBreak))
+            val updated = entry.copy(breakMinutes = nextBreak)
+            dao.upsertTimeEntry(updated)
+            if (updated.isActive) {
+                syncWidgetAndClockNotificationInternal(updated)
+            }
             scheduleAutoDriveBackup()
         }
     }
@@ -1803,6 +1856,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 notes = finalNotes,
             )
             dao.upsertTimeEntry(completed)
+            syncWidgetAndClockNotificationInternal(null)
 
             if (alsoApplyClinicMileage && completed.clinicId != "admin") {
                 val allShifts = dao.observeShifts().first()
@@ -1852,6 +1906,19 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun syncWidgetAndClockNotificationInternal(activeEntry: TimeEntryEntity?) {
+        val appCtx = getApplication<Application>()
+        val locName = if (activeEntry == null) {
+            ""
+        } else if (activeEntry.clinicId == "admin") {
+            "Admin"
+        } else {
+            dao.observeClinics().first().firstOrNull { it.id == activeEntry.clinicId }?.name ?: activeEntry.clinicId
+        }
+        GeistNotificationScheduler.syncActiveTimeClockNotification(appCtx, activeEntry, locName)
+        GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
+    }
+
     fun saveManualTimeEntry(
         existingId: String? = null,
         dateIso: String,
@@ -1887,6 +1954,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     notes = notes.trim(),
                 )
             )
+            syncWidgetAndClockNotificationInternal(dao.getActiveTimeEntry())
             scheduleAutoDriveBackup()
         }
     }
@@ -1894,10 +1962,157 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteTimeEntry(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.deleteTimeEntry(id)
+            syncWidgetAndClockNotificationInternal(dao.getActiveTimeEntry())
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    // =========================================================================
+    // Module 7: Live Commute Weather, GPS Clinic Radar, Site Playbooks,
+    // Credentials/CEUs & Frontier District Unit Commissioner Log
+    // =========================================================================
+
+    fun refreshCommuteWeather(overrideClinicId: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val todayIso = LocalDate.now().toString()
+            val shifts = dao.observeShifts().first()
+            val clinics = dao.observeClinics().first()
+            val active = dao.getActiveTimeEntry()
+            val targetId = overrideClinicId
+                ?: active?.clinicId
+                ?: shifts.firstOrNull { it.dateIso == todayIso }?.clinicId
+                ?: shifts.filter { it.dateIso >= todayIso }.minByOrNull { it.dateIso }?.clinicId
+            val targetName = clinics.firstOrNull { it.id == targetId }?.name
+            val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+            val report = CommuteWeatherClient.fetchCommuteWeather(targetId, targetName, stamp)
+            if (report != null) {
+                _weatherReport.value = report
+            }
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    fun checkGpsNearestClinic(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!hasFine && !hasCoarse) return@launch
+
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return@launch
+            val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
+            val bestLoc = providers
+                .mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+                .maxByOrNull { it.time }
+                ?: return@launch
+
+            val clinics = dao.observeClinics().first()
+            _nearbyClinic.value = ClinicGeoRadar.findNearestClinic(bestLoc.latitude, bestLoc.longitude, clinics)
+        }
+    }
+
+    fun saveClinicPlaybook(
+        clinicId: String,
+        doorCodes: String,
+        parkingNote: String,
+        providerPrefs: String,
+        wifiInfo: String,
+        lunchSpot: String,
+        notes: String,
+    ) {
+        if (clinicId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertClinicPlaybook(
+                ClinicPlaybookEntity(
+                    clinicId = clinicId,
+                    doorCodes = doorCodes.trim(),
+                    parkingNote = parkingNote.trim(),
+                    providerPrefs = providerPrefs.trim(),
+                    wifiInfo = wifiInfo.trim(),
+                    lunchSpot = lunchSpot.trim(),
+                    notes = notes.trim(),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun saveCredential(
+        id: String? = null,
+        title: String,
+        category: String,
+        credentialNumber: String,
+        expirationDateIso: String,
+        ceuEarned: Double,
+        ceuTarget: Double,
+        referenceUrl: String,
+        notes: String,
+    ) {
+        if (title.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertCredential(
+                CredentialEntity(
+                    id = id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+                    title = title.trim(),
+                    category = category.ifBlank { "Clinical" },
+                    credentialNumber = credentialNumber.trim(),
+                    expirationDateIso = expirationDateIso.trim(),
+                    ceuEarned = ceuEarned.coerceAtLeast(0.0),
+                    ceuTarget = ceuTarget.coerceAtLeast(0.0),
+                    referenceUrl = referenceUrl.trim(),
+                    notes = notes.trim(),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun deleteCredential(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteCredential(id)
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun saveCommissionerLog(
+        id: String? = null,
+        unitName: String,
+        contactDateIso: String,
+        touchpointType: String,
+        healthStatus: String,
+        notes: String,
+    ) {
+        if (unitName.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertCommissionerLog(
+                CommissionerLogEntity(
+                    id = id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+                    unitName = unitName.trim(),
+                    contactDateIso = contactDateIso.trim().ifBlank { LocalDate.now().toString() },
+                    touchpointType = touchpointType.ifBlank { "Unit Visit" },
+                    healthStatus = healthStatus.ifBlank { "Strong" },
+                    notes = notes.trim(),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun deleteCommissionerLog(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteCommissionerLog(id)
             scheduleAutoDriveBackup()
         }
     }
 }
 
+private data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
+
 

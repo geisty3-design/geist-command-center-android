@@ -189,5 +189,36 @@ interface GeistDao {
 
     @Query("DELETE FROM time_entries WHERE id = :id")
     suspend fun deleteTimeEntry(id: String)
+
+    // Clinic Site Playbooks (Per-Office Field Guide)
+    @Query("SELECT * FROM clinic_playbooks")
+    fun observeClinicPlaybooks(): Flow<List<ClinicPlaybookEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertClinicPlaybook(playbook: ClinicPlaybookEntity)
+
+    // Credentials, YPT & CEU Renewal Vault
+    @Query("SELECT * FROM credentials_vault ORDER BY category ASC, title ASC")
+    fun observeCredentials(): Flow<List<CredentialEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCredentialsIgnore(items: List<CredentialEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCredential(item: CredentialEntity)
+
+    @Query("DELETE FROM credentials_vault WHERE id = :id")
+    suspend fun deleteCredential(id: String)
+
+    // Frontier District Unit Commissioner Touchpoint Log
+    @Query("SELECT * FROM commissioner_logs ORDER BY contactDateIso DESC, id DESC")
+    fun observeCommissionerLogs(): Flow<List<CommissionerLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCommissionerLog(log: CommissionerLogEntity)
+
+    @Query("DELETE FROM commissioner_logs WHERE id = :id")
+    suspend fun deleteCommissionerLog(id: String)
 }
+
 

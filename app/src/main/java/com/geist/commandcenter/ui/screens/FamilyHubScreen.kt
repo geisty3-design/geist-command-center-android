@@ -126,6 +126,13 @@ fun FamilyHubScreen(
             )
         }
 
+        // Offline BICYFL Football Scoreboard & Chase/Aubree Baseball/Softball Counter
+        if (laneFilter == "all" || laneFilter == "football" || laneFilter == "chase" || laneFilter == "aubree") {
+            item {
+                BicyflAndDiamondSidelineCard(viewModel = viewModel)
+            }
+        }
+
         // Danny Catch-Up Bento Banner
         item {
             BentoCard(

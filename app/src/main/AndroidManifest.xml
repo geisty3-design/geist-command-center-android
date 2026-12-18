@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Network access for GitHub Release updates, live Philly scores, and Google APIs -->
+    <!-- Network access for GitHub Release updates, live Philly scores, NOAA/Open-Meteo commute weather, and Google APIs -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -9,7 +9,11 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
-    <!-- Hands-Free Autopilot notifications (Leave-By commute alerts & Anchor reminders) + background scheduler -->
+    <!-- Optional on-demand GPS check for 51-clinic arrival/departure Time Clock prompts -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Hands-Free Autopilot notifications, ongoing Lock-Screen Time Clock timer, & boot scheduler -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -36,7 +40,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- OAuth 2.0 callback for multi-account Google Workspace APIs (Gmail, Drive, Calendar) -->
+            <!-- OAuth 2.0 callback & Quick Tab Deep-Links (Widget / Shortcuts / Notifications) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -44,6 +48,10 @@
                 <data android:scheme="com.geist.commandcenter" />
                 <data android:scheme="com.googleusercontent.apps.1060786127983-2prq4en2t2613hntap74nt1k1du98grq" />
             </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <service
@@ -58,7 +66,23 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="com.geist.commandcenter.ACTION_LEAVE_BY_ALERT" />
                 <action android:name="com.geist.commandcenter.ACTION_ANCHOR_REMINDER" />
+                <action android:name="com.geist.commandcenter.ACTION_CLOCK_IN" />
+                <action android:name="com.geist.commandcenter.ACTION_CLOCK_TOGGLE_BREAK" />
+                <action android:name="com.geist.commandcenter.ACTION_CLOCK_OUT" />
             </intent-filter>
+        </receiver>
+
+        <!-- Pixel Home-Screen Glance & 1-Tap Time Clock Widget -->
+        <receiver
+            android:name=".widget.GeistCommandWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/geist_widget_info" />
         </receiver>
 
         <provider

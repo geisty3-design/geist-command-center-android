@@ -1222,6 +1222,25 @@ fun ClinicCommuteScreen(
                 }
             }
         }
+
+        // Per-Clinic Site Playbook & Night-Before Shift Pack Readiness
+        item {
+            val activePb = state.clinicPlaybooks.firstOrNull { it.clinicId == selectedClinic?.id }
+            ClinicSitePlaybookAndGearCard(
+                selectedClinic = selectedClinic,
+                playbook = activePb,
+                settings = state.settings,
+                viewModel = viewModel,
+            )
+        }
+
+        // CCMA, BLS/CPR, Scouting America YPT & CEU Renewal Vault
+        item {
+            CredentialsAndCeuVaultCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
     }
 
     if (showServiceDialog && activeVehicle != null) {

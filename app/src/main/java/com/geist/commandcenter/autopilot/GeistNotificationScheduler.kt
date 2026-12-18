@@ -27,10 +27,13 @@ import com.geist.commandcenter.data.GeistDatabase
 import com.geist.commandcenter.data.JournalEntryEntity
 import com.geist.commandcenter.data.SettingEntity
 import com.geist.commandcenter.data.ShiftEntity
+import com.geist.commandcenter.data.TimeClockMath
+import com.geist.commandcenter.data.TimeEntryEntity
 import com.geist.commandcenter.network.GmailMessageSummary
 import com.geist.commandcenter.network.GoogleDeviceBridge
 import com.geist.commandcenter.network.GoogleWorkspaceRestClient
 import com.geist.commandcenter.network.UnifiedGoogleEvent
+import com.geist.commandcenter.widget.GeistCommandWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,15 +44,21 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 object GeistNotificationScheduler {
     const val CHANNEL_COMMUTE = "geist_commute_alerts"
     const val CHANNEL_ANCHOR = "geist_anchor_reminders"
+    const val CHANNEL_TIME_CLOCK = "geist_active_time_clock"
 
     const val ACTION_LEAVE_BY = "com.geist.commandcenter.ACTION_LEAVE_BY_ALERT"
     const val ACTION_ANCHOR = "com.geist.commandcenter.ACTION_ANCHOR_REMINDER"
+    const val ACTION_CLOCK_IN = "com.geist.commandcenter.ACTION_CLOCK_IN"
+    const val ACTION_CLOCK_TOGGLE_BREAK = "com.geist.commandcenter.ACTION_CLOCK_TOGGLE_BREAK"
+    const val ACTION_CLOCK_OUT = "com.geist.commandcenter.ACTION_CLOCK_OUT"
 
     private const val AUTOPILOT_JOB_ID = 19508
+    private const val ACTIVE_CLOCK_NOTIF_ID = 9191
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -67,8 +76,17 @@ object GeistNotificationScheduler {
         ).apply {
             description = "Gentle daily Morning Anchor & Evening Reflection check-ins"
         }
+        val clockChannel = NotificationChannel(
+            CHANNEL_TIME_CLOCK,
+            "Active Shift Lock-Screen Timer",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Live silent shift timer with Start/End Break and Clock Out controls while clocked in"
+            setShowBadge(false)
+        }
         nm.createNotificationChannel(commuteChannel)
         nm.createNotificationChannel(anchorChannel)
+        nm.createNotificationChannel(clockChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -80,6 +98,94 @@ object GeistNotificationScheduler {
         }
     }
 
+    fun syncActiveTimeClockNotification(
+        context: Context,
+        activeEntry: TimeEntryEntity?,
+        clinicName: String,
+    ) {
+        ensureChannels(context)
+        val nm = NotificationManagerCompat.from(context)
+        if (activeEntry == null || !activeEntry.isActive) {
+            runCatching { nm.cancel(ACTIVE_CLOCK_NOTIF_ID) }
+            return
+        }
+        if (!hasNotificationPermission(context)) return
+
+        val nowMs = System.currentTimeMillis()
+        val netSec = TimeClockMath.netWorkedSeconds(activeEntry, nowMs)
+        val brkMin = TimeClockMath.totalBreakMinutes(activeEntry, nowMs)
+
+        val openClockIntent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("com.geist.commandcenter://tab/CLOCK")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPi = PendingIntent.getActivity(
+            context,
+            9190,
+            openClockIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val breakIntent = Intent(context, GeistAlarmReceiver::class.java).apply {
+            action = ACTION_CLOCK_TOGGLE_BREAK
+            putExtra("entryId", activeEntry.id)
+        }
+        val breakPi = PendingIntent.getBroadcast(
+            context,
+            9192,
+            breakIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val outIntent = Intent(context, GeistAlarmReceiver::class.java).apply {
+            action = ACTION_CLOCK_OUT
+            putExtra("entryId", activeEntry.id)
+        }
+        val outPi = PendingIntent.getBroadcast(
+            context,
+            9193,
+            outIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val title = if (activeEntry.isOnBreak) {
+            "⏸ On Lunch / Break · $clinicName"
+        } else {
+            "● Clocked In · $clinicName"
+        }
+        val subtitle = if (activeEntry.isOnBreak) {
+            "Net worked: ${TimeClockMath.formatHhMmSs(netSec)} · Break ${brkMin}m · Tap Resume when back"
+        } else {
+            "Clocked in at ${CommuteMath.formatTime12h(activeEntry.clockInTime)}${if (brkMin > 0) " · Break ${brkMin}m" else ""}"
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_TIME_CLOCK)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(contentPi)
+            .addAction(
+                0,
+                if (activeEntry.isOnBreak) "End Break" else "Start Break",
+                breakPi,
+            )
+            .addAction(0, "Clock Out", outPi)
+
+        if (!activeEntry.isOnBreak) {
+            builder.setWhen(nowMs - (netSec * 1000L))
+            builder.setUsesChronometer(true)
+        } else {
+            builder.setUsesChronometer(false)
+        }
+
+        runCatching { nm.notify(ACTIVE_CLOCK_NOTIF_ID, builder.build()) }
+    }
+
     fun schedulePeriodicAutopilotJob(context: Context) {
         val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
         if (scheduler.allPendingJobs.any { it.id == AUTOPILOT_JOB_ID }) return
@@ -87,7 +193,7 @@ object GeistNotificationScheduler {
             AUTOPILOT_JOB_ID,
             ComponentName(context, GeistAutopilotJobService::class.java),
         )
-            .setPeriodic(15 * 60 * 1000L) // Every 15 minutes (Android minimum periodic interval)
+            .setPeriodic(15 * 60 * 1000L)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .build()
         runCatching { scheduler.schedule(jobInfo) }
@@ -101,6 +207,7 @@ object GeistNotificationScheduler {
         settings: Map<String, String>,
     ) {
         ensureChannels(context)
+        GeistCommandWidgetProvider.refreshAllWidgets(context)
         val alertsEnabled = settings["autopilotNotificationsEnabled"] != "false"
         if (!alertsEnabled) return
 
@@ -111,7 +218,6 @@ object GeistNotificationScheduler {
         val deduct = settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
         val rate = settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
 
-        // 1. Schedule Leave-By Commute Alerts (15 minutes prior to leaveBy) for upcoming 14 days of shifts
         val today = LocalDate.now()
         shifts.filter { it.dateIso >= today.toString() && it.dateIso <= today.plusDays(14).toString() }
             .forEach { shift ->
@@ -130,73 +236,68 @@ object GeistNotificationScheduler {
                     putExtra("title", "Leave by ${CommuteMath.formatTime12h(shift.leaveBy)} for $cName")
                     putExtra(
                         "body",
-                        "Shift starts ${CommuteMath.formatTime12h(shift.startTime)} · ${clinic?.estDriveMinutes ?: 20}m drive · Net reimb: $payout",
+                        "Depart Birdsboro (19508) in 15 min for your ${CommuteMath.formatTime12h(shift.startTime)} shift (${shift.roundTripMiles} mi RT · Reimb $payout).",
                     )
                 }
-                val reqCode = ("shift:${shift.id}").hashCode()
+                val reqCode = ("leave_" + shift.id).hashCode()
                 val pi = PendingIntent.getBroadcast(
                     context,
                     reqCode,
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                // 5-minute window alarm requires zero exact-alarm special permission on Android 14–18
                 runCatching {
-                    alarmManager.setWindow(AlarmManager.RTC_WAKEUP, triggerAt, 5 * 60 * 1000L, pi)
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
                 }
             }
 
-        // 2. Schedule next Morning Anchor (7:00 AM) and Evening Reflection (8:30 PM)
         val todayStr = today.toString()
         val hasMorningToday = journalEntries.any { it.entryDateIso == todayStr && it.mode == "morning" }
-        val hasEveningToday = journalEntries.any { it.entryDateIso == todayStr && it.mode == "evening" }
-
-        val morningTargetDate = if (!hasMorningToday && LocalTime.now().isBefore(LocalTime.of(7, 0))) today else today.plusDays(1)
-        val morningTrigger = LocalDateTime.of(morningTargetDate, LocalTime.of(7, 0)).atZone(zone).toInstant().toEpochMilli()
-        scheduleAnchorWindow(
-            context = context,
-            alarmManager = alarmManager,
-            reqCode = 7001,
-            triggerAt = morningTrigger,
-            title = "Morning Anchor Ready",
-            body = "Take 2 quiet minutes for your 5 Morning Anchor prompts & check today's command briefing.",
-        )
-
-        val eveningTargetDate = if (!hasEveningToday && LocalTime.now().isBefore(LocalTime.of(20, 30))) today else today.plusDays(1)
-        val eveningTrigger = LocalDateTime.of(eveningTargetDate, LocalTime.of(20, 30)).atZone(zone).toInstant().toEpochMilli()
-        scheduleAnchorWindow(
-            context = context,
-            alarmManager = alarmManager,
-            reqCode = 20301,
-            triggerAt = eveningTrigger,
-            title = "Evening Reflection Check-In",
-            body = "Close out the day with your 5 Evening Reflection prompts & keep your streak going.",
-        )
-    }
-
-    private fun scheduleAnchorWindow(
-        context: Context,
-        alarmManager: AlarmManager,
-        reqCode: Int,
-        triggerAt: Long,
-        title: String,
-        body: String,
-    ) {
-        if (triggerAt <= System.currentTimeMillis()) return
-        val intent = Intent(context, GeistAlarmReceiver::class.java).apply {
-            action = ACTION_ANCHOR
-            putExtra("reqCode", reqCode)
-            putExtra("title", title)
-            putExtra("body", body)
+        val morningTargetDate = if (hasMorningToday || LocalTime.now().isAfter(LocalTime.of(7, 15))) {
+            today.plusDays(1)
+        } else {
+            today
         }
-        val pi = PendingIntent.getBroadcast(
-            context,
-            reqCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        runCatching {
-            alarmManager.setWindow(AlarmManager.RTC_WAKEUP, triggerAt, 10 * 60 * 1000L, pi)
+        val morningTrigger = LocalDateTime.of(morningTargetDate, LocalTime.of(7, 15))
+            .atZone(zone).toInstant().toEpochMilli()
+        if (morningTrigger > nowMillis) {
+            val mIntent = Intent(context, GeistAlarmReceiver::class.java).apply {
+                action = ACTION_ANCHOR
+                putExtra("title", "Morning Anchor Ready")
+                putExtra("body", "Take 60 seconds for your 5 Morning Anchor prompts before starting the day.")
+                putExtra("reqCode", 7001)
+            }
+            val mPi = PendingIntent.getBroadcast(
+                context,
+                7001,
+                mIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            runCatching { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, morningTrigger, mPi) }
+        }
+
+        val hasEveningToday = journalEntries.any { it.entryDateIso == todayStr && it.mode == "evening" }
+        val eveningTargetDate = if (hasEveningToday || LocalTime.now().isAfter(LocalTime.of(20, 30))) {
+            today.plusDays(1)
+        } else {
+            today
+        }
+        val eveningTrigger = LocalDateTime.of(eveningTargetDate, LocalTime.of(20, 30))
+            .atZone(zone).toInstant().toEpochMilli()
+        if (eveningTrigger > nowMillis) {
+            val eIntent = Intent(context, GeistAlarmReceiver::class.java).apply {
+                action = ACTION_ANCHOR
+                putExtra("title", "Evening Reflection Check-In")
+                putExtra("body", "Close out today with your 5 Evening Reflection prompts and keep your streak alive.")
+                putExtra("reqCode", 7002)
+            }
+            val ePi = PendingIntent.getBroadcast(
+                context,
+                7002,
+                eIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            runCatching { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, eveningTrigger, ePi) }
         }
     }
 }
@@ -216,7 +317,90 @@ class GeistAlarmReceiver : BroadcastReceiver() {
                     val clinics = dao.observeClinics().first()
                     val journal = dao.observeJournalEntries().first()
                     val settings = dao.observeSettings().first().associate { it.key to it.value }
+                    val active = dao.getActiveTimeEntry()
+                    val locName = if (active?.clinicId == "admin") {
+                        "Admin"
+                    } else {
+                        clinics.firstOrNull { it.id == active?.clinicId }?.name ?: active?.clinicId.orEmpty()
+                    }
+                    GeistNotificationScheduler.syncActiveTimeClockNotification(context, active, locName)
                     GeistNotificationScheduler.refreshSmartAlarms(context, shifts, clinics, journal, settings)
+                }
+                pending.finish()
+            }
+            return
+        }
+
+        // Direct Time Clock actions from Pixel Home-Screen Widget or Lock-Screen Notification
+        if (action == GeistNotificationScheduler.ACTION_CLOCK_IN ||
+            action == GeistNotificationScheduler.ACTION_CLOCK_TOGGLE_BREAK ||
+            action == GeistNotificationScheduler.ACTION_CLOCK_OUT
+        ) {
+            val pending = goAsync()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching {
+                    val dao = GeistDatabase.getInstance(context).dao()
+                    val clinics = dao.observeClinics().first().associateBy { it.id }
+                    val nowMs = System.currentTimeMillis()
+                    val nowHhMm = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+
+                    when (action) {
+                        GeistNotificationScheduler.ACTION_CLOCK_IN -> {
+                            if (dao.getActiveTimeEntry() == null) {
+                                val cid = intent?.getStringExtra("clinicId")?.ifBlank { "exeter" } ?: "exeter"
+                                val created = TimeEntryEntity(
+                                    id = UUID.randomUUID().toString(),
+                                    dateIso = LocalDate.now().toString(),
+                                    clinicId = cid,
+                                    clockInTime = nowHhMm,
+                                    clockOutTime = "",
+                                    clockInEpochMs = nowMs,
+                                    clockOutEpochMs = 0L,
+                                    breakMinutes = 0,
+                                    breakStartEpochMs = 0L,
+                                    notes = "Clocked in from Pixel Widget",
+                                )
+                                dao.upsertTimeEntry(created)
+                                val locName = if (cid == "admin") "Admin" else clinics[cid]?.name ?: cid
+                                GeistNotificationScheduler.syncActiveTimeClockNotification(context, created, locName)
+                            }
+                        }
+                        GeistNotificationScheduler.ACTION_CLOCK_TOGGLE_BREAK -> {
+                            val target = intent?.getStringExtra("entryId")?.let { dao.getTimeEntryById(it) }
+                                ?: dao.getActiveTimeEntry()
+                            if (target != null && target.isActive) {
+                                val updated = if (target.breakStartEpochMs > 0L) {
+                                    val added = (((nowMs - target.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+                                    target.copy(breakMinutes = target.breakMinutes + added, breakStartEpochMs = 0L)
+                                } else {
+                                    target.copy(breakStartEpochMs = nowMs)
+                                }
+                                dao.upsertTimeEntry(updated)
+                                val locName = if (updated.clinicId == "admin") "Admin" else clinics[updated.clinicId]?.name ?: updated.clinicId
+                                GeistNotificationScheduler.syncActiveTimeClockNotification(context, updated, locName)
+                            }
+                        }
+                        GeistNotificationScheduler.ACTION_CLOCK_OUT -> {
+                            val target = intent?.getStringExtra("entryId")?.let { dao.getTimeEntryById(it) }
+                                ?: dao.getActiveTimeEntry()
+                            if (target != null && target.isActive) {
+                                val extraBreak = if (target.breakStartEpochMs > 0L && nowMs > target.breakStartEpochMs) {
+                                    (((nowMs - target.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+                                } else {
+                                    0
+                                }
+                                val completed = target.copy(
+                                    clockOutTime = nowHhMm,
+                                    clockOutEpochMs = nowMs,
+                                    breakMinutes = target.breakMinutes + extraBreak,
+                                    breakStartEpochMs = 0L,
+                                )
+                                dao.upsertTimeEntry(completed)
+                                GeistNotificationScheduler.syncActiveTimeClockNotification(context, null, "")
+                            }
+                        }
+                    }
+                    GeistCommandWidgetProvider.refreshAllWidgets(context)
                 }
                 pending.finish()
             }
@@ -303,7 +487,6 @@ class GeistAutopilotJobService : JobService() {
 
                     val summary = AutopilotEngine.runFullCycle(dao, events, gmail)
 
-                    // Hands-free Drive cloud backup if anything changed or persisted Drive target exists
                     if (summary.totalActions > 0) {
                         val persistedUri = settings["persistedDriveUri"].orEmpty()
                         if (persistedUri.isNotBlank()) {
@@ -324,6 +507,10 @@ class GeistAutopilotJobService : JobService() {
                                     downtimeGames = dao.observeDowntimeGames().first(),
                                     phillyTeams = dao.observePhillyTeams().first(),
                                     googleAccounts = dao.getAllGoogleAccounts(),
+                                    timeEntries = dao.observeTimeEntries().first(),
+                                    clinicPlaybooks = dao.observeClinicPlaybooks().first(),
+                                    credentials = dao.observeCredentials().first(),
+                                    commissionerLogs = dao.observeCommissionerLogs().first(),
                                 )
                                 val payload = GoogleDeviceBridge.exportUniversalSyncJson(stateSnap)
                                 appCtx.contentResolver.openOutputStream(Uri.parse(persistedUri), "wt")?.use {
@@ -343,6 +530,7 @@ class GeistAutopilotJobService : JobService() {
                         settings = settings,
                     )
                 }
+                GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
             }
             jobFinished(params, false)
         }

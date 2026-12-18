@@ -24,8 +24,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PhillyTeamEntity::class,
         GoogleAccountEntity::class,
         TimeEntryEntity::class,
+        ClinicPlaybookEntity::class,
+        CredentialEntity::class,
+        CommissionerLogEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class GeistDatabase : RoomDatabase() {
@@ -83,6 +86,52 @@ abstract class GeistDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS clinic_playbooks (
+                        clinicId TEXT NOT NULL PRIMARY KEY,
+                        doorCodes TEXT NOT NULL,
+                        parkingNote TEXT NOT NULL,
+                        providerPrefs TEXT NOT NULL,
+                        wifiInfo TEXT NOT NULL,
+                        lunchSpot TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS credentials_vault (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        credentialNumber TEXT NOT NULL,
+                        expirationDateIso TEXT NOT NULL,
+                        ceuEarned REAL NOT NULL,
+                        ceuTarget REAL NOT NULL,
+                        referenceUrl TEXT NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS commissioner_logs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        unitName TEXT NOT NULL,
+                        contactDateIso TEXT NOT NULL,
+                        touchpointType TEXT NOT NULL,
+                        healthStatus TEXT NOT NULL,
+                        notes TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: GeistDatabase? = null
 
@@ -93,7 +142,7 @@ abstract class GeistDatabase : RoomDatabase() {
                     GeistDatabase::class.java,
                     "geist_command_center.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

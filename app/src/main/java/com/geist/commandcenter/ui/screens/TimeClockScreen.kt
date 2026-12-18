@@ -518,6 +518,42 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
+        // 1B. GPS CLINIC ARRIVAL / DEPARTURE RADAR & ACTIVE SITE PLAYBOOK
+        // =====================================================================
+        item {
+            GpsClinicRadarCard(
+                state = state,
+                viewModel = viewModel,
+                activeEntry = activeEntry,
+                onSelectClinicAndClockIn = { cid ->
+                    selectedClinicId = cid
+                    viewModel.clockIn(clinicId = cid, notes = "GPS Arrival Clock-In")
+                },
+                onPromptClockOut = {
+                    if (activeEntry != null) {
+                        viewModel.clockOut(
+                            entryId = activeEntry.id,
+                            notesOverride = punchNotes,
+                            alsoApplyClinicMileage = autoApplyMileageOnOut,
+                        )
+                    }
+                },
+            )
+        }
+
+        item {
+            val focusClinicId = activeEntry?.clinicId ?: selectedClinicId
+            val focusClinic = clinicMap[focusClinicId]
+            val focusPlaybook = state.clinicPlaybooks.firstOrNull { it.clinicId == focusClinicId }
+            ClinicSitePlaybookAndGearCard(
+                selectedClinic = focusClinic,
+                playbook = focusPlaybook,
+                settings = state.settings,
+                viewModel = viewModel,
+            )
+        }
+
+        // =====================================================================
         // 2. WEEKLY / PAY-PERIOD HOURS & 40-HOUR OVERTIME TRACKER
         // =====================================================================
         item {
@@ -713,6 +749,27 @@ fun TimeClockScreen(
                     }
                 }
             }
+        }
+
+        // =====================================================================
+        // 2B. PAYCHECK & MILEAGE EXPENSE AUDIT + 1-TAP CSV EXPORT
+        // =====================================================================
+        item {
+            val (sStart, sEnd) = when (summaryScope) {
+                "week" -> mondayThisWeek.toString() to sundayThisWeek.toString()
+                "pay14" -> pay14Start.toString() to todayIso
+                "month" -> "$currentMonthPrefix-01" to "$currentMonthPrefix-31"
+                else -> null to null
+            }
+            PaycheckAndCsvExportBentoCard(
+                scopedEntries = scopedEntries,
+                scopedRegularHours = scopedRegularHours,
+                scopedOvertimeHours = scopedOvertimeHours,
+                state = state,
+                viewModel = viewModel,
+                scopeStartIso = sStart,
+                scopeEndIso = sEnd,
+            )
         }
 
         // =====================================================================

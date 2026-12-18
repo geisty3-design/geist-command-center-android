@@ -2,6 +2,7 @@ package com.geist.commandcenter
 
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,10 +20,22 @@ import com.geist.commandcenter.ui.theme.GeistCommandCenterTheme
 class MainActivity : ComponentActivity() {
     private val vm: GeistViewModel by viewModels()
 
+    private fun handleDeepLinkOrOAuth(uri: Uri?) {
+        if (uri == null) return
+        if (uri.scheme == "com.geist.commandcenter" && uri.host == "tab") {
+            val tabName = uri.lastPathSegment.orEmpty()
+            if (tabName.isNotBlank()) {
+                vm.requestNavigateTab(tabName)
+            }
+            return
+        }
+        vm.handleOAuthRedirectUri(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        vm.handleOAuthRedirectUri(intent?.data)
+        handleDeepLinkOrOAuth(intent?.data)
         if (intent?.data?.scheme == "com.geist.commandcenter" ||
             intent?.data?.scheme?.startsWith("com.googleusercontent.apps.") == true
         ) {
@@ -65,7 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        vm.handleOAuthRedirectUri(intent.data)
+        handleDeepLinkOrOAuth(intent.data)
         if (intent.data?.scheme == "com.geist.commandcenter" ||
             intent.data?.scheme?.startsWith("com.googleusercontent.apps.") == true
         ) {

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="open_time_clock"
+        android:shortcutLongLabel="@string/shortcut_clock_long"
+        android:shortcutShortLabel="@string/shortcut_clock_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="com.geist.commandcenter://tab/CLOCK"
+            android:targetClass="com.geist.commandcenter.MainActivity"
+            android:targetPackage="com.geist.commandcenter" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="open_calendar"
+        android:shortcutLongLabel="@string/shortcut_calendar_long"
+        android:shortcutShortLabel="@string/shortcut_calendar_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="com.geist.commandcenter://tab/CALENDAR"
+            android:targetClass="com.geist.commandcenter.MainActivity"
+            android:targetPackage="com.geist.commandcenter" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="open_clinic"
+        android:shortcutLongLabel="@string/shortcut_clinic_long"
+        android:shortcutShortLabel="@string/shortcut_clinic_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="com.geist.commandcenter://tab/CLINIC"
+            android:targetClass="com.geist.commandcenter.MainActivity"
+            android:targetPackage="com.geist.commandcenter" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="open_journal"
+        android:shortcutLongLabel="@string/shortcut_journal_long"
+        android:shortcutShortLabel="@string/shortcut_journal_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="com.geist.commandcenter://tab/JOURNAL"
+            android:targetClass="com.geist.commandcenter.MainActivity"
+            android:targetPackage="com.geist.commandcenter" />
+    </shortcut>
+</shortcuts>

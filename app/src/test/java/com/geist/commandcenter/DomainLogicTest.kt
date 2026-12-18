@@ -83,6 +83,7 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("2.1.0", "2.0.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("2.0.0", "1.9.2"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.9.2", "1.9.1"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.9.1", "1.9.0"))
@@ -91,7 +92,7 @@ class DomainLogicTest {
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.2", "1.7.1"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.1", "1.7.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.0", "1.6.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("2.0.0", "2.0.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("2.1.0", "2.1.0"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
         assertEquals("Geisty3@gmail.com", com.geist.commandcenter.ui.GeistViewModel.DEFAULT_GOOGLE_ACCOUNT_EMAIL)
     }
@@ -121,6 +122,41 @@ class DomainLogicTest {
         val (reg, ot) = com.geist.commandcenter.data.TimeClockMath.splitRegularAndOvertimeHours(43.75, 40.0)
         assertEquals(40.0, reg, 0.001)
         assertEquals(3.75, ot, 0.001)
+    }
+
+    @Test
+    fun gpsRadarCredentialsYptBuilderCsvExportsAndWeatherBuffersWork() {
+        val clinics = SeedData.clinics()
+        val exeterCoord = com.geist.commandcenter.data.ClinicGeoRadar.coordForClinic("exeter")
+        val nearest = com.geist.commandcenter.data.ClinicGeoRadar.findNearestClinic(exeterCoord.lat, exeterCoord.lon, clinics)
+        assertEquals("exeter", nearest?.clinicId)
+        assertEquals(0.0, nearest?.distanceMiles ?: 1.0, 0.05)
+
+        val today = LocalDate.of(2026, 12, 18)
+        val (soonStatus, soonDays) = com.geist.commandcenter.data.CredentialMath.evaluateExpiration("2027-01-17", today)
+        assertEquals(com.geist.commandcenter.data.CredentialMath.Status.DUE_SOON, soonStatus)
+        assertEquals(30L, soonDays)
+
+        val firstAid = SeedData.meritBadges().first { it.id == "first-aid" }
+        val yptMsg = com.geist.commandcenter.data.BlueCardMessageBuilder.buildYptCompliantProgressMessage(
+            scoutName = "Aubree",
+            troop = "Troop 595",
+            badge = firstAid,
+            donePrereqs = listOf(firstAid.prerequisitesList().first()),
+            statusLabel = "Counseling",
+            fromDate = today,
+        )
+        assertTrue(yptMsg.contains("Youth Protection Reminder"))
+        assertTrue(yptMsg.contains("First Aid"))
+
+        val (regPay, otPay, totalPay) = com.geist.commandcenter.data.PayrollExportFormatter.estimateGrossPay(40.0, 2.0, 25.0, 1.5)
+        assertEquals(1000.0, regPay, 0.01)
+        assertEquals(75.0, otPay, 0.01)
+        assertEquals(1075.0, totalPay, 0.01)
+
+        val (snowLabel, snowBuf) = com.geist.commandcenter.network.CommuteWeatherClient.decodeWmoWeather(73)
+        assertEquals("Snow", snowLabel)
+        assertEquals(20, snowBuf)
     }
 
     @Test
