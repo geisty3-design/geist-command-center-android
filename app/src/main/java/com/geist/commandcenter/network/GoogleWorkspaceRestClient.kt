@@ -40,8 +40,13 @@ data class GmailMessageSummary(
 )
 
 object GoogleWorkspaceRestClient {
-    const val REDIRECT_URI = "com.geist.commandcenter://oauth2redirect"
+    const val DEFAULT_ANDROID_CLIENT_ID =
+        "1060786127983-2prq4en2t2613hntap74nt1k1du98grq.apps.googleusercontent.com"
+    const val REDIRECT_URI = "com.geist.commandcenter:/oauth2redirect"
     const val SYNC_FILENAME = "geist-command-center-sync.json"
+
+    fun resolveClientId(raw: String?): String =
+        raw?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULT_ANDROID_CLIENT_ID
 
     private val SCOPES = listOf(
         "openid",
@@ -73,8 +78,9 @@ object GoogleWorkspaceRestClient {
         stateNonce: String,
         loginHintEmail: String? = null,
     ): Uri {
+        val resolvedId = resolveClientId(clientId)
         val builder = Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
-            .appendQueryParameter("client_id", clientId.trim())
+            .appendQueryParameter("client_id", resolvedId)
             .appendQueryParameter("redirect_uri", REDIRECT_URI)
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("scope", SCOPES)
@@ -95,8 +101,9 @@ object GoogleWorkspaceRestClient {
         codeVerifier: String,
         defaultRole: String = "Personal",
     ): Result<GoogleAccountEntity> = runCatching {
+        val resolvedId = resolveClientId(clientId)
         val form = mapOf(
-            "client_id" to clientId.trim(),
+            "client_id" to resolvedId,
             "code" to code,
             "code_verifier" to codeVerifier,
             "grant_type" to "authorization_code",
@@ -136,11 +143,12 @@ object GoogleWorkspaceRestClient {
     ): GoogleAccountEntity? {
         if (account.accessToken.isBlank()) return null
         if (System.currentTimeMillis() < account.tokenExpiresAt - 60_000L) return account
-        if (account.refreshToken.isBlank() || clientId.isBlank()) return null
+        val resolvedId = resolveClientId(clientId)
+        if (account.refreshToken.isBlank() || resolvedId.isBlank()) return null
 
         return runCatching {
             val form = mapOf(
-                "client_id" to clientId.trim(),
+                "client_id" to resolvedId,
                 "refresh_token" to account.refreshToken,
                 "grant_type" to "refresh_token",
             )

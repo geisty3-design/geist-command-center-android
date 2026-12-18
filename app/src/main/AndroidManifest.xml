@@ -37,9 +37,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="com.geist.commandcenter"
-                    android:host="oauth2redirect" />
+                <data android:scheme="com.geist.commandcenter" />
+                <data android:scheme="com.googleusercontent.apps.1060786127983-2prq4en2t2613hntap74nt1k1du98grq" />
             </intent-filter>
         </activity>
 

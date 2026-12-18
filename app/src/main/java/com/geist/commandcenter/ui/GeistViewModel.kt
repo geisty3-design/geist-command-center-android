@@ -109,11 +109,22 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun _phillyOrGoogleHubFlow(): StateFlow<GoogleHubUiState> = _googleHubState.asStateFlow()
 
+    private var lastHandledOAuthCode: String? = null
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             SeedData.populateIfEmpty(dao)
             // Always upsert full clinic directory so upgrading installs receive all 51 locations
             dao.insertClinics(SeedData.clinics())
+            val bootSettings = dao.observeSettings().first().associate { it.key to it.value }
+            if (bootSettings["googleOAuthClientId"].isNullOrBlank()) {
+                dao.upsertSetting(
+                    SettingEntity(
+                        "googleOAuthClientId",
+                        GoogleWorkspaceRestClient.DEFAULT_ANDROID_CLIENT_ID,
+                    )
+                )
+            }
             seeded.value = true
 
             // Auto-sync live Philly scoreboard in background when online
@@ -264,13 +275,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startGoogleOAuthFlow(context: Context, clientId: String, loginHintEmail: String? = null) {
-        val cleanId = clientId.trim()
-        if (cleanId.isBlank()) {
-            _googleHubState.value = _googleHubState.value.copy(
-                statusMessage = "Paste your Google OAuth Client ID first (expand Setup Guide below)."
-            )
-            return
-        }
+        val cleanId = GoogleWorkspaceRestClient.resolveClientId(clientId)
         val verifier = GoogleWorkspaceRestClient.generatePkceVerifier()
         val challenge = GoogleWorkspaceRestClient.computePkceChallenge(verifier)
         val stateNonce = UUID.randomUUID().toString().take(12)
@@ -292,14 +297,20 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleOAuthRedirectUri(uri: Uri?) {
-        if (uri == null || uri.scheme != "com.geist.commandcenter" || uri.host != "oauth2redirect") return
+        if (uri == null) return
+        val validScheme = uri.scheme == "com.geist.commandcenter" ||
+            uri.scheme?.startsWith("com.googleusercontent.apps.") == true
+        val validTarget = uri.path == "/oauth2redirect" || uri.host == "oauth2redirect"
+        if (!validScheme || !validTarget) return
+
         val code = uri.getQueryParameter("code")
         val err = uri.getQueryParameter("error")
         if (!err.isNullOrBlank()) {
             _googleHubState.value = _googleHubState.value.copy(statusMessage = "Google sign-in canceled or declined ($err).")
             return
         }
-        if (code.isNullOrBlank()) return
+        if (code.isNullOrBlank() || code == lastHandledOAuthCode) return
+        lastHandledOAuthCode = code
 
         viewModelScope.launch(Dispatchers.IO) {
             _googleHubState.value = _googleHubState.value.copy(
@@ -307,7 +318,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 statusMessage = "Completing Google account authorization...",
             )
             val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
-            val clientId = settingsMap["googleOAuthClientId"].orEmpty()
+            val clientId = GoogleWorkspaceRestClient.resolveClientId(settingsMap["googleOAuthClientId"])
             val verifier = settingsMap["oauth_pkce_verifier"].orEmpty()
 
             val res = GoogleWorkspaceRestClient.exchangeAuthCodeForAccount(

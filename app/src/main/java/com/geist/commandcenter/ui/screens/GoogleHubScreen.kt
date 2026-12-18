@@ -94,7 +94,11 @@ fun GoogleHubScreen(
     var subTab by remember { mutableStateOf("calendar") }
     var showOAuthSetup by remember { mutableStateOf(false) }
     var clientIdInput by remember(state.settings["googleOAuthClientId"]) {
-        mutableStateOf(state.settings["googleOAuthClientId"].orEmpty())
+        mutableStateOf(
+            com.geist.commandcenter.network.GoogleWorkspaceRestClient.resolveClientId(
+                state.settings["googleOAuthClientId"]
+            )
+        )
     }
 
     val accountPickerLauncher = rememberLauncherForActivityResult(

@@ -23,6 +23,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         vm.handleOAuthRedirectUri(intent?.data)
+        if (intent?.data?.scheme == "com.geist.commandcenter" ||
+            intent?.data?.scheme?.startsWith("com.googleusercontent.apps.") == true
+        ) {
+            intent?.data = null
+        }
 
         setContent {
             val state by vm.uiState.collectAsStateWithLifecycle()
@@ -60,7 +65,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         vm.handleOAuthRedirectUri(intent.data)
+        if (intent.data?.scheme == "com.geist.commandcenter" ||
+            intent.data?.scheme?.startsWith("com.googleusercontent.apps.") == true
+        ) {
+            intent.data = null
+        }
+        setIntent(intent)
     }
 }
