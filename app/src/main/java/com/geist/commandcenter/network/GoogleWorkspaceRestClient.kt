@@ -53,7 +53,6 @@ object GoogleWorkspaceRestClient {
         "oauth2:https://www.googleapis.com/auth/calendar.readonly " +
             "https://www.googleapis.com/auth/calendar.events " +
             "https://www.googleapis.com/auth/drive.file " +
-            "https://www.googleapis.com/auth/tasks " +
             "https://www.googleapis.com/auth/gmail.readonly"
 
     fun resolveClientId(raw: String?): String =
@@ -66,7 +65,6 @@ object GoogleWorkspaceRestClient {
         "https://www.googleapis.com/auth/calendar.readonly",
         "https://www.googleapis.com/auth/calendar.events",
         "https://www.googleapis.com/auth/drive.file",
-        "https://www.googleapis.com/auth/tasks",
         "https://www.googleapis.com/auth/gmail.readonly",
     ).joinToString(" ")
 
@@ -205,30 +203,40 @@ object GoogleWorkspaceRestClient {
         }.getOrNull()
     }
 
-    // 1. Google Calendar v3 (fetches primary + visible sub-calendars over -35d to +90d)
-    fun fetchCalendarEvents(account: GoogleAccountEntity, accessToken: String): List<UnifiedGoogleEvent> =
+    // 1. Google Calendar v3 (fetches user's own primary calendar by default; shared calendars only if opted in)
+    fun fetchCalendarEvents(
+        account: GoogleAccountEntity,
+        accessToken: String,
+        onlyOwnedCalendars: Boolean = true,
+    ): List<UnifiedGoogleEvent> =
         runCatching {
             val timeMin = URLEncoder.encode(Instant.now().minusSeconds(3600L * 24 * 35).toString(), "UTF-8")
             val timeMax = URLEncoder.encode(Instant.now().plusSeconds(3600L * 24 * 90).toString(), "UTF-8")
 
             val calTargets = mutableListOf("primary" to account.roleLabel)
-            runCatching {
-                val calListJson = JSONObject(
-                    httpApiRequest("GET", "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=15", accessToken)
-                )
-                val cals = calListJson.optJSONArray("items") ?: JSONArray()
-                val discovered = mutableListOf<Pair<String, String>>()
-                for (i in 0 until cals.length()) {
-                    val c = cals.optJSONObject(i) ?: continue
-                    if (c.optBoolean("selected", true)) {
+            if (!onlyOwnedCalendars) {
+                runCatching {
+                    val calListJson = JSONObject(
+                        httpApiRequest("GET", "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=15", accessToken)
+                    )
+                    val cals = calListJson.optJSONArray("items") ?: JSONArray()
+                    val discovered = mutableListOf<Pair<String, String>>()
+                    for (i in 0 until cals.length()) {
+                        val c = cals.optJSONObject(i) ?: continue
                         val cid = c.optString("id")
-                        val cName = c.optString("summary", account.roleLabel)
-                        if (cid.isNotBlank()) discovered.add(cid to cName)
+                        val lowerId = cid.lowercase()
+                        if (lowerId.contains("#contacts@group.v.calendar.google.com") ||
+                            lowerId.contains("#holiday@group.v.calendar.google.com")
+                        ) continue
+                        if (c.optBoolean("selected", true) && cid.isNotBlank()) {
+                            val cName = c.optString("summary", account.roleLabel)
+                            discovered.add(cid to cName)
+                        }
                     }
-                }
-                if (discovered.isNotEmpty()) {
-                    calTargets.clear()
-                    calTargets.addAll(discovered)
+                    if (discovered.isNotEmpty()) {
+                        calTargets.clear()
+                        calTargets.addAll(discovered)
+                    }
                 }
             }
 
@@ -245,7 +253,8 @@ object GoogleWorkspaceRestClient {
                     for (i in 0 until items.length()) {
                         val ev = items.optJSONObject(i) ?: continue
                         val id = ev.optString("id")
-                        val summary = ev.optString("summary", "(Busy)")
+                        val summary = ev.optString("summary", "").trim()
+                        if (summary.isEmpty()) continue
                         val loc = ev.optString("location", "")
                         val desc = ev.optString("description", "")
                         val startObj = ev.optJSONObject("start")

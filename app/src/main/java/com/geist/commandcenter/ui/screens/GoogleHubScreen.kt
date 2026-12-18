@@ -280,7 +280,7 @@ fun GoogleHubScreen(
                             .clickable { launchNativeGoogleApiAuth(null) },
                     ) {
                         Text(
-                            "+ Authorize Gmail / Tasks / Drive API",
+                            "+ Authorize Calendar / Drive / Gmail",
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.labelLarge,
                             color = Gold400,
@@ -303,7 +303,7 @@ fun GoogleHubScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                "Native Pixel Sign-In uses your Android OAuth 2.0 Client ID directly via Google Play Services (no browser redirect or custom URI scheme needed). Make sure Calendar, Drive, Tasks & Gmail APIs are enabled and your emails are in Audience → Test users:",
+                                "Native Pixel Sign-In uses your Android OAuth 2.0 Client ID via Google Play Services for Calendar, Drive & Gmail only (no Google Tasks). Make sure Calendar, Drive & Gmail APIs are enabled and your emails are in Audience → Test users:",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             CopyableFieldRow(context, "Package", APP_PACKAGE)
@@ -318,7 +318,7 @@ fun GoogleHubScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             ExpressivePrimaryButton(
-                                text = "Authorize Pixel Account (Native In-App)",
+                                text = "Authorize Pixel Account (Calendar · Drive · Gmail)",
                                 onClick = { launchNativeGoogleApiAuth(null) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -337,7 +337,7 @@ fun GoogleHubScreen(
 
                 if (state.googleAccounts.isNotEmpty()) {
                     Text(
-                        "CONNECTED ACCOUNTS (${state.googleAccounts.size})",
+                        "MY CHOSEN ACCOUNTS (${state.googleAccounts.size})",
                         style = MaterialTheme.typography.labelMedium,
                         color = Gold400,
                         fontWeight = FontWeight.Bold,
@@ -372,7 +372,7 @@ fun GoogleHubScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                if (acc.source == "oauth") "Full OAuth + Pixel Sync" else "Pixel Calendar & Drive Sync",
+                                                if (acc.source == "oauth") "Calendar · Drive · Gmail Active" else "Pixel Calendar & Drive Sync",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = Color(0xFFD5E6DC),
                                             )
@@ -396,7 +396,6 @@ fun GoogleHubScreen(
                                     listOf(
                                         "calendar" to ("Calendar" to acc.syncCalendar),
                                         "drive" to ("Drive" to acc.syncDrive),
-                                        "tasks" to ("Tasks" to acc.syncTasks),
                                         "gmail" to ("Gmail" to acc.syncGmail),
                                     ).forEach { (key, pair) ->
                                         val (label, active) = pair
@@ -425,7 +424,7 @@ fun GoogleHubScreen(
                                                 .clickable { launchNativeGoogleApiAuth(acc.email) },
                                         ) {
                                             Text(
-                                                "Upgrade OAuth",
+                                                "Authorize Gmail & Drive",
                                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = Gold400,
@@ -441,14 +440,13 @@ fun GoogleHubScreen(
             }
         }
 
-        // 4-Service Capsule Switcher
+        // 3-Service Capsule Switcher (Calendar · Drive · Gmail)
         item {
             SegmentedPillRow(
                 options = listOf(
-                    "calendar" to "Cal (${hubState.unifiedEvents.size})",
+                    "calendar" to "Calendar (${hubState.unifiedEvents.size})",
                     "drive" to "Drive",
-                    "tasks" to "Tasks (${hubState.googleTasks.size})",
-                    "gmail" to "Mail (${hubState.gmailMessages.size})",
+                    "gmail" to "Gmail (${hubState.gmailMessages.size})",
                 ),
                 selected = subTab,
                 onSelect = { subTab = it },
@@ -459,13 +457,48 @@ fun GoogleHubScreen(
         if (subTab == "calendar") {
             item {
                 val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] != "false"
+                val onlyOwnedOn = state.settings["onlyOwnedCalendars"] != "false"
                 BentoCard {
-                    Text("Two-Way Calendar Sync", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Two-Way Calendar Sync", style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = { viewModel.purgeSampleDataAndResync(context) }) {
+                            Text("Scrub Demo Data", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                     Text(
-                        "Automatically adds Merit Badges, Frontier events, Derm Partners shifts (with Leave-By alerts), and dated Family items to your linked Google Calendars.",
+                        "Only syncs Google accounts you explicitly link above — hides other people's shared calendars and unknown names.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    Surface(
+                        shape = CircleShape,
+                        color = if (onlyOwnedOn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .clickable {
+                                viewModel.saveSetting("onlyOwnedCalendars", if (onlyOwnedOn) "false" else "true")
+                                viewModel.refreshAllGoogleServices(context, silent = false)
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                if (onlyOwnedOn) "My Own Primary Calendars Only: ON (Shared Hidden)" else "Include Subscribed / Shared Calendars: ON",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
 
                     Surface(
                         shape = CircleShape,
@@ -678,81 +711,7 @@ fun GoogleHubScreen(
             }
         }
 
-        // Sub-Tab 3: Google Tasks
-        if (subTab == "tasks") {
-            item {
-                BentoCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Google Tasks", style = MaterialTheme.typography.titleLarge)
-                        TextButton(onClick = {
-                            val intent = context.packageManager.getLaunchIntentForPackage("com.google.android.apps.tasks")
-                                ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://tasks.google.com"))
-                            context.startActivity(intent)
-                        }) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Tasks App")
-                        }
-                    }
-
-                    if (oauthAccounts.isNotEmpty()) {
-                        oauthAccounts.forEach { acc ->
-                            TonalListTile {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(acc.email, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                    OutlinedButton(onClick = { viewModel.pushOpenFamilyTasksToGoogleTasks(acc) }, shape = CircleShape) {
-                                        Text("Push Open Tasks")
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (hubState.googleTasks.isEmpty()) {
-                        Text(
-                            if (oauthAccounts.isEmpty())
-                                "Authorize your Google accounts via '+ Authorize Gmail / Tasks / Drive API' above to pull & complete Google Tasks inline."
-                            else
-                                "No open Google Tasks across your authorized accounts.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        hubState.googleTasks.forEach { task ->
-                            TonalListTile {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(task.accountEmail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                    if (task.dueIso.isNotBlank()) {
-                                        Text("Due ${task.dueIso}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                                    }
-                                }
-                                Text(task.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                                if (task.notes.isNotBlank()) Text(task.notes, style = MaterialTheme.typography.bodySmall)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    TextButton(onClick = { viewModel.completeRemoteGoogleTask(task) }) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Complete")
-                                    }
-                                    TextButton(onClick = { viewModel.importGoogleTaskIntoLane(task, "alyssa") }) { Text("→ Family") }
-                                    TextButton(onClick = { viewModel.importGoogleTaskIntoLane(task, "donna") }) { Text("→ Donna") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Sub-Tab 4: Gmail Digest
+        // Sub-Tab 3: Gmail Digest
         if (subTab == "gmail") {
             item {
                 BentoCard {

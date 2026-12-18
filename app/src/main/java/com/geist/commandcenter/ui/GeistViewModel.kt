@@ -129,12 +129,23 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
+            if (bootSettings["onlyOwnedCalendars"].isNullOrBlank()) {
+                dao.upsertSetting(SettingEntity("onlyOwnedCalendars", "true"))
+            }
+            if (bootSettings["purgedDemoUnknownNames_v180"] != "true") {
+                purgeUnknownSampleRecordsInternal(getApplication())
+                // Remove accounts that were previously auto-scraped from CalendarContract without explicit linking
+                dao.getAllGoogleAccounts()
+                    .filter { it.source == "pixel" }
+                    .forEach { dao.deleteGoogleAccount(it.email) }
+                dao.upsertSetting(SettingEntity("purgedDemoUnknownNames_v180", "true"))
+            }
             seeded.value = true
 
             // Auto-sync live Philly scoreboard in background when online
             refreshPhillyScoresLive(silent = true)
 
-            // Auto-scan Pixel calendars & connected Google accounts if permission already granted
+            // Sync only explicitly linked Google accounts (Calendar, Drive & Gmail only)
             refreshAllGoogleServices(getApplication(), silent = true)
 
             // Auto-check GitHub Releases on startup
@@ -145,6 +156,43 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (repo.contains("/")) {
                 checkForAppUpdate(repoSlug = repo, silent = true)
             }
+        }
+    }
+
+    private suspend fun purgeUnknownSampleRecordsInternal(context: Context) {
+        SeedData.LEGACY_DEMO_SCOUT_IDS.forEach { dao.deleteScoutProgress(it) }
+        dao.observeScoutProgress().first()
+            .filter { it.scoutName in SeedData.UNKNOWN_SAMPLE_NAMES }
+            .forEach { dao.deleteScoutProgress(it.id) }
+
+        SeedData.LEGACY_DEMO_MB_SESSION_IDS.forEach { id ->
+            dao.deleteMbSession(id)
+            GoogleDeviceBridge.deleteEventByGeistSyncKey(context, "mb:$id")
+        }
+        dao.observeMbSessions().first()
+            .filter { it.scoutName in SeedData.UNKNOWN_SAMPLE_NAMES }
+            .forEach { sess ->
+                dao.deleteMbSession(sess.id)
+                GoogleDeviceBridge.deleteEventByGeistSyncKey(context, "mb:${sess.id}")
+            }
+
+        SeedData.LEGACY_DEMO_SHIFT_IDS.forEach { id ->
+            dao.deleteShift(id)
+            GoogleDeviceBridge.deleteEventByGeistSyncKey(context, "shift:$id")
+        }
+        SeedData.LEGACY_DEMO_COUNCIL_IDS.forEach { id ->
+            dao.deleteCouncilEvent(id)
+            GoogleDeviceBridge.deleteEventByGeistSyncKey(context, "council:$id")
+        }
+    }
+
+    fun purgeSampleDataAndResync(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            purgeUnknownSampleRecordsInternal(context)
+            _googleHubState.value = _googleHubState.value.copy(
+                statusMessage = "Removed all sample Scout names & demo events from app and Google Calendar."
+            )
+            refreshAllGoogleServices(context, silent = true)
         }
     }
 
@@ -223,13 +271,13 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         email = clean,
                         displayName = clean.substringBefore("@"),
                         roleLabel = inferAccountRole(clean, defaultRole),
-                        source = "pixel",
+                        source = "pixel_linked",
                         accessToken = "",
                         refreshToken = "",
                         tokenExpiresAt = 0L,
                         syncCalendar = true,
                         syncDrive = true,
-                        syncTasks = true,
+                        syncTasks = false,
                         syncGmail = true,
                         addedAt = System.currentTimeMillis(),
                     )
@@ -261,7 +309,6 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         val updated = when (service) {
             "calendar" -> account.copy(syncCalendar = !account.syncCalendar)
             "drive" -> account.copy(syncDrive = !account.syncDrive)
-            "tasks" -> account.copy(syncTasks = !account.syncTasks)
             "gmail" -> account.copy(syncGmail = !account.syncGmail)
             else -> account
         }
@@ -287,7 +334,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         if (cleanEmail.isEmpty()) return
         _googleHubState.value = _googleHubState.value.copy(
             syncing = true,
-            statusMessage = "Authorizing $cleanEmail via Pixel Google Play Services...",
+            statusMessage = "Authorizing $cleanEmail (Calendar, Drive & Gmail)...",
         )
         val account = Account(cleanEmail, "com.google")
         val am = AccountManager.get(activity)
@@ -330,14 +377,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                                         tokenExpiresAt = System.currentTimeMillis() + (ttlSec ?: 3000L) * 1000L,
                                         syncCalendar = existing?.syncCalendar ?: true,
                                         syncDrive = existing?.syncDrive ?: true,
-                                        syncTasks = existing?.syncTasks ?: true,
+                                        syncTasks = false,
                                         syncGmail = existing?.syncGmail ?: true,
                                         addedAt = existing?.addedAt ?: System.currentTimeMillis(),
                                     )
                                 )
                                 _googleHubState.value = _googleHubState.value.copy(
                                     syncing = false,
-                                    statusMessage = "Authorized $cleanEmail natively (Calendar, Drive, Tasks & Gmail active)!",
+                                    statusMessage = "Authorized $cleanEmail natively (Calendar, Drive & Gmail active)!",
                                 )
                                 refreshAllGoogleServices(getApplication(), silent = true)
                                 return@launch
@@ -348,7 +395,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         registerPixelGoogleAccount(cleanEmail, defaultRole)
                         _googleHubState.value = _googleHubState.value.copy(
                             syncing = false,
-                            statusMessage = "Google API auth incomplete for $cleanEmail ($errMsg). Ensure Calendar/Drive/Tasks/Gmail APIs are enabled & $cleanEmail is in Audience → Test users.",
+                            statusMessage = "Google API auth incomplete for $cleanEmail ($errMsg). Ensure Calendar, Drive & Gmail APIs are enabled & $cleanEmail is in Audience → Test users.",
                         )
                     } catch (_: OperationCanceledException) {
                         registerPixelGoogleAccount(cleanEmail, defaultRole)
@@ -360,7 +407,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         registerPixelGoogleAccount(cleanEmail, defaultRole)
                         _googleHubState.value = _googleHubState.value.copy(
                             syncing = false,
-                            statusMessage = "Google API auth failed for $cleanEmail (${e.message ?: e.javaClass.simpleName}). Check enabled APIs & Test users in Cloud Console.",
+                            statusMessage = "Google API auth failed for $cleanEmail (${e.message ?: e.javaClass.simpleName}). Check Calendar/Drive/Gmail APIs & Test users in Cloud Console.",
                         )
                     }
                 }
@@ -427,11 +474,12 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     val merged = newAcc.copy(
                         roleLabel = existing?.roleLabel ?: inferAccountRole(newAcc.email, "Personal"),
                         refreshToken = newAcc.refreshToken.ifBlank { existing?.refreshToken.orEmpty() },
+                        syncTasks = false,
                     )
                     dao.upsertGoogleAccount(merged)
                     _googleHubState.value = _googleHubState.value.copy(
                         syncing = false,
-                        statusMessage = "Connected ${merged.email} (Calendar, Drive, Tasks & Gmail ready)!",
+                        statusMessage = "Connected ${merged.email} (Calendar, Drive & Gmail ready)!",
                     )
                     refreshAllGoogleServices(getApplication(), silent = true)
                 },
@@ -450,41 +498,33 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             _googleHubState.value = _googleHubState.value.copy(
                 syncing = true,
-                statusMessage = if (silent) _googleHubState.value.statusMessage else "Syncing all connected Google accounts...",
+                statusMessage = if (silent) _googleHubState.value.statusMessage else "Syncing your linked Calendar, Drive & Gmail accounts...",
             )
 
-            // 1. Discover Pixel on-device Google calendars & auto-register signed-in Google accounts
-            val pixelCalendars = GoogleDeviceBridge.readPixelGoogleCalendars(context)
-            pixelCalendars.map { it.accountEmail }.distinct().forEach { email ->
-                if (dao.getGoogleAccount(email) == null) {
-                    dao.upsertGoogleAccount(
-                        GoogleAccountEntity(
-                            email = email,
-                            displayName = email.substringBefore("@"),
-                            roleLabel = inferAccountRole(email, "Personal"),
-                            source = "pixel",
-                            accessToken = "",
-                            refreshToken = "",
-                            tokenExpiresAt = 0L,
-                            syncCalendar = true,
-                            syncDrive = true,
-                            syncTasks = true,
-                            syncGmail = true,
-                            addedAt = System.currentTimeMillis(),
-                        )
-                    )
-                }
-            }
-
+            // Strictly sync ONLY accounts explicitly linked by the user (never auto-scrape unknown device accounts)
             val allAccounts = dao.getAllGoogleAccounts()
             val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
             val clientId = settingsMap["googleOAuthClientId"].orEmpty()
+            val onlyOwnedCalendars = settingsMap["onlyOwnedCalendars"] != "false"
 
+            val linkedEmails = allAccounts.map { it.email }.toSet()
             val enabledCalEmails = allAccounts.filter { it.syncCalendar }.map { it.email }.toSet()
-            val mergedEvents = mutableListOf<UnifiedGoogleEvent>()
-            mergedEvents.addAll(GoogleDeviceBridge.readUpcomingPixelEvents(context, enabledCalEmails))
 
-            val allTasks = mutableListOf<GoogleTaskSummary>()
+            val pixelCalendars = GoogleDeviceBridge.readPixelGoogleCalendars(
+                context = context,
+                linkedAccountEmails = linkedEmails,
+                onlyOwnedCalendars = onlyOwnedCalendars,
+            )
+
+            val mergedEvents = mutableListOf<UnifiedGoogleEvent>()
+            mergedEvents.addAll(
+                GoogleDeviceBridge.readUpcomingPixelEvents(
+                    context = context,
+                    enabledAccounts = enabledCalEmails,
+                    onlyOwnedCalendars = onlyOwnedCalendars,
+                )
+            )
+
             val allGmail = mutableListOf<GmailMessageSummary>()
 
             for (acc in allAccounts) {
@@ -495,10 +535,13 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                             dao.upsertGoogleAccount(fresh)
                         }
                         if (fresh.syncCalendar && pixelCalendars.none { it.accountEmail.equals(fresh.email, ignoreCase = true) }) {
-                            mergedEvents.addAll(GoogleWorkspaceRestClient.fetchCalendarEvents(fresh, fresh.accessToken))
-                        }
-                        if (fresh.syncTasks) {
-                            allTasks.addAll(GoogleWorkspaceRestClient.fetchOpenTasks(fresh, fresh.accessToken))
+                            mergedEvents.addAll(
+                                GoogleWorkspaceRestClient.fetchCalendarEvents(
+                                    account = fresh,
+                                    accessToken = fresh.accessToken,
+                                    onlyOwnedCalendars = onlyOwnedCalendars,
+                                )
+                            )
                         }
                         if (fresh.syncGmail) {
                             allGmail.addAll(GoogleWorkspaceRestClient.fetchRecentGmailThreads(fresh, fresh.accessToken))
@@ -507,18 +550,19 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            val sortedEvents = mergedEvents.sortedBy { it.startMillis }.distinctBy { "${it.accountEmail}|${it.title}|${it.dateIso}|${it.timeLabel}" }
+            val sortedEvents = mergedEvents.sortedBy { it.startMillis }
+                .distinctBy { "${it.accountEmail}|${it.title}|${it.dateIso}|${it.timeLabel}" }
             val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
             val summary = when {
-                allAccounts.isEmpty() -> "Tap 'Link Pixel Account' or 'Scan Pixel Calendars' to connect your Google accounts."
-                else -> "Synced ${allAccounts.size} Google account${if (allAccounts.size == 1) "" else "s"} at $stamp (${sortedEvents.size} events)"
+                allAccounts.isEmpty() -> "Tap 'Link Pixel Account' or '+ Authorize Calendar / Drive / Gmail' to choose your Google accounts."
+                else -> "Synced ${allAccounts.size} chosen Google account${if (allAccounts.size == 1) "" else "s"} at $stamp (${sortedEvents.size} Calendar events · ${allGmail.size} Gmail)"
             }
 
             _googleHubState.value = GoogleHubUiState(
                 syncing = false,
                 pixelCalendars = pixelCalendars,
                 unifiedEvents = sortedEvents,
-                googleTasks = allTasks,
+                googleTasks = emptyList(),
                 gmailMessages = allGmail,
                 statusMessage = summary,
             )
@@ -529,7 +573,13 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         context: Context,
         category: String, // scouting | clinic | family
     ): PixelGoogleCalendar? {
-        val writable = GoogleDeviceBridge.readPixelGoogleCalendars(context).filter { it.canWrite }
+        val enabledEmails = uiState.value.googleAccounts.filter { it.syncCalendar }.map { it.email }.toSet()
+        val onlyOwned = uiState.value.settings["onlyOwnedCalendars"] != "false"
+        val writable = GoogleDeviceBridge.readPixelGoogleCalendars(
+            context = context,
+            linkedAccountEmails = enabledEmails,
+            onlyOwnedCalendars = onlyOwned,
+        ).filter { it.canWrite }
         if (writable.isEmpty()) return null
 
         val settingsMap = uiState.value.settings

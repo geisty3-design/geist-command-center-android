@@ -36,7 +36,13 @@ data class PixelGoogleCalendar(
     val colorInt: Int,
     val isPrimary: Boolean,
     val canWrite: Boolean,
-)
+    val ownerAccount: String = "",
+) {
+    val isOwnedByAccount: Boolean
+        get() = isPrimary ||
+            ownerAccount.isBlank() ||
+            ownerAccount.equals(accountEmail, ignoreCase = true)
+}
 
 data class UnifiedGoogleEvent(
     val id: String,
@@ -62,14 +68,24 @@ object GoogleDeviceBridge {
     fun extractGeistSyncKey(description: String?): String =
         if (description.isNullOrBlank()) "" else geistTagRegex.find(description)?.groupValues?.getOrNull(1).orEmpty()
 
+    private fun isSystemNoiseCalendar(ownerOrName: String): Boolean {
+        val lower = ownerOrName.lowercase()
+        return lower.contains("#contacts@group.v.calendar.google.com") ||
+            lower.contains("#holiday@group.v.calendar.google.com")
+    }
+
     fun hasCalendarReadPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     fun hasCalendarWritePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
-    fun readPixelGoogleCalendars(context: Context): List<PixelGoogleCalendar> {
-        if (!hasCalendarReadPermission(context)) return emptyList()
+    fun readPixelGoogleCalendars(
+        context: Context,
+        linkedAccountEmails: Set<String> = emptySet(),
+        onlyOwnedCalendars: Boolean = true,
+    ): List<PixelGoogleCalendar> {
+        if (!hasCalendarReadPermission(context) || linkedAccountEmails.isEmpty()) return emptyList()
 
         val projection = arrayOf(
             CalendarContract.Calendars._ID,
@@ -80,6 +96,7 @@ object GoogleDeviceBridge {
             CalendarContract.Calendars.IS_PRIMARY,
             CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
             CalendarContract.Calendars.VISIBLE,
+            CalendarContract.Calendars.OWNER_ACCOUNT,
         )
 
         val result = mutableListOf<PixelGoogleCalendar>()
@@ -99,20 +116,25 @@ object GoogleDeviceBridge {
                     val color = cursor.getInt(4)
                     val isPrimary = cursor.getInt(5) == 1 || accountName.equals(displayName, ignoreCase = true)
                     val access = cursor.getInt(6)
+                    val visible = cursor.getInt(7) == 1
+                    val ownerAccount = cursor.getString(8).orEmpty()
                     val canWrite = access >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
 
-                    if (accountType == "com.google" || accountName.contains("@")) {
-                        result.add(
-                            PixelGoogleCalendar(
-                                id = id,
-                                accountEmail = accountName,
-                                displayName = displayName,
-                                colorInt = color,
-                                isPrimary = isPrimary,
-                                canWrite = canWrite,
-                            )
-                        )
-                    }
+                    if (accountType != "com.google") continue
+                    if (!visible || isSystemNoiseCalendar(ownerAccount)) continue
+                    if (linkedAccountEmails.none { it.equals(accountName, ignoreCase = true) }) continue
+
+                    val cal = PixelGoogleCalendar(
+                        id = id,
+                        accountEmail = accountName,
+                        displayName = displayName,
+                        colorInt = color,
+                        isPrimary = isPrimary,
+                        canWrite = canWrite,
+                        ownerAccount = ownerAccount,
+                    )
+                    if (onlyOwnedCalendars && !cal.isOwnedByAccount) continue
+                    result.add(cal)
                 }
             }
         }
@@ -122,10 +144,13 @@ object GoogleDeviceBridge {
     fun readUpcomingPixelEvents(
         context: Context,
         enabledAccounts: Set<String>,
+        onlyOwnedCalendars: Boolean = true,
+        allowedCalendarIds: Set<Long> = emptySet(),
         daysBack: Long = 35,
         daysAhead: Long = 90,
     ): List<UnifiedGoogleEvent> {
-        if (!hasCalendarReadPermission(context)) return emptyList()
+        // Strictly opt-in: never read events when no accounts are explicitly linked & enabled
+        if (!hasCalendarReadPermission(context) || enabledAccounts.isEmpty()) return emptyList()
 
         val now = System.currentTimeMillis()
         val startRange = now - daysBack * 24L * 60L * 60L * 1000L
@@ -147,6 +172,10 @@ object GoogleDeviceBridge {
             CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
             CalendarContract.Instances.DESCRIPTION,
             CalendarContract.Instances.DISPLAY_COLOR,
+            CalendarContract.Instances.CALENDAR_ID,
+            CalendarContract.Calendars.OWNER_ACCOUNT,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.VISIBLE,
         )
 
         val zone = ZoneId.systemDefault()
@@ -163,7 +192,8 @@ object GoogleDeviceBridge {
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
                     val eventId = cursor.getLong(0)
-                    val title = cursor.getString(1).orEmpty().ifBlank { "(Busy)" }
+                    val rawTitle = cursor.getString(1).orEmpty().trim()
+                    if (rawTitle.isEmpty()) continue
                     val begin = cursor.getLong(2)
                     val finish = cursor.getLong(3)
                     val allDay = cursor.getInt(4) == 1
@@ -173,9 +203,21 @@ object GoogleDeviceBridge {
                     val calName = cursor.getString(8).orEmpty()
                     val desc = cursor.getString(9).orEmpty()
                     val dispColor = cursor.getInt(10)
+                    val calId = cursor.getLong(11)
+                    val ownerAccount = cursor.getString(12).orEmpty()
+                    val isPrimary = cursor.getInt(13) == 1 || accountEmail.equals(calName, ignoreCase = true)
+                    val isVisible = cursor.getInt(14) == 1
 
-                    if (accountType != "com.google" && !accountEmail.contains("@")) continue
-                    if (enabledAccounts.isNotEmpty() && enabledAccounts.none { it.equals(accountEmail, ignoreCase = true) }) continue
+                    if (accountType != "com.google") continue
+                    if (!isVisible || isSystemNoiseCalendar(ownerAccount)) continue
+                    if (enabledAccounts.none { it.equals(accountEmail, ignoreCase = true) }) continue
+
+                    if (allowedCalendarIds.isNotEmpty()) {
+                        if (calId !in allowedCalendarIds) continue
+                    } else if (onlyOwnedCalendars) {
+                        val owned = isPrimary || ownerAccount.isBlank() || ownerAccount.equals(accountEmail, ignoreCase = true)
+                        if (!owned) continue
+                    }
 
                     // Android CalendarContract stores all-day event timestamps at 00:00 UTC
                     val startZdt = Instant.ofEpochMilli(begin).atZone(if (allDay) utcZone else zone)
@@ -189,7 +231,7 @@ object GoogleDeviceBridge {
                             id = "pixel-$eventId-$begin",
                             accountEmail = accountEmail,
                             calendarName = calName,
-                            title = title,
+                            title = rawTitle,
                             startMillis = begin,
                             endMillis = finish,
                             dateIso = dateIso,

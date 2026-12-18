@@ -141,9 +141,6 @@ fun WeeklyRhythmScreen(
     ) { grants ->
         hasCalPerm = grants[Manifest.permission.READ_CALENDAR] == true || GoogleDeviceBridge.hasCalendarReadPermission(context)
         viewModel.refreshAllGoogleServices(context, silent = false)
-        if (GoogleDeviceBridge.hasCalendarWritePermission(context) && state.settings["autoSyncToGoogleCalendar"] != "false") {
-            viewModel.pushAllSchedulesToPixelCalendar(context, null)
-        }
     }
 
     val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] != "false"
@@ -660,8 +657,8 @@ fun WeeklyRhythmScreen(
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.Groups,
-                            eyebrow = "FAMILY & TASKS",
-                            headline = "$openFamilyCount Open" + if (hubState.googleTasks.isNotEmpty()) " · ${hubState.googleTasks.size} GTasks" else "",
+                            eyebrow = "FAMILY HUB",
+                            headline = "$openFamilyCount Open",
                             detail = if (daysSinceDanny >= dannyCadence) "Danny (SC): Call due (${daysSinceDanny}d)" else "Danny: ${daysSinceDanny}d ago",
                             highlightDetail = daysSinceDanny >= dannyCadence,
                             onClick = { onNavigateTab(GeistTab.FAMILY) },
@@ -680,8 +677,8 @@ fun WeeklyRhythmScreen(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.Email,
                             eyebrow = "WORKSPACE",
-                            headline = if (hubState.gmailMessages.isNotEmpty()) "${hubState.gmailMessages.size} Priority Mail" else "${hubState.pixelCalendars.size} Calendars",
-                            detail = hubState.gmailMessages.firstOrNull()?.subject ?: "Cal · Drive · Tasks · Gmail",
+                            headline = if (hubState.gmailMessages.isNotEmpty()) "${hubState.gmailMessages.size} Priority Mail" else "${hubState.pixelCalendars.size} My Calendars",
+                            detail = hubState.gmailMessages.firstOrNull()?.subject ?: "Calendar · Drive · Gmail",
                             onClick = onOpenGoogleHub,
                         )
                     }

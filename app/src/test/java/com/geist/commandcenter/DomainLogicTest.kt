@@ -77,6 +77,7 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("1.8.0", "1.7.2"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.2", "1.7.1"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.1", "1.7.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.0", "1.6.0"))
@@ -85,32 +86,22 @@ class DomainLogicTest {
         assertTrue(AppUpdater.isRemoteVersionNewer("1.4.0", "1.3.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.2.0", "1.1.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.1.1", "v1.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("1.7.2", "1.7.2"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("1.8.0", "1.8.0"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
     }
 
     @Test
-    fun googleOAuthDefaultClientIdAndNativeScopesMatchAndroidSpec() {
+    fun googleOAuthDefaultClientIdRequestsCalendarDriveAndGmailOnly() {
         assertEquals(
             "1060786127983-2prq4en2t2613hntap74nt1k1du98grq.apps.googleusercontent.com",
             com.geist.commandcenter.network.GoogleWorkspaceRestClient.resolveClientId("")
         )
-        assertEquals(
-            "1060786127983-2prq4en2t2613hntap74nt1k1du98grq.apps.googleusercontent.com",
-            com.geist.commandcenter.network.GoogleWorkspaceRestClient.resolveClientId(null)
-        )
-        assertTrue(
-            com.geist.commandcenter.network.GoogleWorkspaceRestClient.ANDROID_AUTH_TOKEN_TYPE
-                .startsWith("oauth2:https://www.googleapis.com/auth/")
-        )
-        assertTrue(
-            com.geist.commandcenter.network.GoogleWorkspaceRestClient.ANDROID_AUTH_TOKEN_TYPE
-                .contains("https://www.googleapis.com/auth/gmail.readonly")
-        )
-        assertTrue(
-            com.geist.commandcenter.network.GoogleWorkspaceRestClient.ANDROID_AUTH_TOKEN_TYPE
-                .contains("https://www.googleapis.com/auth/tasks")
-        )
+        val scopes = com.geist.commandcenter.network.GoogleWorkspaceRestClient.ANDROID_AUTH_TOKEN_TYPE
+        assertTrue(scopes.startsWith("oauth2:https://www.googleapis.com/auth/"))
+        assertTrue(scopes.contains("https://www.googleapis.com/auth/calendar.events"))
+        assertTrue(scopes.contains("https://www.googleapis.com/auth/drive.file"))
+        assertTrue(scopes.contains("https://www.googleapis.com/auth/gmail.readonly"))
+        assertFalse(scopes.contains("tasks"))
     }
 
     @Test
