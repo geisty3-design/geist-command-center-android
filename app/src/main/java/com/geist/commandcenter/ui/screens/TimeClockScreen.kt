@@ -71,6 +71,7 @@ import com.geist.commandcenter.data.TimeEntryEntity
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
@@ -236,8 +237,8 @@ fun TimeClockScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
             ExpressiveScreenHeader(
@@ -526,43 +527,7 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
-        // 1B. GPS CLINIC ARRIVAL / DEPARTURE RADAR & ACTIVE SITE PLAYBOOK
-        // =====================================================================
-        item {
-            GpsClinicRadarCard(
-                state = state,
-                viewModel = viewModel,
-                activeEntry = activeEntry,
-                onSelectClinicAndClockIn = { cid ->
-                    selectedClinicId = cid
-                    viewModel.clockIn(clinicId = cid, notes = "GPS Arrival Clock-In")
-                },
-                onPromptClockOut = {
-                    if (activeEntry != null) {
-                        viewModel.clockOut(
-                            entryId = activeEntry.id,
-                            notesOverride = punchNotes,
-                            alsoApplyClinicMileage = autoApplyMileageOnOut,
-                        )
-                    }
-                },
-            )
-        }
-
-        item {
-            val focusClinicId = activeEntry?.clinicId ?: selectedClinicId
-            val focusClinic = clinicMap[focusClinicId]
-            val focusPlaybook = state.clinicPlaybooks.firstOrNull { it.clinicId == focusClinicId }
-            ClinicSitePlaybookAndGearCard(
-                selectedClinic = focusClinic,
-                playbook = focusPlaybook,
-                settings = state.settings,
-                viewModel = viewModel,
-            )
-        }
-
-        // =====================================================================
-        // 2. WEEKLY / PAY-PERIOD HOURS & 40-HOUR OVERTIME TRACKER
+        // 2. WEEKLY / PAY-PERIOD HOURS & 40-HOUR OVERTIME TRACKER (PRIMARY)
         // =====================================================================
         item {
             BentoCard {
@@ -629,7 +594,7 @@ fun TimeClockScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     TonalListTile(
                         modifier = Modifier.weight(1f),
@@ -706,7 +671,7 @@ fun TimeClockScreen(
                 // Weekly 40-hour progress bar
                 val weekPct = (thisWeekHours / 40.0).coerceIn(0.0, 1.0).toFloat()
                 val remainingTo40 = (40.0 - thisWeekHours).coerceAtLeast(0.0)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -760,8 +725,41 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
-        // 2B. PAYCHECK & MILEAGE EXPENSE AUDIT + 1-TAP CSV EXPORT
+        // 3. SECONDARY FIELD TOOLS (GPS RADAR, SITE PLAYBOOK, PAYCHECK CSV)
         // =====================================================================
+        item {
+            GpsClinicRadarCard(
+                state = state,
+                viewModel = viewModel,
+                activeEntry = activeEntry,
+                onSelectClinicAndClockIn = { cid ->
+                    selectedClinicId = cid
+                    viewModel.clockIn(clinicId = cid, notes = "GPS Arrival Clock-In")
+                },
+                onPromptClockOut = {
+                    if (activeEntry != null) {
+                        viewModel.clockOut(
+                            entryId = activeEntry.id,
+                            notesOverride = punchNotes,
+                            alsoApplyClinicMileage = autoApplyMileageOnOut,
+                        )
+                    }
+                },
+            )
+        }
+
+        item {
+            val focusClinicId = activeEntry?.clinicId ?: selectedClinicId
+            val focusClinic = clinicMap[focusClinicId]
+            val focusPlaybook = state.clinicPlaybooks.firstOrNull { it.clinicId == focusClinicId }
+            ClinicSitePlaybookAndGearCard(
+                selectedClinic = focusClinic,
+                playbook = focusPlaybook,
+                settings = state.settings,
+                viewModel = viewModel,
+            )
+        }
+
         item {
             val (sStart, sEnd) = when (summaryScope) {
                 "week" -> mondayThisWeek.toString() to sundayThisWeek.toString()
@@ -781,30 +779,20 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
-        // 3. TIMESHEET LOG & MANUAL / EDIT PUNCHES
+        // 4. TIMESHEET LOG & MANUAL / EDIT PUNCHES
         // =====================================================================
         item {
-            BentoCard {
+            CollapsibleBentoCard(
+                title = "Timesheet Log",
+                subtitle = "Review, edit, or add manual shift punches",
+                icon = Icons.Default.Schedule,
+                badgeText = "${scopedEntries.size} punches",
+                initiallyExpanded = scopedEntries.size <= 3,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "Timesheet Log (${scopedEntries.size})",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                    }
                     ExpressivePrimaryButton(
                         text = "Manual Punch",
                         icon = Icons.Default.Add,

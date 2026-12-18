@@ -373,8 +373,8 @@ fun UnifiedCalendarScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
             ExpressiveScreenHeader(

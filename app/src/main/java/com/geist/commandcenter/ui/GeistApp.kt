@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -138,6 +139,7 @@ fun GeistApp(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showGlobalSearch by remember { mutableStateOf(false) }
     var showFamilyPortabilityHub by remember { mutableStateOf(false) }
+    var showDisplaySettingsSheet by remember { mutableStateOf(false) }
 
     val activeProfile = remember(state.settings["activeFamilyProfile"]) {
         com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"])
@@ -208,8 +210,8 @@ fun GeistApp(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 20.dp, vertical = 13.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -219,7 +221,7 @@ fun GeistApp(
                         // Squircle Brand Crest + Geometric Title
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(16.dp))
@@ -230,7 +232,7 @@ fun GeistApp(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(42.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         Brush.linearGradient(
@@ -265,9 +267,9 @@ fun GeistApp(
                             }
                         }
 
-                        // Circular Tonal Action Pills (Android 18 Spatial Action Row)
+                        // Clean, Spacious 3-4 Action Row (No Cramped Button Overload)
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // Family Profile, QR Beam & Vault Capsule
@@ -279,14 +281,14 @@ fun GeistApp(
                                     MaterialTheme.colorScheme.surfaceContainerHigh
                                 },
                                 modifier = Modifier
-                                    .height(38.dp)
+                                    .height(40.dp)
                                     .clip(CircleShape)
                                     .clickable { showFamilyPortabilityHub = true },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.Groups,
@@ -316,12 +318,12 @@ fun GeistApp(
                                 shape = CircleShape,
                                 color = if (showGoogleHub) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
-                                    .height(38.dp)
+                                    .height(40.dp)
                                     .clip(CircleShape)
                                     .clickable { showGoogleHub = !showGoogleHub },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
@@ -351,37 +353,11 @@ fun GeistApp(
                                 )
                             }
 
-                            // Pixel Wallpaper Dynamic Color (Material You) Toggle on Android 12+
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                HeaderCircleAction(
-                                    icon = Icons.Default.Palette,
-                                    contentDescription = "Toggle Pixel Wallpaper Dynamic Color",
-                                    active = dynamicColorOn,
-                                    onClick = {
-                                        viewModel.saveSetting("dynamicColor", if (dynamicColorOn) "false" else "true")
-                                    },
-                                )
-                            }
-
-                            if (activeProfile.isVaultOwner && activeTab != GeistTab.LOCKER && !showGoogleHub) {
-                                HeaderCircleAction(
-                                    icon = Icons.Default.SportsEsports,
-                                    contentDescription = "Quick Downtime Locker",
-                                    onClick = { showQuickLockerSheet = true },
-                                )
-                            }
-
                             HeaderCircleAction(
-                                icon = Icons.Default.SystemUpdate,
-                                contentDescription = "App Updates",
-                                active = updateState.latestInfo?.isNewer == true,
-                                onClick = { showUpdateDialog = true },
-                            )
-
-                            HeaderCircleAction(
-                                icon = if (currentlyDark) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                contentDescription = "Toggle Light / Dark theme",
-                                onClick = { viewModel.toggleTheme(currentlyDark) },
+                                icon = Icons.Default.Tune,
+                                contentDescription = "Display, Quick Locker & App Updates",
+                                active = showDisplaySettingsSheet || updateState.latestInfo?.isNewer == true,
+                                onClick = { showDisplaySettingsSheet = true },
                             )
                         }
                     }
@@ -576,7 +552,7 @@ fun GeistApp(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
@@ -586,8 +562,8 @@ fun GeistApp(
                     tonalElevation = 6.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         visibleTabs.forEach { tab ->
@@ -617,7 +593,7 @@ fun GeistApp(
                                         showGoogleHub = false
                                         activeTab = tab
                                     }
-                                    .padding(horizontal = if (isSelected) 11.dp else 8.dp),
+                                    .padding(horizontal = if (isSelected) 12.dp else 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
@@ -638,7 +614,7 @@ fun GeistApp(
                                     exit = fadeOut() + shrinkHorizontally(),
                                 ) {
                                     Row {
-                                        Spacer(Modifier.width(5.dp))
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = tabLabel,
                                             style = MaterialTheme.typography.labelMedium,
@@ -649,6 +625,237 @@ fun GeistApp(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDisplaySettingsSheet) {
+        val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val latest = updateState.latestInfo
+        ModalBottomSheet(
+            onDismissRequest = { showDisplaySettingsSheet = false },
+            sheetState = settingsSheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Display & Quick Tools",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = "Theme, Pixel Material You colors, Quick Locker, and OTA updates",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                // Light / Dark Mode tile
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { viewModel.toggleTheme(currentlyDark) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (currentlyDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Column {
+                                Text("Appearance Theme", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (currentlyDark) "Dark Mode active — tap for Light" else "Light Mode active — tap for Dark",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = if (currentlyDark) "Dark" else "Light",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
+
+                // Pixel Wallpaper Dynamic Color tile (Android 12+)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable {
+                                viewModel.saveSetting("dynamicColor", if (dynamicColorOn) "false" else "true")
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Palette,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Column {
+                                    Text("Pixel Wallpaper Colors", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (dynamicColorOn) "Material You wallpaper palette" else "Eagle Patrol Forest & Gold palette",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (dynamicColorOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = if (dynamicColorOn) "On" else "Forest",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (dynamicColorOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Quick Downtime Locker Drawer Launcher (Admin)
+                if (activeProfile.isVaultOwner) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable {
+                                showDisplaySettingsSheet = false
+                                showQuickLockerSheet = true
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SportsEsports,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Column {
+                                    Text("Quick Downtime Locker", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Philly scoreboard & CFB 26 / Madden 26 notes",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Open →",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                // OTA Auto-Update & Sync Launcher
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (latest?.isNewer == true) Gold500.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable {
+                            showDisplaySettingsSheet = false
+                            showUpdateDialog = true
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Column {
+                                Text("App Updates & Live Scores", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (latest?.isNewer == true) {
+                                        "Update ${latest.tagName} ready to install"
+                                    } else {
+                                        "Installed v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (latest?.isNewer == true) Gold500 else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                text = if (latest?.isNewer == true) "Update" else "Check",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (latest?.isNewer == true) Color(0xFF14221B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -819,7 +1026,7 @@ private fun HeaderCircleAction(
         shape = CircleShape,
         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
-            .size(38.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
     ) {
@@ -828,7 +1035,7 @@ private fun HeaderCircleAction(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }

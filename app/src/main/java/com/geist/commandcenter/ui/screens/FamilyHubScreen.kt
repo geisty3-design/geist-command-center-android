@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
 import com.geist.commandcenter.ui.components.ModernTextField
@@ -119,8 +120,8 @@ fun FamilyHubScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
             ExpressiveScreenHeader(
@@ -146,6 +147,87 @@ fun FamilyHubScreen(
                     state = state,
                     onOpenGarage = onOpenGarage,
                 )
+            }
+        }
+
+        // Danny Catch-Up Bento Banner (Admin & Alyssa Co-Captain)
+        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
+        ) {
+            item {
+                BentoCard(
+                    containerColor = if (daysSinceDanny >= dannyCadence) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF0369A1).copy(alpha = 0.16f),
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF0369A1))
+                                }
+                            }
+                            Column {
+                                Text(
+                                    "Brother Danny (SC)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    if (daysSinceDanny == 0) "Caught up today"
+                                    else if (daysSinceDanny >= dannyCadence) "${daysSinceDanny}d since last call — good time to reach out"
+                                    else "${daysSinceDanny}d ago · next check-in in ${(dannyCadence - daysSinceDanny).coerceAtLeast(0)}d",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Button(
+                            onClick = { viewModel.logDannyCatchUp(dannyNotes) },
+                            shape = CircleShape,
+                        ) { Text("Log Call") }
+                    }
+                }
+            }
+        }
+
+        // Smooth Capsule Lane Filter Pills right at top so Family Lanes shine without scrolling
+        item {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                val allOpen = state.familyItems.count { !it.completed }
+                LaneCapsuleChip(
+                    label = "All ($allOpen)",
+                    selected = laneFilter == "all",
+                    accent = MaterialTheme.colorScheme.primary,
+                    onClick = { laneFilter = "all" },
+                )
+                FamilyLanes.forEach { lane ->
+                    val openCount = state.familyItems.count { it.lane == lane.id && !it.completed }
+                    LaneCapsuleChip(
+                        label = "${lane.title.substringBefore(" ")} ($openCount)",
+                        selected = laneFilter == lane.id,
+                        accent = lane.accent,
+                        onClick = { laneFilter = lane.id },
+                    )
+                }
             }
         }
 
@@ -185,168 +267,6 @@ fun FamilyHubScreen(
             }
         }
 
-        // Offline BICYFL Football Scoreboard & Chase/Aubree Baseball/Softball Counter
-        if (laneFilter == "all" || laneFilter == "football" || laneFilter == "chase" || laneFilter == "aubree") {
-            item {
-                BicyflAndDiamondSidelineCard(viewModel = viewModel)
-            }
-        }
-
-        // Danny Catch-Up Bento Banner (Admin & Alyssa Co-Captain)
-        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
-        ) {
-            item {
-                BentoCard(
-                    containerColor = if (daysSinceDanny >= dannyCadence) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    }
-                ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFF0369A1).copy(alpha = 0.16f),
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF0369A1))
-                            }
-                        }
-                        Column {
-                            Text(
-                                "Brother Danny (SC)",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                            Text(
-                                if (daysSinceDanny == 0) "Caught up today"
-                                else if (daysSinceDanny >= dannyCadence) "${daysSinceDanny}d since last call — good time to reach out"
-                                else "${daysSinceDanny}d ago · next check-in in ${(dannyCadence - daysSinceDanny).coerceAtLeast(0)}d",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = { viewModel.logDannyCatchUp(dannyNotes) },
-                        shape = CircleShape,
-                    ) { Text("Log Call") }
-                }
-                }
-            }
-        }
-
-        // Connected App Launcher: Diamond Scorekeeper (Baseball, Softball, MLB & MiLB)
-        item {
-            val isDiamondInstalled = remember(context) {
-                context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper") != null
-            }
-            BentoCard(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Forest800,
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Star, contentDescription = null, tint = Gold500)
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Diamond Scorekeeper",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                            Text(
-                                "Offline Baseball, Fastpitch Softball & MLB/MiLB Scorebook · Pitch Rest & Paper Book",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = {
-                                val launch = context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper")
-                                if (launch != null) {
-                                    context.startActivity(launch)
-                                } else {
-                                    val apkIntent = Intent(
-                                        Intent.ACTION_VIEW,
-                                        Uri.parse("https://github.com/geisty3-design/diamond-scorekeeper/releases/latest/download/DiamondScorekeeper-pixel10.apk")
-                                    )
-                                    context.startActivity(apkIntent)
-                                }
-                            },
-                            shape = CircleShape,
-                        ) {
-                            Text(if (isDiamondInstalled) "Open Scorekeeper" else "Install Pixel App")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val webIntent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://geisty3-design.github.io/diamond-scorekeeper/")
-                                )
-                                context.startActivity(webIntent)
-                            },
-                            shape = CircleShape,
-                        ) {
-                            Text("Web App")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Smooth Capsule Lane Filter Pills
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-            ) {
-                val allOpen = state.familyItems.count { !it.completed }
-                LaneCapsuleChip(
-                    label = "All ($allOpen)",
-                    selected = laneFilter == "all",
-                    accent = MaterialTheme.colorScheme.primary,
-                    onClick = { laneFilter = "all" },
-                )
-                FamilyLanes.forEach { lane ->
-                    val openCount = state.familyItems.count { it.lane == lane.id && !it.completed }
-                    LaneCapsuleChip(
-                        label = "${lane.title.substringBefore(" ")} ($openCount)",
-                        selected = laneFilter == lane.id,
-                        accent = lane.accent,
-                        onClick = { laneFilter = lane.id },
-                    )
-                }
-            }
-        }
-
         // Expressive Tonal Lane Bento Cards
         visibleLanes.forEach { lane ->
             item(key = lane.id) {
@@ -360,7 +280,7 @@ fun FamilyHubScreen(
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -368,7 +288,7 @@ fun FamilyHubScreen(
                                     .clip(CircleShape)
                                     .background(lane.accent),
                             )
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lane.title, style = MaterialTheme.typography.titleLarge)
                                 Text(
                                     lane.subtitle,
@@ -437,7 +357,7 @@ fun FamilyHubScreen(
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.height(3.dp))
+                                    Spacer(Modifier.height(4.dp))
                                     Text(
                                         item.title,
                                         style = MaterialTheme.typography.bodyLarge,
@@ -467,6 +387,66 @@ fun FamilyHubScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Secondary Collapsible Tools Below Family Lanes (Zero Visual Clutter)
+        if (laneFilter == "all" || laneFilter == "football" || laneFilter == "chase" || laneFilter == "aubree") {
+            item {
+                BicyflAndDiamondSidelineCard(viewModel = viewModel)
+            }
+        }
+
+        item {
+            val isDiamondInstalled = remember(context) {
+                context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper") != null
+            }
+            CollapsibleBentoCard(
+                title = "Diamond Scorekeeper App",
+                subtitle = "Offline Baseball, Fastpitch Softball & MLB/MiLB Scorebook",
+                icon = Icons.Default.Star,
+                badgeText = if (isDiamondInstalled) "Installed" else "Companion",
+                initiallyExpanded = false,
+            ) {
+                Text(
+                    "Full pitch rest calculator & offline paper scorebook for Chase's baseball and Aubree's fastpitch games.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = {
+                            val launch = context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper")
+                            if (launch != null) {
+                                context.startActivity(launch)
+                            } else {
+                                val apkIntent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/geisty3-design/diamond-scorekeeper/releases/latest/download/DiamondScorekeeper-pixel10.apk")
+                                )
+                                context.startActivity(apkIntent)
+                            }
+                        },
+                        shape = CircleShape,
+                    ) {
+                        Text(if (isDiamondInstalled) "Open Scorekeeper" else "Install Pixel App")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val webIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://geisty3-design.github.io/diamond-scorekeeper/")
+                            )
+                            context.startActivity(webIntent)
+                        },
+                        shape = CircleShape,
+                    ) {
+                        Text("Web App")
                     }
                 }
             }

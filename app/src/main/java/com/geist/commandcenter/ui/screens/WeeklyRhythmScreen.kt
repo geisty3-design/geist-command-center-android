@@ -85,6 +85,7 @@ import com.geist.commandcenter.ui.GeistTab
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ModernTextField
@@ -368,8 +369,8 @@ fun WeeklyRhythmScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         // =====================================================================
         // 1. ANDROID 18 EXPRESSIVE COMMAND CENTER HQ HERO
@@ -1306,20 +1307,25 @@ fun WeeklyRhythmScreen(
         // 3. HAWK MOUNTAIN COUNCIL EVENTS (PROMOTING FRONTIER DISTRICT)
         // =====================================================================
         item {
-            BentoCard {
+            CollapsibleBentoCard(
+                title = "Hawk Mountain Council",
+                subtitle = "Promotes Frontier District (Unit Commissioner & Roundtable)",
+                badgeText = "${frontierEvents.size} Frontier",
+                badgeContainerColor = Gold500,
+                badgeContentColor = Color(0xFF14221B),
+                initiallyExpanded = false,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Hawk Mountain Council", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "Promotes Frontier District (Unit Commissioner & Roundtable)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        "Frontier District events highlighted",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1333,7 +1339,7 @@ fun WeeklyRhythmScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                            Text("Event", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+                            Text("Add Event", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1469,8 +1475,12 @@ fun WeeklyRhythmScreen(
         // 4. MY 18 MERIT BADGES & SCOUT PROGRESS
         // =====================================================================
         item {
-            BentoCard {
-                Text("My 18 Merit Badges", style = MaterialTheme.typography.titleLarge)
+            CollapsibleBentoCard(
+                title = "My 18 Merit Badges",
+                subtitle = "Prerequisites, Eagle required badges & Scout progress",
+                badgeText = "${state.scoutProgress.size} Scouts",
+                initiallyExpanded = false,
+            ) {
 
                 ModernTextField(
                     value = badgeQuery,

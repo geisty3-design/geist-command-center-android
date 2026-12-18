@@ -94,6 +94,7 @@ import com.geist.commandcenter.ui.GeistTab
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
@@ -1028,22 +1029,29 @@ fun HouseholdFridgeBinderCard(
         showForm = true
     }
 
-    BentoCard {
+    CollapsibleBentoCard(
+        title = "Household \"Fridge Door\" Binder",
+        subtitle = "Kia Soul specs, Birdsboro home notes, troop/coach contacts & family sizes",
+        badgeText = "${cards.size} cards",
+        initiallyExpanded = false,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Shared Household \"Fridge Door\" Binder", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    "Kia Soul specs, Birdsboro home notes, troop/coach contacts & family sizes — synced with Family Hub",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = { openEditor(null) }) {
-                Icon(Icons.Default.Add, contentDescription = "Add Fridge Card")
+            Text(
+                "Synced with Shared Family Hub",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = { openEditor(null) },
+                shape = CircleShape,
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Add Card", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -1052,7 +1060,7 @@ fun HouseholdFridgeBinderCard(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModernTextField(value = catDraft, onValueChange = { catDraft = it }, label = "Category (e.g. Garage, Home, Troop)", modifier = Modifier.fillMaxWidth())
                     ModernTextField(value = titleDraft, onValueChange = { titleDraft = it }, label = "Card Title", modifier = Modifier.fillMaxWidth())
                     ModernTextField(value = detailDraft, onValueChange = { detailDraft = it }, label = "Details / Specs / Contacts", minLines = 2, modifier = Modifier.fillMaxWidth())
@@ -1132,8 +1140,8 @@ fun MomDonnaSimpleSupportScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
             ExpressiveHeroCard {

@@ -89,6 +89,7 @@ import com.geist.commandcenter.ui.GeistTab
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.SegmentedPillRow
@@ -353,34 +354,35 @@ fun MorningBriefingWeatherAndVoiceCard(
         speaking = true
     }
 
-    BentoCard {
+    CollapsibleBentoCard(
+        title = "Commute Weather & Audio Briefing",
+        subtitle = weather?.let { "Birdsboro ${it.homeWeather.tempFahrenheit}°F (${it.homeWeather.conditionLabel}) · Hands-free voice briefing" }
+            ?: "Live 19508 forecast & hands-free voice briefing",
+        icon = Icons.Default.Cloud,
+        badgeText = if (speaking) "Speaking" else weather?.let { "${it.homeWeather.tempFahrenheit}°F" } ?: "Audio",
+        badgeContainerColor = if (speaking) Color(0xFFEF4444) else MaterialTheme.colorScheme.secondaryContainer,
+        badgeContentColor = if (speaking) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+        initiallyExpanded = false,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Text(
+                text = weather?.let { "Updated ${it.fetchedAtLabel} · Zero-key live forecast" }
+                    ?: "Tap Refresh to check Birdsboro (19508) & target clinic road conditions",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = { viewModel.refreshCommuteWeather() },
+                shape = CircleShape,
             ) {
-                Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
-                    Text(
-                        text = "Birdsboro Commute Weather & Voice Briefing",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = weather?.let { "Updated ${it.fetchedAtLabel} · Zero-key live forecast" }
-                            ?: "Tap Refresh to check Birdsboro (19508) & target clinic road conditions",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            IconButton(onClick = { viewModel.refreshCommuteWeather() }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh Weather")
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh Weather", modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Refresh", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -388,7 +390,7 @@ fun MorningBriefingWeatherAndVoiceCard(
             val w = weather!!
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 TonalListTile(modifier = Modifier.weight(1f)) {
                     Text("BIRDSBORO (19508)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -426,7 +428,7 @@ fun MorningBriefingWeatherAndVoiceCard(
             ) {
                 Text(
                     text = w.advisoryText,
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -441,7 +443,7 @@ fun MorningBriefingWeatherAndVoiceCard(
                 containerColor = if (speaking) Color(0xFFEF4444) else Forest800,
                 contentColor = Color.White,
             ),
-            modifier = Modifier.fillMaxWidth().height(46.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
             Icon(
                 if (speaking) Icons.Default.Stop else Icons.Default.VolumeUp,
@@ -595,24 +597,24 @@ fun ClinicSitePlaybookAndGearCard(
         viewModel.saveSetting("shiftPackReadyPipe", next.joinToString("||"))
     }
 
-    BentoCard {
+    CollapsibleBentoCard(
+        title = "Site Playbook · ${selectedClinic.name}",
+        subtitle = "Door codes, staff parking, provider prefs & shift pack (${checkedGear.size}/${DefaultGearItems.size})",
+        icon = Icons.Default.Edit,
+        badgeText = if (playbook?.hasAnyContent == true) "Notes Saved" else "Pack ${checkedGear.size}/${DefaultGearItems.size}",
+        initiallyExpanded = false,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Site Playbook · ${selectedClinic.name}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                Text(
-                    text = "Door/restroom codes, staff parking, provider setup & lunch notes",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "Door/restroom codes, staff parking, provider setup & lunch notes",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
             OutlinedButton(
                 onClick = { showEditDialog = true },
                 shape = CircleShape,
@@ -676,7 +678,7 @@ fun ClinicSitePlaybookAndGearCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DefaultGearItems.forEach { gear ->
                 val done = gear in checkedGear
@@ -751,31 +753,24 @@ fun CredentialsAndCeuVaultCard(
     var editingCred by remember { mutableStateOf<CredentialEntity?>(null) }
     var showCredDialog by remember { mutableStateOf(false) }
 
-    BentoCard {
+    CollapsibleBentoCard(
+        title = "CCMA, BLS & Scouting YPT Vault",
+        subtitle = "Certification renewals, YPT countdowns & continuing ed (CEU) credits",
+        icon = Icons.Default.VerifiedUser,
+        badgeText = "${state.credentials.size} tracked",
+        initiallyExpanded = false,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Text(
+                text = "Tap any credential to update expiration or CEUs",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
-                    Text(
-                        text = "CCMA, BLS & Scouting YPT Vault",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = "Certification renewals, YPT countdowns & continuing ed (CEU) credits",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            )
             OutlinedButton(
                 onClick = {
                     editingCred = null
@@ -789,7 +784,7 @@ fun CredentialsAndCeuVaultCard(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             state.credentials.forEach { cred ->
                 val (status, daysLeft) = CredentialMath.evaluateExpiration(cred.expirationDateIso)
                 val badgeText = when (status) {
@@ -1011,28 +1006,27 @@ fun PaycheckAndCsvExportBentoCard(
         }
     }
 
-    BentoCard {
+    CollapsibleBentoCard(
+        title = "Paycheck Audit & CSV Exports",
+        subtitle = if (savedRate > 0) {
+            "Rate: ${CommuteMath.formatUsd(savedRate)}/hr · OT ${savedOtMult}x + Tax-Free Mileage"
+        } else {
+            "Optional hourly rate estimator & spreadsheet CSV exports"
+        },
+        icon = Icons.Default.Share,
+        badgeText = CommuteMath.formatUsd(if (savedRate > 0.0) grossPay + reimbPayout else reimbPayout),
+        initiallyExpanded = false,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Paycheck & Mileage Audit + CSV Export",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                Text(
-                    text = if (savedRate > 0) {
-                        "Rate: ${CommuteMath.formatUsd(savedRate)}/hr · OT ${savedOtMult}x + Tax-Free Mileage"
-                    } else {
-                        "Optional private hourly rate estimator & spreadsheet CSV exports"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "Private on-device paycheck & mileage audit",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             TextButton(onClick = { showRateEditor = !showRateEditor }) {
                 Text(if (savedRate > 0) "Edit Rate" else "Set $/hr", fontWeight = FontWeight.Bold)
             }
@@ -1061,7 +1055,7 @@ fun PaycheckAndCsvExportBentoCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (savedRate > 0.0) {
                 TonalListTile(modifier = Modifier.weight(1f)) {
@@ -1097,7 +1091,7 @@ fun PaycheckAndCsvExportBentoCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OutlinedButton(
                 onClick = {
@@ -1185,31 +1179,24 @@ fun FrontierCommissionerBentoCard(
     var dateDraft by remember { mutableStateOf(LocalDate.now().toString()) }
     var notesDraft by remember { mutableStateOf("") }
 
-    BentoCard {
+    CollapsibleBentoCard(
+        title = "Frontier Unit Commissioner Log",
+        subtitle = "Hawk Mountain Council unit check-ins, health & Roundtable follow-ups",
+        icon = Icons.Default.Shield,
+        badgeText = "${state.commissionerLogs.size} logs",
+        initiallyExpanded = false,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Text(
+                text = "Frontier District unit visits & Key-3 contacts",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
-                    Text(
-                        text = "Frontier District Unit Commissioner Log",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = "Hawk Mountain Council unit check-ins, health & Roundtable follow-ups",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            )
             OutlinedButton(onClick = { showAdd = !showAdd }, shape = CircleShape) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
@@ -1218,7 +1205,7 @@ fun FrontierCommissionerBentoCard(
         }
 
         AnimatedVisibility(visible = showAdd) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModernTextField(unitDraft, { unitDraft = it }, "Unit (e.g. Troop / Pack)", Modifier.weight(1f))
                     ModernTextField(dateDraft, { dateDraft = it }, "Date (YYYY-MM-DD)", Modifier.weight(1f))
@@ -1272,7 +1259,7 @@ fun FrontierCommissionerBentoCard(
                 )
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 state.commissionerLogs.take(8).forEach { log ->
                     TonalListTile {
                         Row(
@@ -1354,34 +1341,20 @@ fun BicyflAndDiamondSidelineCard(
         context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper")
     }
 
-    BentoCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    CollapsibleBentoCard(
+        title = "Sideline Scoreboard & Pitch Counter",
+        subtitle = "Offline BICYFL football scorekeeping + Chase baseball / Aubree softball counter",
+        icon = Icons.Default.SportsFootball,
+        badgeText = "Scorekeeper",
+        initiallyExpanded = false,
+    ) {
+        if (diamondIntent != null) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
             ) {
-                Icon(Icons.Default.SportsFootball, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
-                    Text(
-                        text = "Offline Sideline Scoreboard & Pitch Counter",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    Text(
-                        text = "BICYFL football scorekeeping + Chase baseball / Aubree softball counter",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (diamondIntent != null) {
                 TextButton(onClick = { runCatching { context.startActivity(diamondIntent) } }) {
-                    Text("Diamond App →", fontWeight = FontWeight.Bold)
+                    Text("Open Diamond Scorekeeper App →", fontWeight = FontWeight.Bold)
                 }
             }
         }

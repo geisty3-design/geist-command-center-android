@@ -69,6 +69,7 @@ import com.geist.commandcenter.data.CommuteMath
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
@@ -175,8 +176,8 @@ fun ClinicCommuteScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         // Header + Capsule Vehicle Switcher
         item {
@@ -1019,25 +1020,15 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Logged Rotating Shifts Bento Card (Shows BOTH Car Miles & Reimbursable Payout!)
+        // Logged Rotating Shifts Collapsible Card (Shows BOTH Car Miles & Reimbursable Payout!)
         item {
-            BentoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text("Shift Schedule (${state.shifts.size})", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            String.format(Locale.US, "Car: %.1f mi · Payout: %s", totalCarMilesAll, CommuteMath.formatUsd(totalReimbDollarsAll)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    StatusCapsule(text = CommuteMath.formatUsd(totalReimbDollarsAll))
-                }
-
+            CollapsibleBentoCard(
+                title = "Logged Shift Schedule",
+                subtitle = String.format(Locale.US, "Car: %.1f mi · Payout: %s", totalCarMilesAll, CommuteMath.formatUsd(totalReimbDollarsAll)),
+                icon = Icons.Default.CalendarMonth,
+                badgeText = "${state.shifts.size} shifts",
+                initiallyExpanded = false,
+            ) {
                 state.shifts.forEach { shift ->
                     val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
                     val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
@@ -1105,27 +1096,28 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Complete 51-Office PA / DE / MD Directory Bento Card
+        // Complete 51-Office PA / DE / MD Directory Collapsible Card
         item {
-            BentoCard {
+            CollapsibleBentoCard(
+                title = "All ${state.clinics.size} Clinic Locations",
+                subtitle = "PA ($paCount) · DE ($deCount) · MD ($mdCount) directory, mileage & 1-tap Maps routes",
+                icon = Icons.Default.Map,
+                badgeText = "${state.clinics.size} offices",
+                initiallyExpanded = false,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "All ${state.clinics.size} Locations",
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            "Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = No Reimb; all other 46 reimburse @ ${CommuteMath.formatUsd(ratePerMile)}/mi",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        "5 home cluster offices = $0.00 reimb; 46 reimburse @ ${CommuteMath.formatUsd(ratePerMile)}/mi",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = { showFullDirectory = !showFullDirectory }) {
-                        Text(if (showFullDirectory) "Less" else "All ${filteredClinics.size}")
+                        Text(if (showFullDirectory) "Show Top 10" else "Show All ${filteredClinics.size}")
                     }
                 }
 
