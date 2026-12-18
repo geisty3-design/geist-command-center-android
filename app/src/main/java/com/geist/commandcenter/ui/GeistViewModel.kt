@@ -29,6 +29,8 @@ import com.geist.commandcenter.data.SettingEntity
 import com.geist.commandcenter.data.ShiftEntity
 import com.geist.commandcenter.data.VehicleEntity
 import com.geist.commandcenter.data.WeeklyGuardrails
+import com.geist.commandcenter.autopilot.AutopilotEngine
+import com.geist.commandcenter.autopilot.GeistNotificationScheduler
 import com.geist.commandcenter.network.AppUpdater
 import com.geist.commandcenter.network.GmailMessageSummary
 import com.geist.commandcenter.network.GoogleDeviceBridge
@@ -39,6 +41,8 @@ import com.geist.commandcenter.network.PixelGoogleCalendar
 import com.geist.commandcenter.network.ReleaseUpdateInfo
 import com.geist.commandcenter.network.UnifiedGoogleEvent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -114,6 +118,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     private fun _phillyOrGoogleHubFlow(): StateFlow<GoogleHubUiState> = _googleHubState.asStateFlow()
 
     private var lastHandledOAuthCode: String? = null
+    private var autoDriveBackupJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -134,7 +139,6 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (bootSettings["purgedDemoUnknownNames_v180"] != "true") {
                 purgeUnknownSampleRecordsInternal(getApplication())
-                // Remove accounts that were previously auto-scraped from CalendarContract without explicit linking
                 dao.getAllGoogleAccounts()
                     .filter { it.source == "pixel" }
                     .forEach { dao.deleteGoogleAccount(it.email) }
@@ -142,10 +146,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             }
             seeded.value = true
 
+            // Schedule 15-minute hands-free background Autopilot JobService + notification channels
+            GeistNotificationScheduler.ensureChannels(getApplication())
+            GeistNotificationScheduler.schedulePeriodicAutopilotJob(getApplication())
+
             // Auto-sync live Philly scoreboard in background when online
             refreshPhillyScoresLive(silent = true)
 
-            // Sync only explicitly linked Google accounts (Calendar, Drive & Gmail only)
+            // Sync chosen Google accounts & run Hands-Free Autopilot pass
             refreshAllGoogleServices(getApplication(), silent = true)
 
             // Auto-check GitHub Releases on startup
@@ -155,6 +163,55 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (repo.contains("/")) {
                 checkForAppUpdate(repoSlug = repo, silent = true)
+            }
+        }
+    }
+
+    fun runAutopilotNow(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshAllGoogleServices(context, silent = false)
+        }
+    }
+
+    private fun scheduleAutoDriveBackup() {
+        autoDriveBackupJob?.cancel()
+        autoDriveBackupJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(3_500L)
+            val appCtx = getApplication<Application>()
+            val settings = dao.observeSettings().first().associate { it.key to it.value }
+            if (settings["autopilotSyncEnabled"] == "false") return@launch
+
+            val snapshot = uiState.value
+            if (!snapshot.isReady) return@launch
+            val payload = GoogleDeviceBridge.exportUniversalSyncJson(snapshot)
+
+            // 1. Auto-save to persisted Pixel Drive SAF URI if configured
+            val persistedUri = settings["persistedDriveUri"].orEmpty()
+            var backedUp = false
+            if (persistedUri.isNotBlank()) {
+                runCatching {
+                    appCtx.contentResolver.openOutputStream(Uri.parse(persistedUri), "wt")?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    }
+                    backedUp = true
+                }
+            }
+
+            // 2. Also auto-save to first active OAuth Drive account if enabled
+            val driveAccounts = dao.getAllGoogleAccounts().filter { it.syncDrive && it.source == "oauth" && it.accessToken.isNotBlank() }
+            if (driveAccounts.isNotEmpty()) {
+                val clientId = settings["googleOAuthClientId"].orEmpty()
+                val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, driveAccounts.first(), appCtx)
+                if (fresh != null) {
+                    if (GoogleWorkspaceRestClient.uploadSyncBackupToDrive(fresh.accessToken, payload).isSuccess) {
+                        backedUp = true
+                    }
+                }
+            }
+
+            if (backedUp) {
+                val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                dao.upsertSetting(SettingEntity("lastDriveSyncLabel", "Auto-saved to Google Drive at $stamp"))
             }
         }
     }
@@ -552,10 +609,36 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
             val sortedEvents = mergedEvents.sortedBy { it.startMillis }
                 .distinctBy { "${it.accountEmail}|${it.title}|${it.dateIso}|${it.timeLabel}" }
+
+            // Run Hands-Free Autopilot Engine (Auto-Import Calendar/Gmail, Auto-Mileage, Weekly Routines)
+            val autopilotSummary = AutopilotEngine.runFullCycle(
+                dao = dao,
+                unifiedEvents = sortedEvents,
+                gmailMessages = allGmail,
+            )
+
+            // Refresh smart Pixel Leave-By commute & Morning/Evening Anchor notifications
+            GeistNotificationScheduler.refreshSmartAlarms(
+                context = context,
+                shifts = dao.observeShifts().first(),
+                clinics = dao.observeClinics().first(),
+                journalEntries = dao.observeJournalEntries().first(),
+                settings = dao.observeSettings().first().associate { it.key to it.value },
+            )
+
+            if (autopilotSummary.totalActions > 0) {
+                scheduleAutoDriveBackup()
+            }
+
             val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+            val autoNote = if (autopilotSummary.totalActions > 0) {
+                " · Autopilot handled ${autopilotSummary.totalActions} item(s)"
+            } else {
+                ""
+            }
             val summary = when {
-                allAccounts.isEmpty() -> "Tap 'Link Pixel Account' or '+ Authorize Calendar / Drive / Gmail' to choose your Google accounts."
-                else -> "Synced ${allAccounts.size} chosen Google account${if (allAccounts.size == 1) "" else "s"} at $stamp (${sortedEvents.size} Calendar events · ${allGmail.size} Gmail)"
+                allAccounts.isEmpty() -> "Tap 'Link Pixel Account' or '+ Authorize Calendar / Drive / Gmail' to choose your Google accounts$autoNote."
+                else -> "Synced ${allAccounts.size} chosen Google account${if (allAccounts.size == 1) "" else "s"} at $stamp (${sortedEvents.size} Calendar events · ${allGmail.size} Gmail)$autoNote"
             }
 
             _googleHubState.value = GoogleHubUiState(
@@ -1193,6 +1276,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (autoSync) {
                 syncMbSessionToGoogleCalendar(appCtx, created, openFallback = false)
             }
+            scheduleAutoDriveBackup()
         }
         val calSuffix = if (autoSync && hasCalPerm) " & added to your Google Calendar!" else "."
         return BookingResult.Success("Booked $cleanScout on $dateIso at ${CommuteMath.formatTime12h(startTime)}$calSuffix")
@@ -1205,6 +1289,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "mb:$id") > 0) {
                 refreshAllGoogleServices(appCtx, silent = true)
             }
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1223,6 +1308,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     updatedAt = System.currentTimeMillis(),
                 )
             )
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1236,17 +1322,22 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     updatedAt = System.currentTimeMillis(),
                 )
             )
+            scheduleAutoDriveBackup()
         }
     }
 
     fun updateScoutStatus(progress: ScoutProgressEntity, status: String) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.upsertScoutProgress(progress.copy(status = status, updatedAt = System.currentTimeMillis()))
+            scheduleAutoDriveBackup()
         }
     }
 
     fun deleteScoutProgress(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { dao.deleteScoutProgress(id) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteScoutProgress(id)
+            scheduleAutoDriveBackup()
+        }
     }
 
     fun addCouncilEvent(
@@ -1274,6 +1365,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (isAutoCalendarSyncEnabled()) {
                 syncCouncilEventToGoogleCalendar(getApplication(), created, openFallback = false)
             }
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1284,10 +1376,11 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "council:$id") > 0) {
                 refreshAllGoogleServices(appCtx, silent = true)
             }
+            scheduleAutoDriveBackup()
         }
     }
 
-    // Module 2: Clinic & Commute Tracker
+    // Module 2: Clinic & Commute Tracker (+ 1-Tap Batch Whole-Week Planner)
     fun logClinicShift(
         dateIso: String,
         clinic: ClinicEntity,
@@ -1321,9 +1414,67 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(rt).toInt()))
                 }
             }
+            val appCtx = getApplication<Application>()
             if (isAutoCalendarSyncEnabled()) {
-                syncShiftToGoogleCalendar(getApplication(), created, openFallback = false)
+                syncShiftToGoogleCalendar(appCtx, created, openFallback = false)
             }
+            GeistNotificationScheduler.refreshSmartAlarms(
+                context = appCtx,
+                shifts = dao.observeShifts().first(),
+                clinics = dao.observeClinics().first(),
+                journalEntries = dao.observeJournalEntries().first(),
+                settings = dao.observeSettings().first().associate { it.key to it.value },
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun batchLogWeekShifts(
+        dateToClinicId: Map<String, String>,
+        startTime: String,
+        endTime: String,
+        bufferMinutes: Int,
+        vehicleId: String,
+    ) {
+        if (dateToClinicId.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val appCtx = getApplication<Application>()
+            val clinicMap = dao.observeClinics().first().associateBy { it.id }
+            val existingByDate = dao.observeShifts().first().associateBy { it.dateIso }
+            val autoSync = isAutoCalendarSyncEnabled()
+
+            for ((dateIso, cid) in dateToClinicId) {
+                val clinic = clinicMap[cid] ?: continue
+                val rt = CommuteMath.roundTripMiles(clinic.oneWayMiles)
+                val leaveBy = CommuteMath.computeLeaveBy24(startTime, clinic.estDriveMinutes, bufferMinutes)
+                val prev = existingByDate[dateIso]
+                val shift = ShiftEntity(
+                    id = prev?.id ?: UUID.randomUUID().toString(),
+                    dateIso = dateIso,
+                    clinicId = clinic.id,
+                    startTime = startTime,
+                    endTime = endTime,
+                    bufferMinutes = bufferMinutes,
+                    vehicleId = vehicleId,
+                    roundTripMiles = rt,
+                    leaveBy = leaveBy,
+                    mileageApplied = prev?.mileageApplied ?: false,
+                    notes = prev?.notes ?: "Batch week schedule",
+                )
+                dao.upsertShift(shift)
+                if (autoSync) {
+                    syncShiftToGoogleCalendar(appCtx, shift, openFallback = false)
+                }
+            }
+
+            GeistNotificationScheduler.refreshSmartAlarms(
+                context = appCtx,
+                shifts = dao.observeShifts().first(),
+                clinics = dao.observeClinics().first(),
+                journalEntries = dao.observeJournalEntries().first(),
+                settings = dao.observeSettings().first().associate { it.key to it.value },
+            )
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1335,6 +1486,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(shift.roundTripMiles).toInt()))
             }
             dao.upsertShift(shift.copy(mileageApplied = true))
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1345,6 +1497,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "shift:$id") > 0) {
                 refreshAllGoogleServices(appCtx, silent = true)
             }
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1352,6 +1505,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         if (newOdo <= 0) return
         viewModelScope.launch(Dispatchers.IO) {
             dao.updateVehicle(vehicle.copy(odometer = newOdo))
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1377,6 +1531,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     lastTireOdometer = newTire,
                 )
             )
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1398,12 +1553,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (created.dueDateIso.isNotBlank() && isAutoCalendarSyncEnabled()) {
                 syncFamilyItemToGoogleCalendar(getApplication(), created, openFallback = false)
             }
+            scheduleAutoDriveBackup()
         }
     }
 
     fun toggleFamilyItem(item: FamilyItemEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.upsertFamilyItem(item.copy(completed = !item.completed))
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1414,6 +1571,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "family:$id") > 0) {
                 refreshAllGoogleServices(appCtx, silent = true)
             }
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1421,6 +1579,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.upsertSetting(SettingEntity("dannyLastContact", LocalDate.now().toString()))
             dao.upsertSetting(SettingEntity("dannyNotes", notes))
+            scheduleAutoDriveBackup()
         }
     }
 
@@ -1450,20 +1609,38 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     updatedAt = System.currentTimeMillis(),
                 )
             )
+            val appCtx = getApplication<Application>()
+            GeistNotificationScheduler.refreshSmartAlarms(
+                context = appCtx,
+                shifts = dao.observeShifts().first(),
+                clinics = dao.observeClinics().first(),
+                journalEntries = dao.observeJournalEntries().first(),
+                settings = dao.observeSettings().first().associate { it.key to it.value },
+            )
+            scheduleAutoDriveBackup()
         }
     }
 
     fun deleteJournalEntry(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { dao.deleteJournalEntry(id) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.deleteJournalEntry(id)
+            scheduleAutoDriveBackup()
+        }
     }
 
     // Module 5: Downtime Locker
     fun updateDowntimeGame(game: DowntimeGameEntity) {
-        viewModelScope.launch(Dispatchers.IO) { dao.upsertDowntimeGame(game) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertDowntimeGame(game)
+            scheduleAutoDriveBackup()
+        }
     }
 
     fun updatePhillyTeam(team: PhillyTeamEntity) {
-        viewModelScope.launch(Dispatchers.IO) { dao.upsertPhillyTeam(team) }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertPhillyTeam(team)
+            scheduleAutoDriveBackup()
+        }
     }
 }
 

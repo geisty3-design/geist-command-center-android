@@ -374,14 +374,195 @@ fun ClinicCommuteScreen(
                 }
 
                 if (!showShiftComposer) {
-                    ExpressivePrimaryButton(
-                        text = "+ Log Shift (${selectedClinic?.name ?: "Clinic"} · ${CommuteMath.formatUsd(previewReimbUsd)})",
-                        icon = Icons.Default.Add,
-                        containerColor = Gold500,
-                        contentColor = Color(0xFF14221B),
-                        onClick = { showShiftComposer = true },
+                    var showBatchWeekPlanner by remember { mutableStateOf(false) }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
-                    )
+                    ) {
+                        ExpressivePrimaryButton(
+                            text = "+ Log Shift (${selectedClinic?.name ?: "Clinic"})",
+                            icon = Icons.Default.Add,
+                            containerColor = Gold500,
+                            contentColor = Color(0xFF14221B),
+                            onClick = { showShiftComposer = true },
+                            modifier = Modifier.weight(1.15f),
+                        )
+                        ExpressivePrimaryButton(
+                            text = "Batch Week",
+                            icon = Icons.Default.CalendarMonth,
+                            containerColor = Color.White.copy(alpha = 0.16f),
+                            contentColor = Color.White,
+                            onClick = { showBatchWeekPlanner = !showBatchWeekPlanner },
+                            modifier = Modifier.weight(0.85f),
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showBatchWeekPlanner) {
+                        var weekOffset by remember { mutableStateOf(0L) } // 0 = This Week, 1 = Next Week
+                        var batchStart by remember { mutableStateOf("08:00") }
+                        var batchEnd by remember { mutableStateOf("16:30") }
+                        val mondayOfTargetWeek = remember(weekOffset) {
+                            val now = LocalDate.now()
+                            val mon = now.minusDays(((now.dayOfWeek.value - 1).toLong()))
+                            mon.plusWeeks(weekOffset)
+                        }
+                        val weekDates = remember(mondayOfTargetWeek) {
+                            (0L..5L).map { mondayOfTargetWeek.plusDays(it) } // Mon..Sat
+                        }
+                        var dayPicks by remember(mondayOfTargetWeek) {
+                            mutableStateOf<Map<String, String>>(emptyMap()) // dateIso -> clinicId ("off" or clinic.id)
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = Color.White.copy(alpha = 0.11f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text(
+                                            "1-Tap Batch Week Planner",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                        Text(
+                                            "Assign Mon–Sat clinics once — auto-calculates all Leave-By times & syncs Calendar",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFD5E6DC),
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (weekOffset == 0L) Gold500 else Color.White.copy(alpha = 0.12f),
+                                            modifier = Modifier.clip(CircleShape).clickable { weekOffset = 0L },
+                                        ) {
+                                            Text(
+                                                "This Wk",
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (weekOffset == 0L) Color(0xFF14221B) else Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (weekOffset == 1L) Gold500 else Color.White.copy(alpha = 0.12f),
+                                            modifier = Modifier.clip(CircleShape).clickable { weekOffset = 1L },
+                                        ) {
+                                            Text(
+                                                "Next Wk",
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (weekOffset == 1L) Color(0xFF14221B) else Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                weekDates.forEach { d ->
+                                    val iso = d.toString()
+                                    val existingForDay = state.shifts.find { it.dateIso == iso }
+                                    val currentCid = dayPicks[iso] ?: existingForDay?.clinicId ?: "off"
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                "${d.dayOfWeek.name.take(3)} · $iso",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Gold400,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                if (currentCid == "off") "Off / No Shift" else (clinicMap[currentCid]?.name ?: currentCid),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (currentCid == "off") Gold500 else Color.White.copy(alpha = 0.10f),
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { dayPicks = dayPicks + (iso to "off") },
+                                            ) {
+                                                Text(
+                                                    "Off",
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (currentCid == "off") Color(0xFF14221B) else Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                            filteredClinics.take(14).forEach { c ->
+                                                val activePick = currentCid == c.id
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (activePick) Gold500 else Color.White.copy(alpha = 0.10f),
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable { dayPicks = dayPicks + (iso to c.id) },
+                                                ) {
+                                                    Text(
+                                                        c.name,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (activePick) Color(0xFF14221B) else Color.White,
+                                                        fontWeight = if (activePick) FontWeight.ExtraBold else FontWeight.Normal,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ModernTextField(batchStart, { batchStart = it }, "Start (HH:mm)", Modifier.weight(1f))
+                                    ModernTextField(batchEnd, { batchEnd = it }, "End (HH:mm)", Modifier.weight(1f))
+                                }
+
+                                ExpressivePrimaryButton(
+                                    text = "Save & Auto-Sync Entire Week",
+                                    icon = Icons.Default.Check,
+                                    containerColor = Gold500,
+                                    contentColor = Color(0xFF14221B),
+                                    onClick = {
+                                        val chosen = dayPicks.filterValues { it != "off" }
+                                        if (chosen.isNotEmpty() && activeVehicle != null) {
+                                            viewModel.batchLogWeekShifts(
+                                                dateToClinicId = chosen,
+                                                startTime = batchStart,
+                                                endTime = batchEnd,
+                                                bufferMinutes = bufferMin,
+                                                vehicleId = activeVehicle.id,
+                                            )
+                                            showBatchWeekPlanner = false
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

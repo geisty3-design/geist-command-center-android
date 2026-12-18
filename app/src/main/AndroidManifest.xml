@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
+    <!-- Hands-Free Autopilot notifications (Leave-By commute alerts & Anchor reminders) + background scheduler -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Package visibility to detect and one-tap launch native Diamond Scorekeeper app -->
     <queries>
         <package android:name="com.chadgeist.diamondscorekeeper" />
@@ -32,7 +36,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- PKCE OAuth 2.0 callback for multi-account Google Workspace APIs (Gmail, Tasks, Drive, Calendar) -->
+            <!-- OAuth 2.0 callback for multi-account Google Workspace APIs (Gmail, Drive, Calendar) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -41,6 +45,21 @@
                 <data android:scheme="com.googleusercontent.apps.1060786127983-2prq4en2t2613hntap74nt1k1du98grq" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".autopilot.GeistAutopilotJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+
+        <receiver
+            android:name=".autopilot.GeistAlarmReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.geist.commandcenter.ACTION_LEAVE_BY_ALERT" />
+                <action android:name="com.geist.commandcenter.ACTION_ANCHOR_REMINDER" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

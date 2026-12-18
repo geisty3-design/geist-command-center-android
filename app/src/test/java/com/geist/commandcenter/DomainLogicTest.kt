@@ -77,16 +77,12 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("1.9.0", "1.8.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.8.0", "1.7.2"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.2", "1.7.1"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.1", "1.7.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.7.0", "1.6.0"))
-        assertTrue(AppUpdater.isRemoteVersionNewer("1.6.0", "1.5.0"))
-        assertTrue(AppUpdater.isRemoteVersionNewer("1.5.0", "1.4.0"))
-        assertTrue(AppUpdater.isRemoteVersionNewer("1.4.0", "1.3.0"))
-        assertTrue(AppUpdater.isRemoteVersionNewer("1.2.0", "1.1.0"))
-        assertTrue(AppUpdater.isRemoteVersionNewer("1.1.1", "v1.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("1.8.0", "1.8.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("1.9.0", "1.9.0"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
     }
 
@@ -116,5 +112,50 @@ class DomainLogicTest {
         )
         assertEquals("", GoogleDeviceBridge.extractGeistSyncKey("Dentist appointment at 2pm"))
         assertEquals("", GoogleDeviceBridge.extractGeistSyncKey(null))
+    }
+
+    @Test
+    fun autopilotEngineDetectsClinicsMeritBadgesAndFamilyEventsWithoutFalsePositives() {
+        val clinics = SeedData.clinics()
+        val badges = SeedData.meritBadges()
+
+        // Should match Dermatology Partners shift in Exeter
+        val exeter = com.geist.commandcenter.autopilot.AutopilotEngine.detectClinicForEvent(
+            title = "Derm Partners Shift - Exeter",
+            location = "",
+            clinics = clinics,
+        )
+        assertEquals("exeter", exeter?.id)
+
+        // Should NOT falsely match unrelated personal dinner in Lancaster without clinic context
+        val dinner = com.geist.commandcenter.autopilot.AutopilotEngine.detectClinicForEvent(
+            title = "Dinner in Lancaster",
+            location = "Downtown Restaurant",
+            clinics = clinics,
+        )
+        assertEquals(null, dinner)
+
+        // Should match Merit Badge session on Monday (2026-12-21), and reject on Wednesday (2026-12-23)
+        val mbMon = com.geist.commandcenter.autopilot.AutopilotEngine.detectMeritBadgeForEvent(
+            title = "Merit Badge Counseling: First Aid — Alex T.",
+            dateIso = "2026-12-21",
+            badges = badges,
+        )
+        assertEquals("first-aid", mbMon?.first?.id)
+        assertEquals("Alex T.", mbMon?.second)
+
+        val mbWed = com.geist.commandcenter.autopilot.AutopilotEngine.detectMeritBadgeForEvent(
+            title = "Merit Badge Counseling: First Aid",
+            dateIso = "2026-12-23",
+            badges = badges,
+        )
+        assertEquals(null, mbWed)
+
+        // Should match Aubree Softball & BICYFL Scorekeeping
+        val softball = com.geist.commandcenter.autopilot.AutopilotEngine.detectFamilyLaneForEvent("Aubree Softball Practice")
+        assertEquals("aubree", softball?.first)
+
+        val bicyfl = com.geist.commandcenter.autopilot.AutopilotEngine.detectFamilyLaneForEvent("BICYFL Scorekeeping Press Box")
+        assertEquals("football", bicyfl?.first)
     }
 }

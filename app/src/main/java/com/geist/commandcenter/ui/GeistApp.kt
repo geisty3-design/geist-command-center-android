@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
@@ -84,6 +85,7 @@ import com.geist.commandcenter.ui.screens.DowntimeLockerScreen
 import com.geist.commandcenter.ui.screens.DowntimeQuickSheetContent
 import com.geist.commandcenter.ui.screens.FamilyHubScreen
 import com.geist.commandcenter.ui.screens.GoogleHubScreen
+import com.geist.commandcenter.ui.screens.UnifiedCalendarScreen
 import com.geist.commandcenter.ui.screens.WeeklyRhythmScreen
 import com.geist.commandcenter.ui.theme.Forest700
 import com.geist.commandcenter.ui.theme.Forest800
@@ -91,7 +93,8 @@ import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
 
 enum class GeistTab(val label: String, val icon: ImageVector) {
-    RHYTHM("HQ", Icons.Default.CalendarMonth),
+    RHYTHM("HQ", Icons.Default.Dashboard),
+    CALENDAR("Calendar", Icons.Default.CalendarMonth),
     CLINIC("Clinic", Icons.Default.DirectionsCar),
     FAMILY("Family", Icons.Default.Groups),
     JOURNAL("Anchor", Icons.Default.Book),
@@ -345,6 +348,11 @@ fun GeistApp(
                                 onNavigateTab = { activeTab = it },
                                 onOpenGoogleHub = { showGoogleHub = true },
                             )
+                            GeistTab.CALENDAR.name -> UnifiedCalendarScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                onOpenGoogleHub = { showGoogleHub = true },
+                            )
                             GeistTab.CLINIC.name -> ClinicCommuteScreen(state = state, viewModel = viewModel)
                             GeistTab.FAMILY.name -> FamilyHubScreen(state = state, viewModel = viewModel)
                             GeistTab.JOURNAL.name -> AnchorJournalScreen(state = state, viewModel = viewModel)
@@ -363,7 +371,7 @@ fun GeistApp(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
@@ -373,8 +381,8 @@ fun GeistApp(
                 tonalElevation = 6.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GeistTab.entries.forEach { tab ->
@@ -392,14 +400,14 @@ fun GeistApp(
 
                         Row(
                             modifier = Modifier
-                                .height(46.dp)
+                                .height(44.dp)
                                 .clip(CircleShape)
                                 .background(pillBg)
                                 .clickable {
                                     showGoogleHub = false
                                     activeTab = tab
                                 }
-                                .padding(horizontal = if (isSelected) 16.dp else 13.dp),
+                                .padding(horizontal = if (isSelected) 13.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -407,7 +415,7 @@ fun GeistApp(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = iconTint,
-                                modifier = Modifier.size(21.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                             AnimatedVisibility(
                                 visible = isSelected,
@@ -420,10 +428,10 @@ fun GeistApp(
                                 exit = fadeOut() + shrinkHorizontally(),
                             ) {
                                 Row {
-                                    Spacer(Modifier.width(7.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = tab.label,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = iconTint,
                                         fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1,
