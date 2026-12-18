@@ -1,5 +1,8 @@
 package com.geist.commandcenter.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -25,12 +28,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -90,7 +96,17 @@ fun ClinicCommuteScreen(
     val activeVehicle = state.vehicles.find { it.id == activeVehicleId } ?: state.vehicles.firstOrNull()
     val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
 
-    var selectedClinicId by remember { mutableStateOf("douglassville") }
+    // Reimbursement Policy Settings (Default: -6.9 mi round-trip deduction, $0.76/mi rate)
+    val deductionMiles = state.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
+    val ratePerMile = state.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+
+    var reimbScope by remember { mutableStateOf("month") } // month | all
+    var showPolicyEditor by remember { mutableStateOf(false) }
+    var deductDraft by remember(deductionMiles) { mutableStateOf(deductionMiles.toString()) }
+    var rateDraft by remember(ratePerMile) { mutableStateOf(String.format(Locale.US, "%.2f", ratePerMile)) }
+    var copiedExpenseReport by remember { mutableStateOf(false) }
+
+    var selectedClinicId by remember { mutableStateOf("exeter") }
     var clinicSearchQuery by remember { mutableStateOf("") }
     var selectedStateFilter by remember { mutableStateOf("ALL") }
     var showFullDirectory by remember { mutableStateOf(false) }
@@ -136,9 +152,25 @@ fun ClinicCommuteScreen(
     val selectedClinic = clinicMap[selectedClinicId] ?: state.clinics.firstOrNull()
     val bufferMin = bufferText.toIntOrNull() ?: 15
     val previewRt = selectedClinic?.let { CommuteMath.roundTripMiles(it.oneWayMiles) } ?: 0.0
+    val previewReimbMi = CommuteMath.reimbursableMiles(previewRt, deductionMiles)
+    val previewReimbUsd = CommuteMath.reimbursementDollars(previewRt, deductionMiles, ratePerMile)
     val previewLeave = selectedClinic?.let { CommuteMath.computeLeaveBy24(startTime, it.estDriveMinutes, bufferMin) } ?: ""
 
-    val totalMiles = state.shifts.sumOf { it.roundTripMiles }
+    // Period filtering for Reimbursement Bento Card
+    val currentMonthPrefix = remember { LocalDate.now().toString().take(7) } // YYYY-MM
+    val scopedShifts = remember(state.shifts, reimbScope, currentMonthPrefix) {
+        if (reimbScope == "month") {
+            state.shifts.filter { it.dateIso.startsWith(currentMonthPrefix) }
+        } else {
+            state.shifts
+        }
+    }
+    val scopedCarMiles = scopedShifts.sumOf { it.roundTripMiles }
+    val scopedReimbMiles = scopedShifts.sumOf { CommuteMath.reimbursableMiles(it.roundTripMiles, deductionMiles) }
+    val scopedReimbDollars = scopedShifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile) }
+
+    val totalCarMilesAll = state.shifts.sumOf { it.roundTripMiles }
+    val totalReimbDollarsAll = state.shifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -151,7 +183,7 @@ fun ClinicCommuteScreen(
                 ExpressiveScreenHeader(
                     eyebrow = "${state.clinics.size} Offices · From Birdsboro 19508",
                     title = "Clinic & Commute",
-                    subtitle = "Rotating Dermatology Partners shifts, Leave-By alerts & Kia Soul maintenance.",
+                    subtitle = "Full car miles go to your Kia Soul; reimbursable miles deduct $deductionMiles mi RT @ ${CommuteMath.formatUsd(ratePerMile)}/mi.",
                 )
 
                 if (state.vehicles.size >= 2) {
@@ -167,7 +199,7 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Expressive Commute Cockpit Hero + Progressive-Disclosure Shift Logger
+        // Expressive Commute Cockpit Hero + Live Car vs Reimbursable Split
         item {
             ExpressiveHeroCard {
                 if (selectedClinic != null) {
@@ -192,25 +224,71 @@ fun ClinicCommuteScreen(
                             )
                         }
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = Color.White.copy(alpha = 0.12f),
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                 horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text("ROUND-TRIP", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD0E3D8))
                                 Text(
-                                    "$previewRt mi",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    "REIMB (${CommuteMath.formatUsd(ratePerMile)}/MI)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Gold400,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    CommuteMath.formatUsd(previewReimbUsd),
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontFamily = FontFamily.Monospace,
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
                                 Text(
-                                    "~${selectedClinic.estDriveMinutes}m 1-way",
+                                    "$previewReimbMi mi ($previewRt - $deductionMiles)",
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFFD5E6DC),
+                                )
+                            }
+                        }
+                    }
+
+                    // Dual Capsule Strip: Car Odometer Miles vs Reimbursable Miles
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White.copy(alpha = 0.10f),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text("CAR / KIA ODOMETER", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD5E6DC))
+                                Text(
+                                    "$previewRt mi RT (~${selectedClinic.estDriveMinutes}m 1-way)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Gold500.copy(alpha = 0.18f),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text("NET REIMBURSABLE", style = MaterialTheme.typography.labelSmall, color = Gold400)
+                                Text(
+                                    "$previewReimbMi mi · ${CommuteMath.formatUsd(previewReimbUsd)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = FontFamily.Monospace,
                                     color = Gold400,
+                                    fontWeight = FontWeight.ExtraBold,
                                 )
                             }
                         }
@@ -275,6 +353,8 @@ fun ClinicCommuteScreen(
                 ) {
                     filteredClinics.take(16).forEach { c ->
                         val picked = c.id == selectedClinicId
+                        val rt = CommuteMath.roundTripMiles(c.oneWayMiles)
+                        val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile))
                         Surface(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -283,7 +363,7 @@ fun ClinicCommuteScreen(
                             color = if (picked) Gold500 else Color.White.copy(alpha = 0.12f),
                         ) {
                             Text(
-                                text = "${c.name} (${CommuteMath.roundTripMiles(c.oneWayMiles)}mi)",
+                                text = "${c.name} ($payout)",
                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (picked) Color(0xFF14221B) else Color.White,
@@ -295,7 +375,7 @@ fun ClinicCommuteScreen(
 
                 if (!showShiftComposer) {
                     ExpressivePrimaryButton(
-                        text = "+ Log Rotating Shift (${selectedClinic?.name ?: "Clinic"})",
+                        text = "+ Log Shift (${selectedClinic?.name ?: "Clinic"} · ${CommuteMath.formatUsd(previewReimbUsd)})",
                         icon = Icons.Default.Add,
                         containerColor = Gold500,
                         contentColor = Color(0xFF14221B),
@@ -307,8 +387,8 @@ fun ClinicCommuteScreen(
         }
 
         // Expandable Shift Composer Bento Card
-        item {
-            AnimatedVisibility(visible = showShiftComposer) {
+        if (showShiftComposer) {
+            item {
                 BentoCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -318,7 +398,7 @@ fun ClinicCommuteScreen(
                         Column {
                             Text("Schedule Shift", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "Auto-adds to Google Calendar with Leave-By alert",
+                                "Car gets $previewRt mi · Reimbursement logs $previewReimbMi mi (${CommuteMath.formatUsd(previewReimbUsd)})",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -373,7 +453,7 @@ fun ClinicCommuteScreen(
                     ) {
                         Checkbox(checked = applyImmediately, onCheckedChange = { applyImmediately = it })
                         Text(
-                            "Add $previewRt mi to ${activeVehicle?.name ?: "vehicle"} odometer now",
+                            "Add full $previewRt mi to ${activeVehicle?.name ?: "vehicle"} odometer immediately",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -403,7 +483,218 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Expressive Kia Soul Maintenance Bento Card
+        // =====================================================================
+        // MILEAGE REIMBURSEMENT & PAYOUT TRACKER BENTO CARD
+        // =====================================================================
+        item {
+            BentoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Mileage Reimbursement", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "-${deductionMiles} mi RT base deduction · ${CommuteMath.formatUsd(ratePerMile)}/mi · Car keeps 100% miles",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showPolicyEditor = !showPolicyEditor },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Text("Rate", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                SegmentedPillRow(
+                    options = listOf(
+                        "month" to "This Month ($currentMonthPrefix)",
+                        "all" to "All Shifts (${state.shifts.size})",
+                    ),
+                    selected = reimbScope,
+                    onSelect = {
+                        reimbScope = it
+                        copiedExpenseReport = false
+                    },
+                )
+
+                // 3-Column Bento Summary: Est Payout | Reimbursable Mi | Actual Car Mi
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        modifier = Modifier.weight(1.1f),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "EST. PAYOUT",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                CommuteMath.formatUsd(scopedReimbDollars),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "REIMB MILES",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                String.format(Locale.US, "%.1f mi", scopedReimbMiles),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "CAR MILES",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                String.format(Locale.US, "%.1f mi", scopedCarMiles),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = showPolicyEditor) {
+                    TonalListTile {
+                        Text(
+                            "Reimbursement Formula Settings",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            ModernTextField(
+                                value = deductDraft,
+                                onValueChange = { deductDraft = it },
+                                label = "RT Deduction (mi)",
+                                modifier = Modifier.weight(1f),
+                            )
+                            ModernTextField(
+                                value = rateDraft,
+                                onValueChange = { rateDraft = it },
+                                label = "Rate ($/mi)",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                deductDraft.toDoubleOrNull()?.let {
+                                    viewModel.saveSetting("reimbDeductionMiles", it.toString())
+                                }
+                                rateDraft.toDoubleOrNull()?.let {
+                                    viewModel.saveSetting("reimbRatePerMile", it.toString())
+                                }
+                                showPolicyEditor = false
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Save Reimbursement Policy") }
+                    }
+                }
+
+                if (scopedShifts.isNotEmpty()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .clickable {
+                                val report = buildString {
+                                    appendLine(
+                                        "Dermatology Partners Mileage Reimbursement (${if (reimbScope == "month") currentMonthPrefix else "All Logged Shifts"})"
+                                    )
+                                    appendLine("Origin: Birdsboro, PA 19508 | Base Deduction: -$deductionMiles mi RT | Rate: ${CommuteMath.formatUsd(ratePerMile)}/mi")
+                                    appendLine("------------------------------------------------------------")
+                                    scopedShifts.sortedBy { it.dateIso }.forEach { s ->
+                                        val cName = clinicMap[s.clinicId]?.name ?: s.clinicId
+                                        val rMi = CommuteMath.reimbursableMiles(s.roundTripMiles, deductionMiles)
+                                        val usd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(s.roundTripMiles, deductionMiles, ratePerMile))
+                                        appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT - $deductionMiles = $rMi reimb mi | $usd")
+                                    }
+                                    appendLine("------------------------------------------------------------")
+                                    append(
+                                        String.format(
+                                            Locale.US,
+                                            "TOTAL (%d shifts): Car %.1f mi | Reimbursable %.1f mi | Payout %s",
+                                            scopedShifts.size,
+                                            scopedCarMiles,
+                                            scopedReimbMiles,
+                                            CommuteMath.formatUsd(scopedReimbDollars),
+                                        )
+                                    )
+                                }
+                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cb.setPrimaryClip(ClipData.newPlainText("Mileage Reimbursement Report", report))
+                                copiedExpenseReport = true
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                if (copiedExpenseReport) Icons.Default.Check else Icons.Default.ContentCopy,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (copiedExpenseReport) "Copied Expense Log to Clipboard!" else "Copy Expense Report (${scopedShifts.size} Shifts · ${CommuteMath.formatUsd(scopedReimbDollars)})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Expressive Kia Soul Maintenance Bento Card (Receives 100% of Car Miles!)
         activeVehicle?.let { veh ->
             item {
                 val oilDriven = (veh.odometer - veh.lastOilOdometer).coerceAtLeast(0)
@@ -450,7 +741,7 @@ fun ClinicCommuteScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column {
-                                Text("CURRENT ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("CURRENT ODOMETER (FULL MILES)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     String.format(Locale.US, "%,d mi", veh.odometer),
                                     style = MaterialTheme.typography.headlineMedium,
@@ -476,7 +767,6 @@ fun ClinicCommuteScreen(
                         }
                     }
 
-                    // Thick Capsule Oil Interval Gauge
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Oil Change (${veh.oilIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
@@ -500,7 +790,6 @@ fun ClinicCommuteScreen(
                         )
                     }
 
-                    // Thick Capsule Tire Rotation Gauge
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Tire Rotation (${veh.tireIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
@@ -538,7 +827,7 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Logged Rotating Shifts Bento Card
+        // Logged Rotating Shifts Bento Card (Shows BOTH Car Miles & Reimbursable Payout!)
         item {
             BentoCard {
                 Row(
@@ -546,22 +835,33 @@ fun ClinicCommuteScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Shift Schedule (${state.shifts.size})", style = MaterialTheme.typography.titleLarge)
-                    StatusCapsule(text = String.format(Locale.US, "%.1f mi logged", totalMiles))
+                    Column {
+                        Text("Shift Schedule (${state.shifts.size})", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            String.format(Locale.US, "Car: %.1f mi · Payout: %s", totalCarMilesAll, CommuteMath.formatUsd(totalReimbDollarsAll)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    StatusCapsule(text = CommuteMath.formatUsd(totalReimbDollarsAll))
                 }
 
                 state.shifts.forEach { shift ->
                     val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
                     val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
+                    val reimbMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deductionMiles)
+                    val reimbUsd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deductionMiles, ratePerMile))
+
                     TonalListTile {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("$clinicName · ${shift.dateIso}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    StatusCapsule(text = reimbUsd)
                                     if (isOnGCal) {
                                         StatusCapsule(
                                             text = "On GCal",
@@ -571,15 +871,22 @@ fun ClinicCommuteScreen(
                                     }
                                 }
                                 Text(
-                                    "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${shift.roundTripMiles} mi RT · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
+                                    "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "Car: +${shift.roundTripMiles} mi · Reimb: $reimbMi mi (-$deductionMiles)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
                                 )
                                 if (shift.notes.isNotBlank()) Text(shift.notes, style = MaterialTheme.typography.bodySmall)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (shift.mileageApplied) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = "Logged", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Odometer Logged", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                 } else {
                                     TextButton(onClick = { viewModel.applyShiftMileage(shift) }) { Text("+Odo") }
                                 }
@@ -615,7 +922,7 @@ fun ClinicCommuteScreen(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            "Tap any office to preview Leave-By from 19508",
+                            "Tap any office to preview Leave-By & ${CommuteMath.formatUsd(ratePerMile)}/mi reimbursement",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -659,6 +966,10 @@ fun ClinicCommuteScreen(
 
                 visibleClinics.forEach { c ->
                     val picked = c.id == selectedClinicId
+                    val rt = CommuteMath.roundTripMiles(c.oneWayMiles)
+                    val rMi = CommuteMath.reimbursableMiles(rt, deductionMiles)
+                    val rUsd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile))
+
                     TonalListTile(
                         containerColor = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         onClick = { selectedClinicId = c.id },
@@ -669,11 +980,14 @@ fun ClinicCommuteScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    "${c.name} · ${c.state}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "${c.name} · ${c.state}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    StatusCapsule(text = rUsd)
+                                }
                                 if (c.address.isNotBlank()) {
                                     Text(
                                         c.address,
@@ -682,7 +996,7 @@ fun ClinicCommuteScreen(
                                     )
                                 }
                                 Text(
-                                    "${CommuteMath.roundTripMiles(c.oneWayMiles)} mi RT · ~${c.estDriveMinutes}m 1-way · ${c.routeNote}",
+                                    "Car: $rt mi RT · Reimb: $rMi mi · ~${c.estDriveMinutes}m 1-way",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.primary,

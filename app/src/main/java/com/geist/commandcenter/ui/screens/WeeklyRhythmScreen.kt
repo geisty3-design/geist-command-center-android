@@ -214,15 +214,20 @@ fun WeeklyRhythmScreen(
             )
         }
 
+        val deduct = state.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
+        val rate = state.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+
         state.shifts.filter { it.dateIso == dateIso }.forEach { sh ->
             val cName = clinicMap[sh.clinicId]?.name ?: sh.clinicId
             val synced = "shift:${sh.id}" in syncedGeistKeys
+            val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct)
+            val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deduct, rate))
             rows += DayAgendaRow(
                 sortKey = "${sh.startTime}|1|$cName",
                 timeText = "${CommuteMath.formatTime12h(sh.startTime)}–${CommuteMath.formatTime12h(sh.endTime)}",
                 kindLabel = "Clinic Shift",
                 title = "Derm Partners — $cName",
-                subtitle = "Leave 19508 by ${CommuteMath.formatTime12h(sh.leaveBy)} (${sh.roundTripMiles} mi RT)",
+                subtitle = "Leave 19508 by ${CommuteMath.formatTime12h(sh.leaveBy)} · Car ${sh.roundTripMiles}mi · Reimb $reimbMi mi ($payout)",
                 sourcePill = if (synced) "On GCal" else "+ GCal",
                 accentColor = Color(0xFF059669),
                 isSyncedToGCal = synced,

@@ -46,8 +46,18 @@ class DomainLogicTest {
     }
 
     @Test
-    fun commuteLeaveByAndRoundTripMathAreAccurate() {
-        assertEquals(16.4, CommuteMath.roundTripMiles(8.2), 0.01)
+    fun commuteLeaveByRoundTripAndReimbursementMathAreAccurate() {
+        // Exeter: 8.2 mi one-way -> Car gets 16.4 mi RT, Reimbursable takes 6.9 off -> 9.5 mi * $0.76 = $7.22
+        val exeterRt = CommuteMath.roundTripMiles(8.2)
+        assertEquals(16.4, exeterRt, 0.01)
+        assertEquals(9.5, CommuteMath.reimbursableMiles(exeterRt, 6.9), 0.01)
+        assertEquals(7.22, CommuteMath.reimbursementDollars(exeterRt, 6.9, 0.76), 0.01)
+        assertEquals("$7.22", CommuteMath.formatUsd(7.22))
+
+        // Short trip under 6.9 RT floors reimbursable at 0.0 mi while car still gets actual RT miles
+        assertEquals(0.0, CommuteMath.reimbursableMiles(5.0, 6.9), 0.01)
+        assertEquals(0.0, CommuteMath.reimbursementDollars(5.0, 6.9, 0.76), 0.01)
+
         assertEquals("07:29", CommuteMath.computeLeaveBy24("08:00", driveMinutes = 16, bufferMinutes = 15))
         assertEquals("7:29 AM", CommuteMath.formatTime12h("07:29"))
     }
@@ -67,11 +77,12 @@ class DomainLogicTest {
 
     @Test
     fun semanticVersionComparisonDetectsNewerReleases() {
+        assertTrue(AppUpdater.isRemoteVersionNewer("1.6.0", "1.5.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.5.0", "1.4.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.4.0", "1.3.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.2.0", "1.1.0"))
         assertTrue(AppUpdater.isRemoteVersionNewer("1.1.1", "v1.1.0"))
-        assertFalse(AppUpdater.isRemoteVersionNewer("1.5.0", "1.5.0"))
+        assertFalse(AppUpdater.isRemoteVersionNewer("1.6.0", "1.6.0"))
         assertFalse(AppUpdater.isRemoteVersionNewer("1.0.9", "1.1.0"))
     }
 

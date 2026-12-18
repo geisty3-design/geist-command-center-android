@@ -245,11 +245,30 @@ object WeeklyGuardrails {
 }
 
 object CommuteMath {
+    const val DEFAULT_DEDUCTION_MILES = 6.9
+    const val DEFAULT_RATE_PER_MILE = 0.76
+
     private val fmt24 = DateTimeFormatter.ofPattern("HH:mm")
     private val fmt12 = DateTimeFormatter.ofPattern("h:mm a")
 
     fun roundTripMiles(oneWayMiles: Double): Double =
         Math.round(oneWayMiles * 2.0 * 10.0) / 10.0
+
+    fun reimbursableMiles(
+        roundTripMiles: Double,
+        deductionMiles: Double = DEFAULT_DEDUCTION_MILES,
+    ): Double =
+        Math.round((roundTripMiles - deductionMiles).coerceAtLeast(0.0) * 10.0) / 10.0
+
+    fun reimbursementDollars(
+        roundTripMiles: Double,
+        deductionMiles: Double = DEFAULT_DEDUCTION_MILES,
+        ratePerMile: Double = DEFAULT_RATE_PER_MILE,
+    ): Double =
+        Math.round(reimbursableMiles(roundTripMiles, deductionMiles) * ratePerMile * 100.0) / 100.0
+
+    fun formatUsd(amount: Double): String =
+        java.lang.String.format(java.util.Locale.US, "$%.2f", amount)
 
     fun computeLeaveBy24(startTime24: String, driveMinutes: Int, bufferMinutes: Int = 15): String {
         val parsed = runCatching { LocalTime.parse(startTime24, fmt24) }.getOrDefault(LocalTime.of(8, 0))

@@ -577,11 +577,15 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             val cName = clinic?.name ?: shift.clinicId
             val loc = clinic?.address?.ifBlank { "Dermatology Partners $cName" } ?: "Dermatology Partners $cName"
             val reminder = (clinic?.estDriveMinutes ?: 30) + shift.bufferMinutes + 10
+            val deduct = uiState.value.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
+            val rate = uiState.value.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+            val reimbMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deduct)
+            val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deduct, rate))
             val calLabel = writeOrPushEventToConnectedCalendar(
                 context = context,
                 category = "clinic",
                 title = "Derm Partners Shift — $cName",
-                description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(shift.leaveBy)} (${shift.roundTripMiles} mi RT · ${clinic?.routeNote.orEmpty()}). ${shift.notes}".trim(),
+                description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(shift.leaveBy)} (Car: ${shift.roundTripMiles} mi RT · Reimbursable: $reimbMi mi = $payout · ${clinic?.routeNote.orEmpty()}). ${shift.notes}".trim(),
                 location = loc,
                 dateIso = shift.dateIso,
                 startTime24 = shift.startTime,
@@ -698,16 +702,20 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (clinicCal != null) {
+                val deduct = current.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
+                val rate = current.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
                 current.shifts.forEach { sh ->
                     val clinic = clinicMap[sh.clinicId]
                     val cName = clinic?.name ?: sh.clinicId
                     val loc = clinic?.address?.ifBlank { "Dermatology Partners $cName" } ?: "Dermatology Partners $cName"
                     val reminder = (clinic?.estDriveMinutes ?: 30) + sh.bufferMinutes + 10
+                    val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct)
+                    val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deduct, rate))
                     val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
                         context = context,
                         calendarId = clinicCal.id,
                         title = "Derm Partners Shift — $cName",
-                        description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (${sh.roundTripMiles} mi RT · ${clinic?.routeNote.orEmpty()}). ${sh.notes}".trim(),
+                        description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (Car: ${sh.roundTripMiles} mi RT · Reimbursable: $reimbMi mi = $payout · ${clinic?.routeNote.orEmpty()}). ${sh.notes}".trim(),
                         location = loc,
                         dateIso = sh.dateIso,
                         startTime24 = sh.startTime,
