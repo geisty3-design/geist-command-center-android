@@ -1,5 +1,8 @@
 package com.geist.commandcenter.network
 
+import android.accounts.Account
+import android.accounts.AccountManager
+import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import com.geist.commandcenter.data.GoogleAccountEntity
@@ -44,6 +47,14 @@ object GoogleWorkspaceRestClient {
         "1060786127983-2prq4en2t2613hntap74nt1k1du98grq.apps.googleusercontent.com"
     const val REDIRECT_URI = "com.geist.commandcenter:/oauth2redirect"
     const val SYNC_FILENAME = "geist-command-center-sync.json"
+    const val ANDROID_NATIVE_REFRESH_MARKER = "ANDROID_ACCOUNT_MANAGER"
+
+    const val ANDROID_AUTH_TOKEN_TYPE =
+        "oauth2:https://www.googleapis.com/auth/calendar.readonly " +
+            "https://www.googleapis.com/auth/calendar.events " +
+            "https://www.googleapis.com/auth/drive.file " +
+            "https://www.googleapis.com/auth/tasks " +
+            "https://www.googleapis.com/auth/gmail.readonly"
 
     fun resolveClientId(raw: String?): String =
         raw?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULT_ANDROID_CLIENT_ID
@@ -86,7 +97,6 @@ object GoogleWorkspaceRestClient {
             .appendQueryParameter("scope", SCOPES)
             .appendQueryParameter("code_challenge", codeChallenge)
             .appendQueryParameter("code_challenge_method", "S256")
-            .appendQueryParameter("access_type", "offline")
             .appendQueryParameter("prompt", "select_account consent")
             .appendQueryParameter("state", stateNonce)
         if (!loginHintEmail.isNullOrBlank()) {
@@ -94,6 +104,19 @@ object GoogleWorkspaceRestClient {
         }
         return builder.build()
     }
+
+    fun inspectTokenRemainingSeconds(accessToken: String): Long? = runCatching {
+        val encoded = URLEncoder.encode(accessToken, "UTF-8")
+        val conn = (URL("https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=$encoded")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+        }
+        if (conn.responseCode !in 200..299) return@runCatching null
+        val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+        JSONObject(body).optString("expires_in", "").toLongOrNull() ?: 3000L
+    }.getOrNull()
 
     fun exchangeAuthCodeForAccount(
         clientId: String,
@@ -140,9 +163,29 @@ object GoogleWorkspaceRestClient {
     fun ensureFreshAccessToken(
         clientId: String,
         account: GoogleAccountEntity,
+        context: Context? = null,
     ): GoogleAccountEntity? {
         if (account.accessToken.isBlank()) return null
         if (System.currentTimeMillis() < account.tokenExpiresAt - 60_000L) return account
+
+        if (account.refreshToken == ANDROID_NATIVE_REFRESH_MARKER && context != null) {
+            return runCatching {
+                val am = AccountManager.get(context)
+                am.invalidateAuthToken("com.google", account.accessToken)
+                val acct = Account(account.email, "com.google")
+                val freshToken = am.blockingGetAuthToken(acct, ANDROID_AUTH_TOKEN_TYPE, false)
+                if (freshToken.isNullOrBlank()) {
+                    null
+                } else {
+                    val ttlSec = inspectTokenRemainingSeconds(freshToken) ?: 3000L
+                    account.copy(
+                        accessToken = freshToken,
+                        tokenExpiresAt = System.currentTimeMillis() + ttlSec * 1000L,
+                    )
+                }
+            }.getOrNull()
+        }
+
         val resolvedId = resolveClientId(clientId)
         if (account.refreshToken.isBlank() || resolvedId.isBlank()) return null
 

@@ -1,5 +1,9 @@
 package com.geist.commandcenter.ui
 
+import android.accounts.Account
+import android.accounts.AccountManager
+import android.accounts.OperationCanceledException
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -274,6 +278,97 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun authorizePixelAccountNativeOAuth(
+        activity: Activity,
+        email: String,
+        defaultRole: String = "Personal",
+    ) {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isEmpty()) return
+        _googleHubState.value = _googleHubState.value.copy(
+            syncing = true,
+            statusMessage = "Authorizing $cleanEmail via Pixel Google Play Services...",
+        )
+        val account = Account(cleanEmail, "com.google")
+        val am = AccountManager.get(activity)
+        am.getAuthToken(
+            account,
+            GoogleWorkspaceRestClient.ANDROID_AUTH_TOKEN_TYPE,
+            null,
+            activity,
+            { future ->
+                viewModelScope.launch(Dispatchers.IO) {
+                    try {
+                        val bundle = future.result
+                        var token = bundle?.getString(AccountManager.KEY_AUTHTOKEN).orEmpty()
+                        if (token.isNotBlank()) {
+                            var ttlSec = GoogleWorkspaceRestClient.inspectTokenRemainingSeconds(token)
+                            if (ttlSec == null || ttlSec < 120L) {
+                                am.invalidateAuthToken("com.google", token)
+                                token = am.blockingGetAuthToken(
+                                    account,
+                                    GoogleWorkspaceRestClient.ANDROID_AUTH_TOKEN_TYPE,
+                                    false,
+                                ).orEmpty()
+                                ttlSec = if (token.isNotBlank()) {
+                                    GoogleWorkspaceRestClient.inspectTokenRemainingSeconds(token) ?: 3000L
+                                } else {
+                                    0L
+                                }
+                            }
+                            if (token.isNotBlank()) {
+                                val existing = dao.getGoogleAccount(cleanEmail)
+                                dao.upsertGoogleAccount(
+                                    GoogleAccountEntity(
+                                        email = cleanEmail,
+                                        displayName = existing?.displayName?.ifBlank { cleanEmail.substringBefore("@") }
+                                            ?: cleanEmail.substringBefore("@"),
+                                        roleLabel = existing?.roleLabel ?: inferAccountRole(cleanEmail, defaultRole),
+                                        source = "oauth",
+                                        accessToken = token,
+                                        refreshToken = GoogleWorkspaceRestClient.ANDROID_NATIVE_REFRESH_MARKER,
+                                        tokenExpiresAt = System.currentTimeMillis() + (ttlSec ?: 3000L) * 1000L,
+                                        syncCalendar = existing?.syncCalendar ?: true,
+                                        syncDrive = existing?.syncDrive ?: true,
+                                        syncTasks = existing?.syncTasks ?: true,
+                                        syncGmail = existing?.syncGmail ?: true,
+                                        addedAt = existing?.addedAt ?: System.currentTimeMillis(),
+                                    )
+                                )
+                                _googleHubState.value = _googleHubState.value.copy(
+                                    syncing = false,
+                                    statusMessage = "Authorized $cleanEmail natively (Calendar, Drive, Tasks & Gmail active)!",
+                                )
+                                refreshAllGoogleServices(getApplication(), silent = true)
+                                return@launch
+                            }
+                        }
+                        val errMsg = bundle?.getString(AccountManager.KEY_ERROR_MESSAGE)
+                            ?: "No OAuth token returned"
+                        registerPixelGoogleAccount(cleanEmail, defaultRole)
+                        _googleHubState.value = _googleHubState.value.copy(
+                            syncing = false,
+                            statusMessage = "Google API auth incomplete for $cleanEmail ($errMsg). Ensure Calendar/Drive/Tasks/Gmail APIs are enabled & $cleanEmail is in Audience → Test users.",
+                        )
+                    } catch (_: OperationCanceledException) {
+                        registerPixelGoogleAccount(cleanEmail, defaultRole)
+                        _googleHubState.value = _googleHubState.value.copy(
+                            syncing = false,
+                            statusMessage = "Google API prompt canceled for $cleanEmail (Pixel Calendar & Drive still linked).",
+                        )
+                    } catch (e: Exception) {
+                        registerPixelGoogleAccount(cleanEmail, defaultRole)
+                        _googleHubState.value = _googleHubState.value.copy(
+                            syncing = false,
+                            statusMessage = "Google API auth failed for $cleanEmail (${e.message ?: e.javaClass.simpleName}). Check enabled APIs & Test users in Cloud Console.",
+                        )
+                    }
+                }
+            },
+            null,
+        )
+    }
+
     fun startGoogleOAuthFlow(context: Context, clientId: String, loginHintEmail: String? = null) {
         val cleanId = GoogleWorkspaceRestClient.resolveClientId(clientId)
         val verifier = GoogleWorkspaceRestClient.generatePkceVerifier()
@@ -394,7 +489,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
             for (acc in allAccounts) {
                 if (acc.source == "oauth" && acc.accessToken.isNotBlank()) {
-                    val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, acc)
+                    val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, acc, context)
                     if (fresh != null) {
                         if (fresh.accessToken != acc.accessToken) {
                             dao.upsertGoogleAccount(fresh)
@@ -522,7 +617,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 else -> "Family"
             }
             val chosen = allAccs.firstOrNull { it.roleLabel == roleTarget } ?: allAccs.first()
-            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, chosen)
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, chosen, context)
             if (fresh != null) {
                 val pushed = GoogleWorkspaceRestClient.pushCalendarEvent(
                     accessToken = fresh.accessToken,
@@ -814,7 +909,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     fun pushCloudDriveOAuth(account: GoogleAccountEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
-            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account)
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account, getApplication())
             if (fresh == null) {
                 _googleHubState.value = _googleHubState.value.copy(statusMessage = "Authorize ${account.email} with OAuth first.")
                 return@launch
@@ -837,7 +932,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     fun pullCloudDriveOAuth(account: GoogleAccountEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
-            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account)
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account, getApplication())
             if (fresh == null) {
                 _googleHubState.value = _googleHubState.value.copy(statusMessage = "Authorize ${account.email} with OAuth first.")
                 return@launch
@@ -873,7 +968,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val acc = dao.getGoogleAccount(task.accountEmail) ?: return@launch
             val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
-            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, acc) ?: return@launch
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, acc, getApplication()) ?: return@launch
             GoogleWorkspaceRestClient.completeGoogleTask(fresh.accessToken, task.id).onSuccess {
                 _googleHubState.value = _googleHubState.value.copy(
                     googleTasks = _googleHubState.value.googleTasks.filterNot { it.id == task.id },
@@ -886,7 +981,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     fun pushOpenFamilyTasksToGoogleTasks(account: GoogleAccountEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             val clientId = uiState.value.settings["googleOAuthClientId"].orEmpty()
-            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account)
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, account, getApplication())
             if (fresh == null) {
                 _googleHubState.value = _googleHubState.value.copy(statusMessage = "Authorize ${account.email} with OAuth first.")
                 return@launch

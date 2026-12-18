@@ -1,11 +1,13 @@
 package com.geist.commandcenter.ui.screens
 
 import android.Manifest
+import android.accounts.Account
 import android.accounts.AccountManager
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,6 +84,12 @@ import java.time.LocalDate
 private const val RELEASE_SHA1 = "A7:27:23:73:4D:F0:20:FE:4B:32:BB:69:E8:74:25:38:C4:9E:EF:F4"
 private const val APP_PACKAGE = "com.geist.commandcenter"
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Composable
 fun GoogleHubScreen(
     state: GeistUiState,
@@ -95,7 +103,7 @@ fun GoogleHubScreen(
     var showOAuthSetup by remember { mutableStateOf(false) }
     var clientIdInput by remember(state.settings["googleOAuthClientId"]) {
         mutableStateOf(
-            com.geist.commandcenter.network.GoogleWorkspaceRestClient.resolveClientId(
+            GoogleWorkspaceRestClient.resolveClientId(
                 state.settings["googleOAuthClientId"]
             )
         )
@@ -109,6 +117,43 @@ fun GoogleHubScreen(
             if (!email.isNullOrBlank()) {
                 viewModel.registerPixelGoogleAccount(email)
             }
+        }
+    }
+
+    val oauthAccountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val email = res.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            val act = context.findActivity()
+            if (!email.isNullOrBlank() && act != null) {
+                viewModel.authorizePixelAccountNativeOAuth(act, email)
+            } else if (!email.isNullOrBlank()) {
+                viewModel.registerPixelGoogleAccount(email)
+            }
+        }
+    }
+
+    fun launchNativeGoogleApiAuth(targetEmail: String? = null) {
+        val act = context.findActivity()
+        val visibleOnDevice = !targetEmail.isNullOrBlank() && runCatching {
+            AccountManager.get(context).getAccountsByType("com.google")
+                .any { it.name.equals(targetEmail, ignoreCase = true) }
+        }.getOrDefault(false)
+
+        if (!targetEmail.isNullOrBlank() && visibleOnDevice && act != null) {
+            viewModel.authorizePixelAccountNativeOAuth(act, targetEmail)
+        } else {
+            val pickerIntent = AccountManager.newChooseAccountIntent(
+                targetEmail?.takeIf { it.isNotBlank() }?.let { Account(it, "com.google") },
+                null,
+                arrayOf("com.google"),
+                null,
+                null,
+                null,
+                null,
+            )
+            oauthAccountPickerLauncher.launch(pickerIntent)
         }
     }
 
@@ -232,13 +277,7 @@ fun GoogleHubScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .clickable {
-                                if (clientIdInput.isBlank()) {
-                                    showOAuthSetup = true
-                                } else {
-                                    viewModel.startGoogleOAuthFlow(context, clientIdInput)
-                                }
-                            },
+                            .clickable { launchNativeGoogleApiAuth(null) },
                     ) {
                         Text(
                             "+ Authorize Gmail / Tasks / Drive API",
@@ -250,7 +289,7 @@ fun GoogleHubScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { showOAuthSetup = !showOAuthSetup }) {
-                        Text(if (showOAuthSetup) "Hide API" else "API Setup", color = Color.White)
+                        Text(if (showOAuthSetup) "Hide API" else "API Info", color = Color.White)
                     }
                 }
 
@@ -264,7 +303,7 @@ fun GoogleHubScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                "Optional: For inline Gmail digest & Google Tasks API sync, create a free Android OAuth 2.0 Client ID in Google Cloud Console (Calendar, Drive, Tasks, Gmail APIs):",
+                                "Native Pixel Sign-In uses your Android OAuth 2.0 Client ID directly via Google Play Services (no browser redirect or custom URI scheme needed). Make sure Calendar, Drive, Tasks & Gmail APIs are enabled and your emails are in Audience → Test users:",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             CopyableFieldRow(context, "Package", APP_PACKAGE)
@@ -279,10 +318,19 @@ fun GoogleHubScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             ExpressivePrimaryButton(
-                                text = "Sign In & Add Google Account",
-                                onClick = { viewModel.startGoogleOAuthFlow(context, clientIdInput) },
+                                text = "Authorize Pixel Account (Native In-App)",
+                                onClick = { launchNativeGoogleApiAuth(null) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            TextButton(
+                                onClick = { viewModel.startGoogleOAuthFlow(context, clientIdInput) },
+                                modifier = Modifier.align(Alignment.End),
+                            ) {
+                                Text(
+                                    "Browser PKCE Fallback (requires Custom URI Scheme)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
                         }
                     }
                 }
@@ -368,13 +416,13 @@ fun GoogleHubScreen(
                                             )
                                         }
                                     }
-                                    if (acc.source != "oauth" && clientIdInput.isNotBlank()) {
+                                    if (acc.source != "oauth") {
                                         Surface(
                                             shape = CircleShape,
                                             color = Color.White.copy(alpha = 0.2f),
                                             modifier = Modifier
                                                 .clip(CircleShape)
-                                                .clickable { viewModel.startGoogleOAuthFlow(context, clientIdInput, acc.email) },
+                                                .clickable { launchNativeGoogleApiAuth(acc.email) },
                                         ) {
                                             Text(
                                                 "Upgrade OAuth",
