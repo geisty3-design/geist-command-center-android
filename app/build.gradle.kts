@@ -15,8 +15,8 @@ android {
         applicationId = "com.geist.commandcenter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30100
-        versionName = "2.3.1"
+        versionCode = 30200
+        versionName = "2.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "WEAR_SDK_ENABLED", wearSdkEnabled.toString())
     }
@@ -25,7 +25,6 @@ android {
         getByName("main") {
             if (wearSdkEnabled) {
                 java.srcDir("src/wearSdk/java")
-                manifest.srcFile("src/wearSdk/AndroidManifest.xml")
             } else {
                 java.srcDir("src/offline/java")
             }

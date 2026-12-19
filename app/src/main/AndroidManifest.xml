@@ -99,5 +99,19 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Receives live Clock In/Out, Sideline Scorekeeper, & Checklist commands from paired Wear OS watches -->
+        <service
+            android:name=".wear.PhoneWearableListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/geist"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

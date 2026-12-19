@@ -42,5 +42,74 @@
                 <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_CLOCK_OUT" />
             </intent-filter>
         </receiver>
+
+        <!-- Bluetooth / Cloud Node Data Layer Listener -->
+        <service
+            android:name=".sync.WatchWearableListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/geist"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+
+        <!-- Pixel Watch 4 Carousel Tile: Time Clock + Leave-By + Guardrail -->
+        <service
+            android:name=".tile.GeistWatchTileService"
+            android:description="@string/tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_round"
+            android:label="@string/tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@mipmap/ic_launcher_round" />
+        </service>
+
+        <!-- Watch-Face Complication 1: Active Shift Timer & Weekly 40h Gauge -->
+        <service
+            android:name=".complication.GeistClockComplicationService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_round"
+            android:label="@string/complication_clock_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,LONG_TEXT,RANGED_VALUE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="300" />
+        </service>
+
+        <!-- Watch-Face Complication 2: Clinic Leave-By Time & Scouting Weekly Guardrail -->
+        <service
+            android:name=".complication.GeistLeaveByComplicationService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_round"
+            android:label="@string/complication_leaveby_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="600" />
+        </service>
     </application>
 </manifest>

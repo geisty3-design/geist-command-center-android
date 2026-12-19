@@ -1,7 +1,10 @@
 package com.geist.commandcenter.wearapp.sync
 
 import android.app.PendingIntent
+import android.app.Service
 import android.content.Context
+import android.content.Intent
+import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.geist.commandcenter.wearapp.model.WatchActionCommand
 import com.geist.commandcenter.wearapp.model.WatchSnapshot
@@ -11,9 +14,7 @@ object WatchPlatformBridge {
 
     fun requestSnapshotFromPhone(context: Context): Boolean = false
 
-    fun refreshWatchSurfaces(context: Context, snapshot: WatchSnapshot) {
-        // Offline verification build stub — Tile & Complication services active in wearSdk release build
-    }
+    fun refreshWatchSurfaces(context: Context, snapshot: WatchSnapshot) {}
 
     fun decorateOngoingShiftNotification(
         context: Context,
@@ -21,7 +22,9 @@ object WatchPlatformBridge {
         builder: NotificationCompat.Builder,
         touchIntent: PendingIntent,
         snapshot: WatchSnapshot,
-    ) {
-        // OngoingActivity watch-face chip attached in wearSdk release build
-    }
+    ) {}
+}
+
+class WatchWearableListenerService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
 }

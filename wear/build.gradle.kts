@@ -15,8 +15,8 @@ android {
         applicationId = "com.geist.commandcenter.watch"
         minSdk = 30
         targetSdk = 35
-        versionCode = 231
-        versionName = "2.3.1"
+        versionCode = 232
+        versionName = "2.3.2"
         buildConfigField("Boolean", "WEAR_SDK_ENABLED", wearSdkEnabled.toString())
     }
 
@@ -24,7 +24,6 @@ android {
         getByName("main") {
             if (wearSdkEnabled) {
                 java.srcDir("src/wearSdk/java")
-                manifest.srcFile("src/wearSdk/AndroidManifest.xml")
             } else {
                 java.srcDir("src/offline/java")
             }
