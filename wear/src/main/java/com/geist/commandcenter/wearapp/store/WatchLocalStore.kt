@@ -124,10 +124,7 @@ object WatchLocalStore {
         syncWatchShiftNotification(context, updated)
         WatchPlatformBridge.refreshWatchSurfaces(context, updated)
         ioScope.launch {
-            WatchPlatformBridge.sendCommandToPhone(
-                context.applicationContext,
-                WatchActionCommand(type = "CLOCK_IN", clinicId = cid),
-            )
+            dispatchToPhone(context.applicationContext, WatchActionCommand(type = "CLOCK_IN", clinicId = cid))
         }
     }
 
@@ -155,10 +152,7 @@ object WatchLocalStore {
         syncWatchShiftNotification(context, updated)
         WatchPlatformBridge.refreshWatchSurfaces(context, updated)
         ioScope.launch {
-            WatchPlatformBridge.sendCommandToPhone(
-                context.applicationContext,
-                WatchActionCommand(type = "TOGGLE_BREAK", entryId = cur.activeEntryId),
-            )
+            dispatchToPhone(context.applicationContext, WatchActionCommand(type = "TOGGLE_BREAK", entryId = cur.activeEntryId))
         }
     }
 
@@ -184,7 +178,7 @@ object WatchLocalStore {
         syncWatchShiftNotification(context, updated)
         WatchPlatformBridge.refreshWatchSurfaces(context, updated)
         ioScope.launch {
-            WatchPlatformBridge.sendCommandToPhone(
+            dispatchToPhone(
                 context.applicationContext,
                 WatchActionCommand(
                     type = "CLOCK_OUT",
@@ -210,7 +204,7 @@ object WatchLocalStore {
         val updated = cur.copy(updatedAtEpochMs = System.currentTimeMillis(), checklist = nextList)
         persistSnapshot(context, updated)
         ioScope.launch {
-            WatchPlatformBridge.sendCommandToPhone(
+            dispatchToPhone(
                 context.applicationContext,
                 WatchActionCommand(
                     type = "TOGGLE_FAMILY_ITEM",
@@ -253,7 +247,6 @@ object WatchLocalStore {
                 notes = "Logged live from Pixel Watch 4 pitch counter",
             )
         }
-        // Also prepend locally so it appears immediately in Wrist Checklist
         val cur = _snapshot.value
         val localItem = com.geist.commandcenter.wearapp.model.WatchChecklistItem(
             id = cmd.commandId,
@@ -263,20 +256,35 @@ object WatchLocalStore {
         )
         persistSnapshot(context, cur.copy(checklist = listOf(localItem) + cur.checklist))
         ioScope.launch {
-            val delivered = WatchPlatformBridge.sendCommandToPhone(context.applicationContext, cmd)
+            val delivered = dispatchToPhone(context.applicationContext, cmd)
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 onSaved(if (delivered) "Sent recap to Pixel Phone!" else "Saved on Watch (will sync to Phone)")
             }
         }
     }
 
+    private suspend fun dispatchToPhone(appCtx: Context, command: WatchActionCommand): Boolean {
+        val lanResp = com.geist.commandcenter.wearapp.sync.WatchLanClient.sendCommandAuto(appCtx, command)
+        if (!lanResp.isNullOrBlank()) {
+            applyPhoneSnapshot(appCtx, lanResp)
+            return true
+        }
+        return WatchPlatformBridge.sendCommandToPhone(appCtx, command)
+    }
+
     fun requestFreshSyncFromPhone(context: Context) {
         ensureLoaded(context)
-        _connectionStatus.value = "Syncing with Pixel Phone…"
+        _connectionStatus.value = "Auto-discovering Pixel Phone…"
         ioScope.launch {
-            val ok = WatchPlatformBridge.requestSnapshotFromPhone(context.applicationContext)
+            val appCtx = context.applicationContext
+            val lanJson = com.geist.commandcenter.wearapp.sync.WatchLanClient.pullSnapshotAuto(appCtx)
+            if (!lanJson.isNullOrBlank()) {
+                applyPhoneSnapshot(appCtx, lanJson)
+                return@launch
+            }
+            val ok = WatchPlatformBridge.requestSnapshotFromPhone(appCtx)
             if (!ok) {
-                _connectionStatus.value = "Standalone Mode (Phone not in range)"
+                _connectionStatus.value = "Standalone Ready (open Phone app on Wi-Fi to sync)"
             }
         }
     }

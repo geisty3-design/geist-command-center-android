@@ -185,6 +185,54 @@ fun GeistPixelWatchApp(
     onKeepScreenOn: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val isWatchHardware = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH)
+    }
+    if (!isWatchHardware) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(WatchBlack)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            WatchCard(bgColor = WatchForestElevated) {
+                Text(
+                    text = "Geist Watch Companion (v2.3.1)",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchGold,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "This package (com.geist.commandcenter.watch) is for your Pixel Watch 4 — your main Geist Command Center phone app is separate and completely safe!",
+                    fontSize = 14.sp,
+                    color = WatchTextPrimary,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Open your main Geist Command Center app on your Pixel phone and use Tune → Pixel Watch 4 Companion → Download & Beam to send this APK to your watch via Wear Installer 2 (you can uninstall 'Geist Watch' from your phone anytime).",
+                    fontSize = 13.sp,
+                    color = WatchTextMuted,
+                )
+                val phoneLaunch = remember(context) {
+                    context.packageManager.getLaunchIntentForPackage("com.geist.commandcenter")
+                }
+                if (phoneLaunch != null) {
+                    Spacer(Modifier.height(14.dp))
+                    WatchPrimaryPillButton(
+                        text = "Open Main Phone App",
+                        bgColor = WatchGold,
+                        textColor = WatchInkDark,
+                        icon = Icons.Default.Explore,
+                        onClick = { runCatching { context.startActivity(phoneLaunch) } },
+                    )
+                }
+            }
+        }
+        return
+    }
+
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 

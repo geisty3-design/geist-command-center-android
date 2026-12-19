@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -139,8 +140,16 @@ fun PixelWatchCompanionModalSheet(
                     )
                 }
 
+                val phoneWifiIp = remember {
+                    com.geist.commandcenter.wear.PhoneWatchSyncManager.detectLocalWifiIpv4()
+                }
                 Text(
-                    text = watchState.lastSyncMessage,
+                    text = buildString {
+                        append(watchState.lastSyncMessage)
+                        if (phoneWifiIp.isNotBlank()) {
+                            append("\nWi-Fi Auto-Bridge ready at $phoneWifiIp:19508 (zero-typing Watch discovery)")
+                        }
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Gold400,
                     fontFamily = FontFamily.Monospace,

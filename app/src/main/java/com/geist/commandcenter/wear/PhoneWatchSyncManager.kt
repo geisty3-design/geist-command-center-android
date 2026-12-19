@@ -34,9 +34,99 @@ data class ConnectedWatchNode(
 object PhoneWatchSyncManager {
     const val PATH_SNAPSHOT = "/geist/watch_snapshot"
     const val PATH_COMMAND = "/geist/watch_command"
+    const val LAN_PORT = 19508
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val handledCommands = Collections.synchronizedSet(LinkedHashSet<String>())
+    @Volatile private var lanServerRunning = false
+    @Volatile private var latestCachedSnapshotJson: String = ""
+
+    fun detectLocalWifiIpv4(): String {
+        return runCatching {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return ""
+            for (nif in interfaces) {
+                if (!nif.isUp || nif.isLoopback) continue
+                for (addr in nif.inetAddresses) {
+                    if (addr is java.net.Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress.orEmpty()
+                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
+                            return ip
+                        }
+                    }
+                }
+            }
+            ""
+        }.getOrDefault("")
+    }
+
+    fun startLanSyncServerIfNeeded(context: Context) {
+        if (lanServerRunning) return
+        synchronized(this) {
+            if (lanServerRunning) return
+            lanServerRunning = true
+            val appCtx = context.applicationContext
+            ioScope.launch {
+                runCatching {
+                    java.net.ServerSocket(LAN_PORT).use { server ->
+                        while (lanServerRunning) {
+                            val client = runCatching { server.accept() }.getOrNull() ?: continue
+                            ioScope.launch {
+                                handleLanClient(appCtx, client)
+                            }
+                        }
+                    }
+                }.onFailure {
+                    lanServerRunning = false
+                }
+            }
+        }
+    }
+
+    private suspend fun handleLanClient(context: Context, socket: java.net.Socket) {
+        runCatching {
+            socket.soTimeout = 4000
+            socket.use { s ->
+                val reader = java.io.BufferedReader(java.io.InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+                val requestLine = reader.readLine() ?: return
+                var contentLength = 0
+                while (true) {
+                    val header = reader.readLine()
+                    if (header.isNullOrEmpty()) break
+                    if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                        contentLength = header.substringAfter(":").trim().toIntOrNull() ?: 0
+                    }
+                }
+                var body = ""
+                if (contentLength > 0 && contentLength < 65_536) {
+                    val buf = CharArray(contentLength)
+                    var offset = 0
+                    while (offset < contentLength) {
+                        val r = reader.read(buf, offset, contentLength - offset)
+                        if (r <= 0) break
+                        offset += r
+                    }
+                    body = String(buf, 0, offset)
+                }
+
+                if (requestLine.startsWith("POST /geist/command") && body.isNotBlank()) {
+                    executeWatchCommand(context, body)
+                }
+
+                val dao = GeistDatabase.getInstance(context).dao()
+                val respJson = latestCachedSnapshotJson.ifBlank { buildSnapshotJsonFromDao(dao) }
+                val respBytes = respJson.toByteArray(Charsets.UTF_8)
+                val out = s.getOutputStream()
+                val headers = "HTTP/1.1 200 OK\r\n" +
+                    "Content-Type: application/json; charset=utf-8\r\n" +
+                    "X-Geist-Bridge: 1\r\n" +
+                    "Content-Length: ${respBytes.size}\r\n" +
+                    "Connection: close\r\n\r\n"
+                out.write(headers.toByteArray(Charsets.UTF_8))
+                out.write(respBytes)
+                out.flush()
+            }
+        }
+    }
 
     fun pushLatestFromDbAsync(
         context: Context,
@@ -45,6 +135,7 @@ object PhoneWatchSyncManager {
         nextCalendarEventTimeOverride: String = "",
     ) {
         val appCtx = context.applicationContext
+        startLanSyncServerIfNeeded(appCtx)
         ioScope.launch {
             runCatching {
                 val dao = GeistDatabase.getInstance(appCtx).dao()
@@ -54,6 +145,7 @@ object PhoneWatchSyncManager {
                     nextCalendarEventTitle = nextCalendarEventTitleOverride,
                     nextCalendarEventTime = nextCalendarEventTimeOverride,
                 )
+                latestCachedSnapshotJson = json
                 PhoneWearTransport.pushSnapshotToWatch(appCtx, json)
             }
         }
@@ -66,6 +158,7 @@ object PhoneWatchSyncManager {
         nextCalendarEventTimeOverride: String = "",
     ): Int {
         val appCtx = context.applicationContext
+        startLanSyncServerIfNeeded(appCtx)
         val dao = GeistDatabase.getInstance(appCtx).dao()
         val json = buildSnapshotJsonFromDao(
             dao = dao,
@@ -73,6 +166,7 @@ object PhoneWatchSyncManager {
             nextCalendarEventTitle = nextCalendarEventTitleOverride,
             nextCalendarEventTime = nextCalendarEventTimeOverride,
         )
+        latestCachedSnapshotJson = json
         return PhoneWearTransport.pushSnapshotToWatch(appCtx, json)
     }
 

@@ -11,12 +11,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        // Matches phone applicationId + release keystore so Play Services Wearable Data Layer pairs seamlessly
-        applicationId = "com.geist.commandcenter"
+        // Isolated Watch package ID so downloading or tapping the Watch APK on a phone NEVER overwrites the phone app
+        applicationId = "com.geist.commandcenter.watch"
         minSdk = 30
         targetSdk = 35
-        versionCode = 30020
-        versionName = "2.3.0"
+        versionCode = 231
+        versionName = "2.3.1"
         buildConfigField("Boolean", "WEAR_SDK_ENABLED", wearSdkEnabled.toString())
     }
 
