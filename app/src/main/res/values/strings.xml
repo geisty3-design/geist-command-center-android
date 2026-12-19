@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Geist Command</string>
-    <string name="widget_description">Today\'s Clinic &amp; Leave-By, Weekly Guardrail, and 1-Tap Time Clock (Clock In / Break / Clock Out).</string>
+    <string name="widget_briefing_label">Geist Briefing &amp; Time Clock (4×2)</string>
+    <string name="widget_description">Today\'s Clinic &amp; Leave-By, Weekly Guardrail, 40h Progress, and 1-Tap Time Clock (Clock In / Break / Clock Out).</string>
+    <string name="widget_compact_clock_label">Geist Quick Punch &amp; Leave-By (2×2)</string>
+    <string name="widget_compact_description">Compact 2×2 Pixel pill showing live shift timer or Leave-By countdown with 1-tap Clock In / Out.</string>
     <string name="shortcut_clock_short">Time Clock</string>
     <string name="shortcut_clock_long">Clock In, Break &amp; Hours</string>
-    <string name="shortcut_calendar_short">Calendar</string>
-    <string name="shortcut_calendar_long">All-In-One Calendar</string>
-    <string name="shortcut_clinic_short">Clinic &amp; Miles</string>
-    <string name="shortcut_clinic_long">Log Clinic Shift &amp; Kia Soul</string>
-    <string name="shortcut_journal_short">Anchor</string>
-    <string name="shortcut_journal_long">Morning &amp; Evening Anchor</string>
+    <string name="shortcut_scan_short">Scan Schedule</string>
+    <string name="shortcut_scan_long">Camera OCR Schedule &amp; Card Scanner</string>
+    <string name="shortcut_hopin_short">Hop-In Kia</string>
+    <string name="shortcut_hopin_long">Start Kia Commute Route &amp; Briefing</string>
+    <string name="shortcut_journal_short">Morning Anchor</string>
+    <string name="shortcut_journal_long">Morning &amp; Evening Anchor Journal</string>
 </resources>
-

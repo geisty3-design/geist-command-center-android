@@ -259,4 +259,50 @@ class DomainLogicTest {
         // Dark module at (29, 8)
         assertTrue(qr[29][8])
     }
+
+    @Test
+    fun ocrParserExtractsClinicShiftsServiceStickersAndCredentials() {
+        val clinics = SeedData.clinics()
+        val refDate = LocalDate.of(2026, 12, 18)
+
+        val scheduleOcr = """
+            Dermatology Partners Travel CCMA Rotation
+            12/21/2026 Lancaster 7:30a - 4:00p
+            12/22/2026 Exeter 08:00 - 16:30
+            Dec 24 Lewisburg 8:00 AM to 4:30 PM
+        """.trimIndent()
+        val shifts = com.geist.commandcenter.ocr.OcrScheduleParser.parseClinicShifts(scheduleOcr, clinics, refDate)
+        assertEquals(3, shifts.size)
+        assertEquals("lancaster", shifts[0].clinicId)
+        assertEquals("2026-12-21", shifts[0].dateIso)
+        assertEquals("07:30", shifts[0].startTime)
+        assertEquals("16:00", shifts[0].endTime)
+        assertTrue(shifts[0].isReimbursable)
+
+        assertEquals("exeter", shifts[1].clinicId)
+        assertFalse(shifts[1].isReimbursable) // 5-office local rule
+
+        assertEquals("lewisburg", shifts[2].clinicId)
+        assertEquals("2026-12-24", shifts[2].dateIso)
+
+        val stickerOcr = """
+            KIA SERVICE CENTER - BIRDSBORO 19508
+            12/18/2026 Full Synthetic Oil & Tire Rotation
+            Current Odometer: 42,850 mi
+        """.trimIndent()
+        val service = com.geist.commandcenter.ocr.OcrScheduleParser.parseServiceStickerOrReceipt(stickerOcr, refDate)
+        assertEquals(42850, service.odometer)
+        assertEquals("Oil + Tire Rotation", service.serviceType)
+        assertEquals("2026-12-18", service.dateIso)
+
+        val yptOcr = """
+            Scouting America Youth Protection Training (YPT)
+            Member ID: 138492011
+            Valid Thru: 09/30/2028
+        """.trimIndent()
+        val cred = com.geist.commandcenter.ocr.OcrScheduleParser.parseCredentialCard(yptOcr, refDate)
+        assertEquals("Scouting", cred.category)
+        assertEquals("138492011", cred.credentialNumber)
+        assertEquals("2028-09-30", cred.expirationDateIso)
+    }
 }

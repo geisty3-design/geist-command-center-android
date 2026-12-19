@@ -143,6 +143,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     private val _requestedTab = MutableStateFlow<String?>(null)
     val requestedTab: StateFlow<String?> = _requestedTab.asStateFlow()
 
+    private val _requestedWave2Sheet = MutableStateFlow<String?>(null)
+    val requestedWave2Sheet: StateFlow<String?> = _requestedWave2Sheet.asStateFlow()
+
     private val _weatherReport = MutableStateFlow<CommuteWeatherReport?>(null)
     val weatherReport: StateFlow<CommuteWeatherReport?> = _weatherReport.asStateFlow()
 
@@ -162,6 +165,29 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeRequestedTab() {
         _requestedTab.value = null
+    }
+
+    fun requestOpenWave2Sheet(sheetId: String) {
+        _requestedWave2Sheet.value = sheetId
+    }
+
+    fun consumeWave2Sheet() {
+        _requestedWave2Sheet.value = null
+    }
+
+    fun handleQuickPunchShortcut() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val active = dao.getActiveTimeEntry()
+            if (active != null && active.isActive) {
+                clockOut(active.id, alsoApplyClinicMileage = true)
+            } else {
+                val todayIso = LocalDate.now().toString()
+                val todayShift = dao.observeShifts().first().firstOrNull { it.dateIso == todayIso }
+                val targetClinic = todayShift?.clinicId ?: "exeter"
+                clockIn(targetClinic, "Clocked in via Pixel App Shortcut")
+            }
+            _requestedTab.value = "CLOCK"
+        }
     }
 
     companion object {

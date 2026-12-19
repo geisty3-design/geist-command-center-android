@@ -124,6 +124,7 @@ fun GeistApp(
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
     val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
+    val requestedWave2Sheet by viewModel.requestedWave2Sheet.collectAsStateWithLifecycle()
     val undoMessage by viewModel.undoMessage.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner, context) {
@@ -145,6 +146,28 @@ fun GeistApp(
     var showFamilyPortabilityHub by remember { mutableStateOf(false) }
     var showDisplaySettingsSheet by remember { mutableStateOf(false) }
     var showWatchCompanionSheet by remember { mutableStateOf(false) }
+    var showCameraScannerSheet by remember { mutableStateOf(false) }
+    var showHopInSheet by remember { mutableStateOf(false) }
+    var hopInForceHome by remember { mutableStateOf(false) }
+
+    LaunchedEffect(requestedWave2Sheet) {
+        when (requestedWave2Sheet) {
+            "scan" -> {
+                showCameraScannerSheet = true
+                viewModel.consumeWave2Sheet()
+            }
+            "hop-in" -> {
+                hopInForceHome = false
+                showHopInSheet = true
+                viewModel.consumeWave2Sheet()
+            }
+            "hop-in-home" -> {
+                hopInForceHome = true
+                showHopInSheet = true
+                viewModel.consumeWave2Sheet()
+            }
+        }
+    }
 
     val activeProfile = remember(state.settings["activeFamilyProfile"]) {
         com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"])
@@ -1142,12 +1165,29 @@ fun GeistApp(
                     Text(if (updateState.checking) "Checking..." else "Check Updates")
                 }
             },
-            dismissButton = {
+                dismissButton = {
                 TextButton(onClick = {
                     viewModel.saveSetting("updateRepoSlug", repoInput.trim())
                     showUpdateDialog = false
                 }) { Text("Close") }
             },
+        )
+    }
+
+    if (showCameraScannerSheet) {
+        com.geist.commandcenter.ui.screens.CameraOcrScannerModalSheet(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showCameraScannerSheet = false },
+        )
+    }
+
+    if (showHopInSheet) {
+        com.geist.commandcenter.ui.screens.HopInCommuteModalSheet(
+            state = state,
+            viewModel = viewModel,
+            forceHeadingHomeInitial = hopInForceHome,
+            onDismiss = { showHopInSheet = false },
         )
     }
 }

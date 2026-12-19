@@ -44,6 +44,7 @@ class GeistCommandWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun refreshAllWidgets(context: Context) {
+            GeistCompactClockWidgetProvider.refreshAllWidgets(context)
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching {
                     val mgr = AppWidgetManager.getInstance(context)

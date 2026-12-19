@@ -22,17 +22,26 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLinkOrOAuth(uri: Uri?) {
         if (uri == null) return
-        if (uri.scheme == "com.geist.commandcenter" && uri.host == "tab") {
-            val tabName = uri.lastPathSegment.orEmpty()
-            if (tabName.isNotBlank()) {
-                vm.requestNavigateTab(tabName)
-            }
-            return
-        }
-        if (uri.scheme == "com.geist.commandcenter" && uri.host == "profile") {
-            val profileId = uri.lastPathSegment.orEmpty()
-            if (profileId.isNotBlank()) {
-                vm.saveSetting("activeFamilyProfile", profileId.lowercase())
+        if (uri.scheme == "com.geist.commandcenter") {
+            when (uri.host) {
+                "tab" -> {
+                    val tabName = uri.lastPathSegment.orEmpty()
+                    if (tabName.isNotBlank()) vm.requestNavigateTab(tabName)
+                }
+                "profile" -> {
+                    val profileId = uri.lastPathSegment.orEmpty()
+                    if (profileId.isNotBlank()) vm.saveSetting("activeFamilyProfile", profileId.lowercase())
+                }
+                "hop-in" -> {
+                    val sub = uri.lastPathSegment.orEmpty()
+                    vm.requestOpenWave2Sheet(if (sub == "home") "hop-in-home" else "hop-in")
+                }
+                "action" -> {
+                    when (uri.lastPathSegment) {
+                        "scan" -> vm.requestOpenWave2Sheet("scan")
+                        "quick-punch" -> vm.handleQuickPunchShortcut()
+                    }
+                }
             }
             return
         }

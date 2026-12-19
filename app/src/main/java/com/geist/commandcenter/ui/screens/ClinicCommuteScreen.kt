@@ -33,12 +33,14 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -48,10 +50,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -206,6 +210,60 @@ fun ClinicCommuteScreen(
                         selected = activeVehicle?.id ?: activeVehicleId,
                         onSelect = { viewModel.saveSetting("activeVehicleId", it) },
                     )
+                }
+
+                // Wave 2 Flagship Commute & Field Tools Row
+                val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = { viewModel.requestOpenWave2Sheet("hop-in") },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
+                    ) {
+                        Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Hop-In Kia Mode", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = { viewModel.requestOpenWave2Sheet("scan") },
+                        shape = CircleShape,
+                    ) {
+                        Text("📷 Scan Schedule / Card", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            pdfScope.launch {
+                                val title = if (reimbScope == "month") "$currentMonthPrefix Mileage & Hours" else "All Logged Shifts & Hours"
+                                val pdf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    com.geist.commandcenter.pdf.GeistPdfExporter.exportTravelCcmaAnnualPacketPdf(
+                                        context = context,
+                                        periodTitle = title,
+                                        shifts = scopedShifts,
+                                        clinics = state.clinics,
+                                        timeEntries = state.timeEntries,
+                                        vehicles = state.vehicles,
+                                        serviceLogs = state.serviceLogs,
+                                        deductionMiles = deductionMiles,
+                                        ratePerMile = ratePerMile,
+                                    )
+                                }
+                                com.geist.commandcenter.pdf.GeistPdfExporter.sharePdfFile(
+                                    context,
+                                    pdf,
+                                    "Share Travel CCMA Mileage & Payroll PDF",
+                                )
+                            }
+                        },
+                        shape = CircleShape,
+                    ) {
+                        Text("📄 Mileage & Tax PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

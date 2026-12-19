@@ -49,7 +49,8 @@ import java.util.UUID
 object GeistNotificationScheduler {
     const val CHANNEL_COMMUTE = "geist_commute_alerts"
     const val CHANNEL_ANCHOR = "geist_anchor_reminders"
-    const val CHANNEL_TIME_CLOCK = "geist_active_time_clock"
+    // Android 16 Live Updates / Promoted Ongoing Notifications require IMPORTANCE_DEFAULT (configured silent)
+    const val CHANNEL_TIME_CLOCK = "geist_live_shift_pill_v2"
 
     const val ACTION_LEAVE_BY = "com.geist.commandcenter.ACTION_LEAVE_BY_ALERT"
     const val ACTION_ANCHOR = "com.geist.commandcenter.ACTION_ANCHOR_REMINDER"
@@ -64,10 +65,10 @@ object GeistNotificationScheduler {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val commuteChannel = NotificationChannel(
             CHANNEL_COMMUTE,
-            "Clinic Leave-By Commute Alerts",
+            "Clinic Leave-By & Kia Hop-In Alerts",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "Alerts 15 minutes before your Leave-By time from Birdsboro (19508)"
+            description = "Leave-By alerts from Birdsboro (19508) and Kia Soul Bluetooth Hop-In Commute prompts"
         }
         val anchorChannel = NotificationChannel(
             CHANNEL_ANCHOR,
@@ -78,10 +79,12 @@ object GeistNotificationScheduler {
         }
         val clockChannel = NotificationChannel(
             CHANNEL_TIME_CLOCK,
-            "Active Shift Lock-Screen Timer",
-            NotificationManager.IMPORTANCE_LOW,
+            "Android 16 Live Shift Status-Bar Pill",
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Live silent shift timer with Start/End Break and Clock Out controls while clocked in"
+            description = "Promoted live shift pill in the Pixel status bar & lock screen with 1-tap Break, Clock Out & ETA"
+            setSound(null, null)
+            enableVibration(false)
             setShowBadge(false)
         }
         nm.createNotificationChannel(commuteChannel)
@@ -102,8 +105,10 @@ object GeistNotificationScheduler {
         context: Context,
         activeEntry: TimeEntryEntity?,
         clinicName: String,
+        weekHoursSoFar: Double = -1.0,
     ) {
         ensureChannels(context)
+        com.geist.commandcenter.widget.GeistCompactClockWidgetProvider.refreshAllWidgets(context)
         val nm = NotificationManagerCompat.from(context)
         if (activeEntry == null || !activeEntry.isActive) {
             runCatching { nm.cancel(ACTIVE_CLOCK_NOTIF_ID) }
@@ -114,6 +119,7 @@ object GeistNotificationScheduler {
         val nowMs = System.currentTimeMillis()
         val netSec = TimeClockMath.netWorkedSeconds(activeEntry, nowMs)
         val brkMin = TimeClockMath.totalBreakMinutes(activeEntry, nowMs)
+        val shiftDecimalHrs = TimeClockMath.decimalHours(netSec)
 
         val openClockIntent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -149,21 +155,57 @@ object GeistNotificationScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val hopHomeIntent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("com.geist.commandcenter://hop-in/home")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val hopHomePi = PendingIntent.getActivity(
+            context,
+            9194,
+            hopHomeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         val title = if (activeEntry.isOnBreak) {
-            "⏸ On Lunch / Break · $clinicName"
+            "⏸ On Break · $clinicName"
         } else {
-            "● Clocked In · $clinicName"
+            "● $clinicName · Live Shift"
+        }
+        val shortChip = if (activeEntry.isOnBreak) {
+            "Break"
+        } else {
+            clinicName.take(9).trim()
         }
         val subtitle = if (activeEntry.isOnBreak) {
-            "Net worked: ${TimeClockMath.formatHhMmSs(netSec)} · Break ${brkMin}m · Tap Resume when back"
+            "Worked ${TimeClockMath.formatHoursMinutes(netSec)} · Break ${brkMin}m · Tap End Break to resume"
         } else {
-            "Clocked in at ${CommuteMath.formatTime12h(activeEntry.clockInTime)}${if (brkMin > 0) " · Break ${brkMin}m" else ""}"
+            val wkPart = if (weekHoursSoFar >= 0.0) {
+                String.format(java.util.Locale.US, " · %.1fh / 40h wk", weekHoursSoFar)
+            } else {
+                ""
+            }
+            "In ${CommuteMath.formatTime12h(activeEntry.clockInTime)}${if (brkMin > 0) " · Break ${brkMin}m" else ""}$wkPart"
         }
 
         val breakLabel = if (activeEntry.isOnBreak) "End Break" else "Start Break"
         val wearableExtender = NotificationCompat.WearableExtender()
             .addAction(NotificationCompat.Action(0, breakLabel, breakPi))
             .addAction(NotificationCompat.Action(0, "Clock Out", outPi))
+
+        // Android 16 Baklava Promoted Ongoing Live-Update extras
+        val promotedExtras = android.os.Bundle().apply {
+            putBoolean("android.requestPromotedOngoing", true)
+            putString("android.shortCriticalText", shortChip)
+        }
+
+        // Progress toward 8h shift (or 40h week if provided)
+        val progressMax = if (weekHoursSoFar >= 0.0) 4000 else 800
+        val progressCur = if (weekHoursSoFar >= 0.0) {
+            (weekHoursSoFar * 100.0).toInt().coerceIn(0, 4000)
+        } else {
+            (shiftDecimalHrs * 100.0).toInt().coerceIn(0, 800)
+        }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_TIME_CLOCK)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -172,11 +214,23 @@ object GeistNotificationScheduler {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setColor(if (activeEntry.isOnBreak) 0xFFC89432.toInt() else 0xFF183829.toInt())
+            .setColorized(false)
+            .setProgress(progressMax, progressCur, false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(contentPi)
+            .addExtras(promotedExtras)
             .addAction(0, breakLabel, breakPi)
             .addAction(0, "Clock Out", outPi)
+            .addAction(0, "ETA Home", hopHomePi)
             .extend(wearableExtender)
+
+        // Invoke Android 16 setShortCriticalText(CharSequence) when running on API 36+
+        runCatching {
+            val m = builder.javaClass.getMethod("setShortCriticalText", CharSequence::class.java)
+            m.invoke(builder, shortChip)
+        }
 
         if (!activeEntry.isOnBreak) {
             builder.setWhen(nowMs - (netSec * 1000L))
@@ -185,7 +239,12 @@ object GeistNotificationScheduler {
             builder.setUsesChronometer(false)
         }
 
-        runCatching { nm.notify(ACTIVE_CLOCK_NOTIF_ID, builder.build()) }
+        val built = builder.build()
+        runCatching {
+            // Also apply directly on platform Notification extras for Android 16 status-bar chip
+            built.extras.putBoolean("android.requestPromotedOngoing", true)
+            nm.notify(ACTIVE_CLOCK_NOTIF_ID, built)
+        }
     }
 
     fun schedulePeriodicAutopilotJob(context: Context) {

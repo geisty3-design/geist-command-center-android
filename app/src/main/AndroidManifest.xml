@@ -13,16 +13,30 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- Hands-Free Autopilot notifications, ongoing Lock-Screen Time Clock timer, & boot scheduler -->
+    <!-- Hands-Free Autopilot notifications, Android 16 Promoted Live-Update Shift Pill, & boot scheduler -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Pixel Fingerprint / Face Unlock for Private Vault (Journal, Pay Rate & Clinic Door Codes) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-    <!-- Package visibility to detect and one-tap launch native Diamond Scorekeeper app -->
+    <!-- NFC Dashboard Tag Writer/Trigger & Kia Soul Bluetooth Hop-In Commute Trigger -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <!-- Package visibility to detect and one-tap launch native Diamond Scorekeeper app & Google Maps -->
     <queries>
         <package android:name="com.chadgeist.diamondscorekeeper" />
+        <package android:name="com.google.android.apps.maps" />
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -35,6 +49,17 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GeistCommandCenter">
 
+        <!-- Android Auto 2023 Kia Soul Infotainment Metadata -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="1" />
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -45,13 +70,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- OAuth 2.0 callback & Quick Tab Deep-Links (Widget / Shortcuts / Notifications) -->
+            <!-- OAuth 2.0 callback & Quick Tab / Action Deep-Links (Widget / Shortcuts / Notifications) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="com.geist.commandcenter" />
                 <data android:scheme="com.googleusercontent.apps.1060786127983-2prq4en2t2613hntap74nt1k1du98grq" />
+            </intent-filter>
+
+            <!-- Kia Soul NFC Dashboard Sticker Instant Trigger -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:scheme="com.geist.commandcenter"
+                    android:host="hop-in" />
             </intent-filter>
 
             <meta-data
@@ -77,17 +111,39 @@
             </intent-filter>
         </receiver>
 
-        <!-- Pixel Home-Screen Glance & 1-Tap Time Clock Widget -->
+        <!-- Kia Soul Bluetooth Connection Hop-In Commute Trigger -->
+        <receiver
+            android:name=".commute.KiaBluetoothReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Widget 1: Pixel Home-Screen 4x2 Briefing & Live Time Clock Widget -->
         <receiver
             android:name=".widget.GeistCommandWidgetProvider"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_briefing_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/geist_widget_info" />
+        </receiver>
+
+        <!-- Widget 2: Pixel Home-Screen 2x2 Compact Quick-Punch & Leave-By Pill -->
+        <receiver
+            android:name=".widget.GeistCompactClockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_clock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/geist_compact_widget_info" />
         </receiver>
 
         <provider
@@ -111,6 +167,18 @@
                     android:host="*"
                     android:pathPrefix="/geist"
                     android:scheme="wear" />
+            </intent-filter>
+        </service>
+
+        <!-- Android Auto 2023 Kia Soul Dashboard Service -->
+        <service
+            android:name=".car.GeistCarAppService"
+            android:exported="true"
+            android:label="Geist Command Center">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.IOT" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
             </intent-filter>
         </service>
 

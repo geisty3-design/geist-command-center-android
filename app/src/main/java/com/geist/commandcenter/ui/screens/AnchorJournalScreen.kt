@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +50,8 @@ import com.geist.commandcenter.data.JournalPrompts
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.theme.Forest800
+import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
@@ -124,12 +128,54 @@ fun AnchorJournalScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
+            val ctx = LocalContext.current
+            val biometricOn = state.settings["vaultBiometricEnabled"] == "true"
+            val canBiometric = remember(ctx) { PixelVaultAuthenticator.canUseDeviceBiometricOrLock(ctx) }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ExpressiveScreenHeader(
-                    eyebrow = "Daily Grounding",
-                    title = "Anchor Journal",
-                    subtitle = "Morning Anchor & Evening Reflection.",
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        ExpressiveScreenHeader(
+                            eyebrow = "Daily Grounding",
+                            title = "Anchor Journal",
+                            subtitle = "Morning Anchor & Evening Reflection.",
+                        )
+                    }
+                    if (canBiometric) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (biometricOn) Forest800 else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                    viewModel.saveSetting("vaultBiometricEnabled", (!biometricOn).toString())
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Fingerprint,
+                                    contentDescription = "Pixel Biometric Lock",
+                                    tint = if (biometricOn) Gold400 else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (biometricOn) "Vault On" else "Lock Vault",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (biometricOn) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 ThirtyDayAnchorHeatmapCard(
                     entries = state.journalEntries,

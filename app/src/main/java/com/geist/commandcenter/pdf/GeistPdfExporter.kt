@@ -1,0 +1,404 @@
+package com.geist.commandcenter.pdf
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import androidx.core.content.FileProvider
+import com.geist.commandcenter.data.ClinicEntity
+import com.geist.commandcenter.data.CommuteMath
+import com.geist.commandcenter.data.MbSessionEntity
+import com.geist.commandcenter.data.MeritBadgeEntity
+import com.geist.commandcenter.data.ScoutProgressEntity
+import com.geist.commandcenter.data.ServiceLogEntity
+import com.geist.commandcenter.data.ShiftEntity
+import com.geist.commandcenter.data.TimeClockMath
+import com.geist.commandcenter.data.TimeEntryEntity
+import com.geist.commandcenter.data.VehicleEntity
+import java.io.File
+import java.io.FileOutputStream
+import java.time.LocalDate
+import java.util.Locale
+
+/**
+ * Native Android Vector PDF Generator (`android.graphics.pdf.PdfDocument`).
+ * Produces crisp, multi-page 8.5x11" PDFs ready to share, email, save to Google Drive, or print.
+ */
+object GeistPdfExporter {
+
+    private const val PAGE_W = 612 // 8.5 in * 72 pt
+    private const val PAGE_H = 792 // 11 in * 72 pt
+    private const val MARGIN = 40f
+
+    private val COLOR_FOREST = Color.parseColor("#142D21")
+    private val COLOR_FOREST_SOFT = Color.parseColor("#EAF2EE")
+    private val COLOR_GOLD = Color.parseColor("#C89432")
+    private val COLOR_GOLD_SOFT = Color.parseColor("#FBF4E2")
+    private val COLOR_INK = Color.parseColor("#182320")
+    private val COLOR_MUTED = Color.parseColor("#54655E")
+    private val COLOR_BORDER = Color.parseColor("#D5DDD8")
+
+    /**
+     * 1. Printable / Shareable Merit Badge Counselor Blue-Card Worksheet & Progress Summary PDF
+     */
+    fun exportScoutBlueCardSummaryPdf(
+        context: Context,
+        badge: MeritBadgeEntity,
+        progress: ScoutProgressEntity,
+        sessions: List<MbSessionEntity>,
+    ): File {
+        val doc = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create()
+        val page = doc.startPage(pageInfo)
+        val c = page.canvas
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 18f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F3CE7A")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_FOREST
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyBoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 9f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+            color = COLOR_BORDER
+        }
+
+        // Top Eagle Patrol / Scouting America Banner
+        fillPaint.color = COLOR_FOREST
+        c.drawRoundRect(RectF(MARGIN, 32f, PAGE_W - MARGIN, 106f), 12f, 12f, fillPaint)
+        c.drawText("SCOUTING AMERICA · HAWK MOUNTAIN COUNCIL · FRONTIER DISTRICT", MARGIN + 18f, 54f, subHeaderPaint)
+        c.drawText("Merit Badge Progress & Blue-Card Summary", MARGIN + 18f, 77f, titlePaint)
+        val eagleBadgeTag = if (badge.isEagle) "EAGLE-REQUIRED MERIT BADGE" else "ELECTIVE MERIT BADGE"
+        c.drawText("${badge.name}  ·  $eagleBadgeTag", MARGIN + 18f, 94f, subHeaderPaint)
+
+        // Scout & Status Summary Box
+        var y = 124f
+        fillPaint.color = COLOR_FOREST_SOFT
+        c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 66f), 10f, 10f, fillPaint)
+        c.drawText("Scout Name:", MARGIN + 14f, y + 22f, mutedPaint)
+        c.drawText(progress.scoutName, MARGIN + 82f, y + 22f, bodyBoldPaint)
+
+        c.drawText("Unit / Troop:", MARGIN + 260f, y + 22f, mutedPaint)
+        c.drawText(progress.troop.ifBlank { "Frontier District" }, MARGIN + 332f, y + 22f, bodyBoldPaint)
+
+        c.drawText("Advancement Status:", MARGIN + 14f, y + 46f, mutedPaint)
+        c.drawText(progress.status, MARGIN + 122f, y + 46f, bodyBoldPaint)
+
+        c.drawText("Report Date:", MARGIN + 260f, y + 46f, mutedPaint)
+        c.drawText(LocalDate.now().toString(), MARGIN + 332f, y + 46f, bodyBoldPaint)
+
+        y += 88f
+        c.drawText("Prerequisite & Key Requirement Checklist", MARGIN, y, sectionPaint)
+        y += 14f
+
+        val allPrereqs = badge.prerequisitesList()
+        val doneSet = progress.doneList().toSet()
+        if (allPrereqs.isEmpty()) {
+            c.drawText("• All general badge requirements reviewed directly during counseling sessions.", MARGIN + 8f, y + 14f, bodyPaint)
+            y += 28f
+        } else {
+            allPrereqs.forEach { req ->
+                val isDone = req in doneSet
+                fillPaint.color = if (isDone) COLOR_FOREST_SOFT else COLOR_GOLD_SOFT
+                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 24f), 6f, 6f, fillPaint)
+                val mark = if (isDone) "[COMPLETED]" else "[PENDING]"
+                c.drawText(mark, MARGIN + 10f, y + 16f, bodyBoldPaint)
+                c.drawText(req.take(78), MARGIN + 92f, y + 16f, bodyPaint)
+                y += 29f
+            }
+        }
+
+        // Counseling Sessions Table
+        y += 14f
+        c.drawText("Logged Counseling Sessions (${sessions.size})", MARGIN, y, sectionPaint)
+        y += 12f
+        val matchingSessions = sessions.filter {
+            it.badgeId == badge.id &&
+                (it.scoutName.equals(progress.scoutName, ignoreCase = true) || progress.scoutName.isBlank())
+        }.sortedBy { it.dateIso }
+
+        if (matchingSessions.isEmpty()) {
+            c.drawText("No individual session dates recorded yet.", MARGIN + 8f, y + 16f, mutedPaint)
+            y += 30f
+        } else {
+            matchingSessions.take(8).forEach { sess ->
+                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 24f), 6f, 6f, strokePaint)
+                val line = "${sess.dateIso}   ${CommuteMath.formatTime12h(sess.startTime)}–${CommuteMath.formatTime12h(sess.endTime)}   ·   ${sess.format}   ·   ${sess.notes.ifBlank { sess.locationOrLink }.take(44)}"
+                c.drawText(line, MARGIN + 10f, y + 16f, bodyPaint)
+                y += 28f
+            }
+        }
+
+        // Counselor Notes
+        if (progress.notes.isNotBlank()) {
+            y += 10f
+            c.drawText("Counselor Notes & Next Steps", MARGIN, y, sectionPaint)
+            y += 16f
+            progress.notes.chunked(88).take(4).forEach { chunk ->
+                c.drawText(chunk, MARGIN + 8f, y, bodyPaint)
+                y += 15f
+            }
+        }
+
+        // Bottom Counselor Sign-Off Block
+        val signTop = 655f
+        fillPaint.color = COLOR_GOLD_SOFT
+        c.drawRoundRect(RectF(MARGIN, signTop, PAGE_W - MARGIN, 748f), 10f, 10f, fillPaint)
+        c.drawRoundRect(RectF(MARGIN, signTop, PAGE_W - MARGIN, 748f), 10f, 10f, strokePaint)
+        c.drawText("MERIT BADGE COUNSELOR VERIFICATION WORKSHEET", MARGIN + 14f, signTop + 20f, sectionPaint)
+        c.drawText("Counselor: Chad Geist   ·   Frontier District, Hawk Mountain Council (Birdsboro, PA)", MARGIN + 14f, signTop + 40f, bodyBoldPaint)
+        c.drawText("Counselor Signature: _____________________________________     Date: _______________", MARGIN + 14f, signTop + 68f, bodyPaint)
+        c.drawText("Generated offline by Geist Command Center · Present alongside official Scouting America Blue Card / Scoutbook.", MARGIN + 14f, signTop + 84f, mutedPaint)
+
+        doc.finishPage(page)
+
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val safeScout = progress.scoutName.replace(Regex("""[^A-Za-z0-9]+"""), "_").trim('_').ifBlank { "Scout" }
+        val safeBadge = badge.name.replace(Regex("""[^A-Za-z0-9]+"""), "_").trim('_')
+        val outFile = File(dir, "BlueCard_${safeBadge}_${safeScout}.pdf")
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return outFile
+    }
+
+    /**
+     * 2. Travel CCMA Period & Year-End Mileage, 5-Office Non-Reimbursable Split & Payroll Hours Packet PDF
+     */
+    fun exportTravelCcmaAnnualPacketPdf(
+        context: Context,
+        periodTitle: String,
+        shifts: List<ShiftEntity>,
+        clinics: List<ClinicEntity>,
+        timeEntries: List<TimeEntryEntity>,
+        vehicles: List<VehicleEntity>,
+        serviceLogs: List<ServiceLogEntity>,
+        deductionMiles: Double = CommuteMath.DEFAULT_DEDUCTION_MILES,
+        ratePerMile: Double = CommuteMath.DEFAULT_RATE_PER_MILE,
+    ): File {
+        val clinicMap = clinics.associateBy { it.id }
+        val sortedShifts = shifts.sortedByDescending { it.dateIso }
+
+        var reimbShiftsCount = 0
+        var localShiftsCount = 0
+        var totalCarMiles = 0.0
+        var totalReimbMiles = 0.0
+        var totalLocalNonReimbMiles = 0.0
+        var totalReimbDollars = 0.0
+
+        sortedShifts.forEach { s ->
+            totalCarMiles += s.roundTripMiles
+            if (CommuteMath.isClinicReimbursable(s.clinicId)) {
+                reimbShiftsCount++
+                val rMi = CommuteMath.reimbursableMiles(s.roundTripMiles, deductionMiles, s.clinicId)
+                val rUsd = CommuteMath.reimbursementDollars(s.roundTripMiles, deductionMiles, ratePerMile, s.clinicId)
+                totalReimbMiles += rMi
+                totalReimbDollars += rUsd
+            } else {
+                localShiftsCount++
+                totalLocalNonReimbMiles += s.roundTripMiles
+            }
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val totalWorkedSec = timeEntries.sumOf { TimeClockMath.netWorkedSeconds(it, nowMs) }
+        val totalHours = TimeClockMath.decimalHours(totalWorkedSec)
+        val byWeek = timeEntries.groupBy { e ->
+            val d = runCatching { LocalDate.parse(e.dateIso) }.getOrDefault(LocalDate.now())
+            TimeClockMath.mondayOfWeek(d)
+        }
+        var totalRegHours = 0.0
+        var totalOtHours = 0.0
+        byWeek.values.forEach { wkEntries ->
+            val wkHrs = TimeClockMath.decimalHours(wkEntries.sumOf { TimeClockMath.netWorkedSeconds(it, nowMs) })
+            val (reg, ot) = TimeClockMath.splitRegularAndOvertimeHours(wkHrs)
+            totalRegHours += reg
+            totalOtHours += ot
+        }
+
+        val doc = PdfDocument()
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 17f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val goldLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F3CE7A")
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_FOREST
+            textSize = 12f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val kpiValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_FOREST
+            textSize = 15f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val rowBoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 9f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 8.5f
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // Page 1: Executive Summary + Kia Soul Garage + First Ledger Rows
+        var pageNum = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+        var c: Canvas = page.canvas
+
+        fillPaint.color = COLOR_FOREST
+        c.drawRoundRect(RectF(MARGIN, 30f, PAGE_W - MARGIN, 100f), 12f, 12f, fillPaint)
+        c.drawText("DERMATOLOGY PARTNERS TRAVEL CCMA · BIRDSBORO, PA (19508)", MARGIN + 16f, 51f, goldLabelPaint)
+        c.drawText("Mileage Reimbursement, Tax & Payroll Hours Packet", MARGIN + 16f, 73f, titlePaint)
+        c.drawText("Scope: $periodTitle   ·   Generated ${LocalDate.now()}   ·   Rate ${CommuteMath.formatUsd(ratePerMile)}/mi (-${deductionMiles} mi RT base)", MARGIN + 16f, 90f, goldLabelPaint)
+
+        // 4 Executive KPI Cards
+        val boxW = (PAGE_W - MARGIN * 2 - 24f) / 4f
+        val kpis = listOf(
+            Triple("EST. REIMB PAYOUT", CommuteMath.formatUsd(totalReimbDollars), "$reimbShiftsCount reimb shifts"),
+            Triple("NET REIMB MILES", String.format(Locale.US, "%.1f mi", totalReimbMiles), "-$deductionMiles mi/shift applied"),
+            Triple("LOCAL 5-OFFICE ($0)", String.format(Locale.US, "%.1f mi", totalLocalNonReimbMiles), "$localShiftsCount local shifts"),
+            Triple("WORKED HOURS", String.format(Locale.US, "%.2f h", totalHours), String.format(Locale.US, "Reg %.1fh · OT %.1fh", totalRegHours, totalOtHours)),
+        )
+        kpis.forEachIndexed { idx, (lbl, big, sub) ->
+            val left = MARGIN + idx * (boxW + 8f)
+            fillPaint.color = if (idx == 0) COLOR_GOLD_SOFT else COLOR_FOREST_SOFT
+            c.drawRoundRect(RectF(left, 114f, left + boxW, 174f), 8f, 8f, fillPaint)
+            c.drawText(lbl, left + 10f, 130f, mutedPaint)
+            c.drawText(big, left + 10f, 151f, kpiValPaint)
+            c.drawText(sub, left + 10f, 166f, mutedPaint)
+        }
+
+        var y = 196f
+        c.drawText("100% Actual Car Miles & Kia Soul Fleet Maintenance (${String.format(Locale.US, "%.1f", totalCarMiles)} shift mi)", MARGIN, y, sectionPaint)
+        y += 12f
+        vehicles.forEach { v ->
+            val oilLeft = (v.oilIntervalMiles - (v.odometer - v.lastOilOdometer)).coerceAtLeast(0)
+            val tireLeft = (v.tireIntervalMiles - (v.odometer - v.lastTireOdometer)).coerceAtLeast(0)
+            fillPaint.color = COLOR_FOREST_SOFT
+            c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 22f), 6f, 6f, fillPaint)
+            val vLogs = serviceLogs.count { it.vehicleId == v.id }
+            c.drawText("${v.name} (${v.year})   ·   Odometer: ${String.format(Locale.US, "%,d", v.odometer)} mi   ·   Oil left: ${String.format(Locale.US, "%,d", oilLeft)} mi   ·   Tire rot left: ${String.format(Locale.US, "%,d", tireLeft)} mi   ·   $vLogs logged services", MARGIN + 10f, y + 14.5f, rowPaint)
+            y += 26f
+        }
+
+        y += 10f
+        c.drawText("5-Office Policy Note: Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = $0.00 Reimb (100% Car Miles kept).", MARGIN, y, mutedPaint)
+        y += 18f
+        c.drawText("Itemized Clinic Shift & Mileage Ledger (${sortedShifts.size} shifts)", MARGIN, y, sectionPaint)
+        y += 10f
+
+        fun drawTableHeader(canvas: Canvas, topY: Float): Float {
+            fillPaint.color = COLOR_FOREST
+            canvas.drawRoundRect(RectF(MARGIN, topY, PAGE_W - MARGIN, topY + 20f), 5f, 5f, fillPaint)
+            canvas.drawText("DATE", MARGIN + 8f, topY + 13.5f, goldLabelPaint)
+            canvas.drawText("CLINIC LOCATION", MARGIN + 80f, topY + 13.5f, goldLabelPaint)
+            canvas.drawText("HOURS", MARGIN + 250f, topY + 13.5f, goldLabelPaint)
+            canvas.drawText("CAR RT", MARGIN + 335f, topY + 13.5f, goldLabelPaint)
+            canvas.drawText("REIMB MI", MARGIN + 395f, topY + 13.5f, goldLabelPaint)
+            canvas.drawText("PAYOUT", MARGIN + 468f, topY + 13.5f, goldLabelPaint)
+            return topY + 25f
+        }
+
+        y = drawTableHeader(c, y)
+
+        sortedShifts.forEachIndexed { index, s ->
+            if (y > PAGE_H - 56f) {
+                c.drawText("Page $pageNum · Geist Command Center Offline Digest", MARGIN, PAGE_H - 22f, mutedPaint)
+                doc.finishPage(page)
+                pageNum++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+                c = page.canvas
+                y = drawTableHeader(c, 40f)
+            }
+            if (index % 2 == 1) {
+                fillPaint.color = Color.parseColor("#F5F7F5")
+                c.drawRect(MARGIN, y - 2f, PAGE_W - MARGIN, y + 15f, fillPaint)
+            }
+            val cName = clinicMap[s.clinicId]?.name ?: s.clinicId
+            val isReimb = CommuteMath.isClinicReimbursable(s.clinicId)
+            val rMi = CommuteMath.reimbursableMiles(s.roundTripMiles, deductionMiles, s.clinicId)
+            val rUsd = CommuteMath.reimbursementDollars(s.roundTripMiles, deductionMiles, ratePerMile, s.clinicId)
+
+            c.drawText(s.dateIso, MARGIN + 8f, y + 10.5f, rowPaint)
+            c.drawText(cName.take(26), MARGIN + 80f, y + 10.5f, rowBoldPaint)
+            c.drawText("${s.startTime}–${s.endTime}", MARGIN + 250f, y + 10.5f, rowPaint)
+            c.drawText(String.format(Locale.US, "%.1f mi", s.roundTripMiles), MARGIN + 335f, y + 10.5f, rowPaint)
+            c.drawText(if (isReimb) String.format(Locale.US, "%.1f mi", rMi) else "Local ($0)", MARGIN + 395f, y + 10.5f, rowPaint)
+            c.drawText(CommuteMath.formatUsd(rUsd), MARGIN + 468f, y + 10.5f, rowBoldPaint)
+            y += 18f
+        }
+
+        c.drawText("Page $pageNum · Geist Command Center Offline Digest · Birdsboro, PA (19508)", MARGIN, PAGE_H - 22f, mutedPaint)
+        doc.finishPage(page)
+
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val safeScope = periodTitle.replace(Regex("""[^A-Za-z0-9]+"""), "_").trim('_').ifBlank { "Annual" }
+        val outFile = File(dir, "Geist_CCMA_Mileage_Hours_${safeScope}.pdf")
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return outFile
+    }
+
+    fun sharePdfFile(context: Context, pdfFile: File, chooserTitle: String) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                pdfFile,
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, chooserTitle)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(shareIntent, chooserTitle).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+    }
+}

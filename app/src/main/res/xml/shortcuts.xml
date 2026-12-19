@@ -16,12 +16,12 @@
     <shortcut
         android:enabled="true"
         android:icon="@mipmap/ic_launcher_round"
-        android:shortcutId="open_calendar"
-        android:shortcutLongLabel="@string/shortcut_calendar_long"
-        android:shortcutShortLabel="@string/shortcut_calendar_short">
+        android:shortcutId="scan_schedule_ocr"
+        android:shortcutLongLabel="@string/shortcut_scan_long"
+        android:shortcutShortLabel="@string/shortcut_scan_short">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="com.geist.commandcenter://tab/CALENDAR"
+            android:data="com.geist.commandcenter://action/scan"
             android:targetClass="com.geist.commandcenter.MainActivity"
             android:targetPackage="com.geist.commandcenter" />
     </shortcut>
@@ -29,12 +29,12 @@
     <shortcut
         android:enabled="true"
         android:icon="@mipmap/ic_launcher_round"
-        android:shortcutId="open_clinic"
-        android:shortcutLongLabel="@string/shortcut_clinic_long"
-        android:shortcutShortLabel="@string/shortcut_clinic_short">
+        android:shortcutId="hop_in_kia"
+        android:shortcutLongLabel="@string/shortcut_hopin_long"
+        android:shortcutShortLabel="@string/shortcut_hopin_short">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="com.geist.commandcenter://tab/CLINIC"
+            android:data="com.geist.commandcenter://hop-in"
             android:targetClass="com.geist.commandcenter.MainActivity"
             android:targetPackage="com.geist.commandcenter" />
     </shortcut>

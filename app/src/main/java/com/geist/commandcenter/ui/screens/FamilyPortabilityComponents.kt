@@ -123,7 +123,7 @@ object PixelVaultAuthenticator {
     fun promptPixelBiometric(
         context: Context,
         title: String = "Unlock Geist Private Vault",
-        subtitle: String = "Verify Fingerprint or Face to view private CCMA, Pay & Journal records",
+        subtitle: String = "Touch Pixel Fingerprint sensor or look at screen to unlock your Journal & Vault",
         onSuccess: () -> Unit,
         onFallbackToPin: () -> Unit,
     ) {
@@ -135,7 +135,14 @@ object PixelVaultAuthenticator {
             val builder = BiometricPrompt.Builder(context)
                 .setTitle(title)
                 .setSubtitle(subtitle)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // Modern Android 11–16 Class 3 Fingerprint / Face + Device Credential authenticators
+                builder.setAllowedAuthenticators(
+                    android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
                 builder.setDeviceCredentialAllowed(true)
             } else {
                 builder.setNegativeButton(
@@ -164,7 +171,7 @@ object PixelVaultAuthenticator {
 }
 
 // ============================================================================
-// 2. PRIVATE VAULT LOCK SCREEN / GATE CARD (FOR ANCHOR JOURNAL / ADMIN UNLOCK)
+// 2. PRIVATE VAULT LOCK SCREEN / GATE CARD (AUTO-TRIGGERS PIXEL FINGERPRINT)
 // ============================================================================
 
 @Composable
@@ -178,6 +185,18 @@ fun PrivateVaultGateCard(
     val context = LocalContext.current
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
+    val canBiometric = remember(context) { PixelVaultAuthenticator.canUseDeviceBiometricOrLock(context) }
+
+    // Instant zero-extra-tap Biometric Fingerprint / Face prompt when opening locked Journal
+    androidx.compose.runtime.LaunchedEffect(biometricEnabled, canBiometric) {
+        if (biometricEnabled && canBiometric) {
+            PixelVaultAuthenticator.promptPixelBiometric(
+                context = context,
+                onSuccess = onUnlocked,
+                onFallbackToPin = {},
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -191,14 +210,14 @@ fun PrivateVaultGateCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = Gold500, modifier = Modifier.size(28.dp))
+                Icon(Icons.Default.Fingerprint, contentDescription = null, tint = Gold500, modifier = Modifier.size(32.dp))
                 Column {
                     Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            if (biometricEnabled && PixelVaultAuthenticator.canUseDeviceBiometricOrLock(context)) {
+            if (canBiometric) {
                 Button(
                     onClick = {
                         PixelVaultAuthenticator.promptPixelBiometric(

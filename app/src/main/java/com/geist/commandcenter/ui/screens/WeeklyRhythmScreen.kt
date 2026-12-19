@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1501,10 +1502,43 @@ fun WeeklyRhythmScreen(
                                                 )
                                             }
                                         }
-                                        CopyYptBlueCardButton(
-                                            progress = sp,
-                                            badge = badge,
-                                        )
+                                        val blueCardScope = androidx.compose.runtime.rememberCoroutineScope()
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            CopyYptBlueCardButton(
+                                                progress = sp,
+                                                badge = badge,
+                                            )
+                                            OutlinedButton(
+                                                onClick = {
+                                                    blueCardScope.launch {
+                                                        val pdf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            com.geist.commandcenter.pdf.GeistPdfExporter.exportScoutBlueCardSummaryPdf(
+                                                                context = context,
+                                                                badge = badge,
+                                                                progress = sp,
+                                                                sessions = state.mbSessions,
+                                                            )
+                                                        }
+                                                        com.geist.commandcenter.pdf.GeistPdfExporter.sharePdfFile(
+                                                            context,
+                                                            pdf,
+                                                            "Share ${badge.name} Blue-Card Worksheet PDF",
+                                                        )
+                                                    }
+                                                },
+                                                shape = CircleShape,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            ) {
+                                                Text(
+                                                    "📄 Blue-Card PDF",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
