@@ -52,10 +52,15 @@ import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.ui.graphics.Color
+import com.geist.commandcenter.R
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
+import com.geist.commandcenter.ui.components.FrostedGlassPill
 import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.PhotographicHeroCard
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
 import com.geist.commandcenter.ui.components.SwipeActionTile
@@ -79,6 +84,7 @@ fun AnchorJournalScreen(
     val view = LocalView.current
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showVoiceJournalSheet by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf("morning") }
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
@@ -132,47 +138,89 @@ fun AnchorJournalScreen(
             val biometricOn = state.settings["vaultBiometricEnabled"] == "true"
             val canBiometric = remember(ctx) { PixelVaultAuthenticator.canUseDeviceBiometricOrLock(ctx) }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
+                PhotographicHeroCard(
+                    photoRes = R.drawable.photo_campfire_lake,
+                    minHeight = 204.dp,
+                    scrimTopAlpha = 0.22f,
+                    scrimMidAlpha = 0.54f,
+                    scrimBottomAlpha = 0.89f,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        ExpressiveScreenHeader(
-                            eyebrow = "Daily Grounding",
-                            title = "Anchor Journal",
-                            subtitle = "Morning Anchor & Evening Reflection.",
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FrostedGlassPill(
+                            text = "ANCHOR · ${streaks.currentStreak}D STREAK",
                         )
-                    }
-                    if (canBiometric) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (biometricOn) Forest800 else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                    viewModel.saveSetting("vaultBiometricEnabled", (!biometricOn).toString())
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        if (canBiometric) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (biometricOn) Gold500 else Color.Black.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                        viewModel.saveSetting("vaultBiometricEnabled", (!biometricOn).toString())
+                                    },
                             ) {
-                                Icon(
-                                    Icons.Default.Fingerprint,
-                                    contentDescription = "Pixel Biometric Lock",
-                                    tint = if (biometricOn) Gold400 else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = if (biometricOn) "Vault On" else "Lock Vault",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (biometricOn) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Fingerprint,
+                                        contentDescription = "Pixel Biometric Lock",
+                                        tint = if (biometricOn) Color(0xFF0F241A) else Gold400,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = if (biometricOn) "Vault On" else "Lock Vault",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (biometricOn) Color(0xFF0F241A) else Color.White,
+                                    )
+                                }
                             }
+                        }
+                    }
+
+                    Text(
+                        text = "Anchor Journal",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+
+                    // Wave 4.4: 1-Tap Hands-Free Voice-to-Journal ("Drive-Home Audio Anchor")
+                    Surface(
+                        shape = CircleShape,
+                        color = Gold500,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                showVoiceJournalSheet = true
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Mic,
+                                contentDescription = null,
+                                tint = Color(0xFF0F241A),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Hands-Free Audio Anchor (${if (mode == "morning") "Morning" else "Evening"})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF0F241A),
+                                fontWeight = FontWeight.ExtraBold,
+                            )
                         }
                     }
                 }
@@ -423,5 +471,22 @@ fun AnchorJournalScreen(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+
+    if (showVoiceJournalSheet) {
+        VoiceToJournalModalSheet(
+            initialMode = mode,
+            existingAnswers = listOf(p1, p2, p3, p4, p5),
+            onFinishSave = { answers ->
+                p1 = answers.getOrElse(0) { p1 }
+                p2 = answers.getOrElse(1) { p2 }
+                p3 = answers.getOrElse(2) { p3 }
+                p4 = answers.getOrElse(3) { p4 }
+                p5 = answers.getOrElse(4) { p5 }
+                viewModel.saveJournalEntry(dateIso, mode, p1, p2, p3, p4, p5)
+                savedConfirm = true
+            },
+            onDismiss = { showVoiceJournalSheet = false },
+        )
     }
 }

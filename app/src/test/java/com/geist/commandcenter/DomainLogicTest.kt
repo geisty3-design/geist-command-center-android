@@ -369,4 +369,115 @@ class DomainLogicTest {
             assertEquals(3, plan.verificationCheckpoints.size)
         }
     }
+
+    @Test
+    fun wave4CorridorPairingDannyRingAndWeekAheadReadinessWork() {
+        val clinics = SeedData.clinics()
+        val vehicles = listOf(
+            com.geist.commandcenter.data.VehicleEntity(
+                id = "kia-2023",
+                name = "2023 Kia Soul",
+                owner = "Chad",
+                year = 2023,
+                odometer = 41500,
+                lastOilOdometer = 39000,
+                oilIntervalMiles = 5000,
+                lastTireOdometer = 39000,
+                tireIntervalMiles = 6000,
+                inspectionDue = "2027-06",
+                notes = "",
+            )
+        )
+        val refSunday = java.time.LocalDate.of(2026, 12, 20) // Sunday -> previews Mon Dec 21 .. Sun Dec 27
+
+        // 1. Route Corridor Classification & Mom (Donna) Errand Pairing
+        assertEquals("US-422 East", com.geist.commandcenter.data.CorridorAndCatchUpEngine.classifyCorridor("pottstown"))
+        assertEquals("US-422 West · Reading", com.geist.commandcenter.data.CorridorAndCatchUpEngine.classifyCorridor("wyomissing"))
+        assertEquals("US-222 North · Lehigh", com.geist.commandcenter.data.CorridorAndCatchUpEngine.classifyCorridor("macungie"))
+        assertEquals("US-222 South · Lancaster", com.geist.commandcenter.data.CorridorAndCatchUpEngine.classifyCorridor("lancaster"))
+
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-mon",
+                dateIso = "2026-12-21",
+                clinicId = "lancaster",
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 65.4,
+                leaveBy = "06:55",
+                mileageApplied = false,
+                notes = "",
+            ),
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-tue",
+                dateIso = "2026-12-22",
+                clinicId = "exeter", // $0 non-reimbursable home cluster
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 14.0,
+                leaveBy = "07:30",
+                mileageApplied = false,
+                notes = "",
+            ),
+        )
+        val donnaErrands = listOf(
+            com.geist.commandcenter.data.FamilyItemEntity(
+                id = "donna-1",
+                lane = "donna",
+                title = "Pick up pharmacy refill",
+                subtag = "Errand",
+                dueDateIso = "",
+                completed = false,
+                notes = "",
+                createdAt = 1_797_649_000_000L,
+            )
+        )
+        val pairing = com.geist.commandcenter.data.CorridorAndCatchUpEngine.pairDonnaErrandsWithUpcomingShifts(
+            shifts = shifts,
+            clinics = clinics,
+            familyItems = donnaErrands,
+            today = refSunday,
+        )
+        assertTrue(pairing != null)
+        assertEquals("US-222 South · Lancaster", pairing!!.corridorLabel)
+        assertEquals(1, pairing.openErrands.size)
+
+        // 2. Danny (South Carolina) Radial Catch-Up Ring
+        val dannyDue = com.geist.commandcenter.data.CorridorAndCatchUpEngine.evaluateDannyCatchUp(
+            lastCatchUpIso = "2026-12-01",
+            today = refSunday,
+            cadenceDays = 14,
+        )
+        assertTrue(dannyDue.isDue)
+        assertEquals(19, dannyDue.daysSinceLastCatchUp)
+
+        val dannyRecent = com.geist.commandcenter.data.CorridorAndCatchUpEngine.evaluateDannyCatchUp(
+            lastCatchUpIso = "2026-12-18",
+            today = refSunday,
+            cadenceDays = 14,
+        )
+        assertFalse(dannyRecent.isDue)
+        assertEquals(2, dannyRecent.daysSinceLastCatchUp)
+
+        // 3. Sunday Night Week-Ahead Readiness Snapshot (respects $0 Exeter rule + reimbursable Lancaster)
+        val snap = com.geist.commandcenter.data.WeekAheadReadinessEngine.build(
+            shifts = shifts,
+            clinics = clinics,
+            vehicles = vehicles,
+            mbSessions = emptyList(),
+            commissionerLogs = emptyList(),
+            settings = mapOf("shiftPackReadyPipe" to "Scrubs||DP Badge||Stethoscope"),
+            referenceDate = refSunday,
+        )
+        assertEquals(7, snap.days.size)
+        assertEquals(2, snap.shiftCount)
+        assertEquals(79.4, snap.totalRoundTripMiles, 0.1)
+        assertTrue(snap.estReimbursementUsd > 40.0) // Lancaster reimburses, Exeter = $0
+        assertEquals(3, snap.openCounselingSlots) // Mon, Tue, Sat open for MB counseling
+        assertEquals(3, snap.gearPackedCount)
+    }
 }

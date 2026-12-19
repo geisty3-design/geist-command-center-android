@@ -61,14 +61,18 @@ import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
 import com.geist.commandcenter.ui.components.DatePickerPill
+import com.geist.commandcenter.R
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
+import com.geist.commandcenter.ui.components.FrostedGlassPill
 import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.PhotographicHeroCard
 import com.geist.commandcenter.ui.components.StatusCapsule
 import com.geist.commandcenter.ui.components.SwipeActionTile
 import com.geist.commandcenter.ui.components.TonalListTile
 import com.geist.commandcenter.ui.components.formatFriendlyDateLabel
 import com.geist.commandcenter.ui.theme.Forest800
+import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -131,21 +135,52 @@ fun FamilyHubScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
-            ExpressiveScreenHeader(
-                eyebrow = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
-                    "Home Base · Scouting · Youth Sports"
-                } else {
-                    activeProfile.badgeTitle
-                },
-                title = "Family Hub",
-                trailing = {
+            val openTotal = state.familyItems.count { !it.completed }
+            PhotographicHeroCard(
+                photoRes = R.drawable.photo_family_stadium,
+                minHeight = 192.dp,
+                scrimTopAlpha = 0.25f,
+                scrimMidAlpha = 0.56f,
+                scrimBottomAlpha = 0.89f,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FrostedGlassPill(
+                        text = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
+                            "HOME BASE · SCOUTING · SIDELINES"
+                        } else {
+                            activeProfile.badgeTitle.uppercase()
+                        }
+                    )
+                    FrostedGlassPill(
+                        text = "$openTotal Open",
+                        accentColor = Color.White,
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text(
+                        text = "Family Hub",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
                     ExpressivePrimaryButton(
                         text = "Add",
                         icon = Icons.Default.Add,
                         onClick = { showAddDialog = true },
                     )
-                },
-            )
+                }
+            }
         }
 
         if (activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA) {
@@ -157,60 +192,21 @@ fun FamilyHubScreen(
             }
         }
 
-        // Danny Catch-Up Bento Banner (Admin & Alyssa Co-Captain)
+        // Wave 4.2: Danny (South Carolina) Radial Ring + Mom (Donna) Route-422/222 Corridor Errand Pairing
         if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
             activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
         ) {
             item {
-                BentoCard(
-                    containerColor = if (daysSinceDanny >= dannyCadence) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF0369A1).copy(alpha = 0.16f),
-                                modifier = Modifier.size(44.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF0369A1))
-                                }
-                            }
-                            Column {
-                                Text(
-                                    "Brother Danny (SC)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                                Text(
-                                    if (daysSinceDanny == 0) "Caught up today"
-                                    else if (daysSinceDanny >= dannyCadence) "${daysSinceDanny}d since last call — good time to reach out"
-                                    else "${daysSinceDanny}d ago · next check-in in ${(dannyCadence - daysSinceDanny).coerceAtLeast(0)}d",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Button(
-                            onClick = { viewModel.logDannyCatchUp(dannyNotes) },
-                            shape = CircleShape,
-                        ) { Text("Log Call") }
-                    }
-                }
+                CorridorAndDannyVisualDeck(
+                    state = state,
+                    viewModel = viewModel,
+                )
             }
+        }
+
+        // Wave 4.3: Court-of-Honor & Eagle Trail Photographic Trophy Wall
+        item {
+            CourtOfHonorPhotographicWall(state = state)
         }
 
         // Smooth Capsule Lane Filter Pills right at top so Family Lanes shine without scrolling

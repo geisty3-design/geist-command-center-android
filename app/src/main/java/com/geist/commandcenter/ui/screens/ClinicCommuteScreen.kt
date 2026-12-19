@@ -77,11 +77,14 @@ import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
+import com.geist.commandcenter.R
 import com.geist.commandcenter.ui.components.DatePickerPill
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
+import com.geist.commandcenter.ui.components.FrostedGlassPill
 import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.PhotographicHeroCard
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
 import com.geist.commandcenter.ui.components.SwipeActionTile
@@ -196,15 +199,14 @@ fun ClinicCommuteScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveScreenHeader(
-                    eyebrow = "${state.clinics.size} Offices · From Birdsboro 19508",
-                    title = "Clinic & Commute",
-                    subtitle = "Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = $0.00 reimb (full car miles still go to Kia Soul); all other 46 offices reimburse -$deductionMiles mi @ ${CommuteMath.formatUsd(ratePerMile)}/mi.",
+                    eyebrow = "${state.clinics.size} Offices · Birdsboro 19508",
+                    title = "Clinics & Kia",
                 )
 
                 if (state.vehicles.size >= 2) {
                     SegmentedPillRow(
                         options = state.vehicles.map { v ->
-                            val shortName = if (v.name.contains("2023")) "My 2023 Kia Soul" else if (v.name.contains("2016")) "Alyssa's 2016 Soul" else v.name
+                            val shortName = if (v.name.contains("2023")) "2023 Kia Soul" else if (v.name.contains("2016")) "Alyssa's 2016 Soul" else v.name
                             v.id to shortName
                         },
                         selected = activeVehicle?.id ?: activeVehicleId,
@@ -212,7 +214,7 @@ fun ClinicCommuteScreen(
                     )
                 }
 
-                // Wave 2 Flagship Commute & Field Tools Row
+                // Pro Field Tools Pill Strip
                 val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -226,7 +228,7 @@ fun ClinicCommuteScreen(
                     ) {
                         Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Hop-In Kia Mode", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("Hop-In Kia", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
@@ -236,14 +238,14 @@ fun ClinicCommuteScreen(
                         },
                         shape = CircleShape,
                     ) {
-                        Text("💰 Shift What-If Profit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("Shift Profit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
                         onClick = { viewModel.requestOpenWave2Sheet("scan") },
                         shape = CircleShape,
                     ) {
-                        Text("📷 Scan Schedule / Card", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("Scan Schedule", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
@@ -272,15 +274,21 @@ fun ClinicCommuteScreen(
                         },
                         shape = CircleShape,
                     ) {
-                        Text("📄 Mileage & Tax PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("Export PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Expressive Commute Cockpit Hero + Live Car vs Reimbursable Split
+        // Photographic 2023 Kia Soul Commute Cockpit Hero
         item {
-            ExpressiveHeroCard {
+            PhotographicHeroCard(
+                photoRes = R.drawable.photo_kia_soul,
+                minHeight = 236.dp,
+                scrimTopAlpha = 0.24f,
+                scrimMidAlpha = 0.58f,
+                scrimBottomAlpha = 0.91f,
+            ) {
                 if (selectedClinic != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -288,68 +296,59 @@ fun ClinicCommuteScreen(
                         verticalAlignment = Alignment.Top,
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "LEAVE BIRDSBORO (19508) BY",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFD0E3D8),
-                                fontWeight = FontWeight.Bold,
-                            )
+                            FrostedGlassPill(text = "LEAVE 19508 BY")
                             Text(
                                 CommuteMath.formatTime12h(previewLeave),
-                                style = MaterialTheme.typography.displaySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = Gold400,
+                                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                                color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                         }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = Color.White.copy(alpha = 0.12f),
+                            color = Color.Black.copy(alpha = 0.46f),
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.End,
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    if (selectedClinicEligible) "REIMB (${CommuteMath.formatUsd(ratePerMile)}/MI)" else "NO REIMBURSEMENT",
+                                    if (selectedClinicEligible) "REIMB · ${CommuteMath.formatUsd(ratePerMile)}/MI" else "HOME CLUSTER",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Gold400,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
                                     CommuteMath.formatUsd(previewReimbUsd),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
                                 Text(
-                                    if (selectedClinicEligible) "$previewReimbMi mi ($previewRt - $deductionMiles)" else "Home Cluster Office",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
+                                    if (selectedClinicEligible) "$previewReimbMi mi net" else "Car +$previewRt mi",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = Color(0xFFD5E6DC),
                                 )
                             }
                         }
                     }
 
-                    // Dual Capsule Strip: Car Odometer Miles vs Reimbursable Miles
+                    // Dual Frosted Telemetry Strip: Car Odometer Miles vs Reimbursable Miles
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = Color.White.copy(alpha = 0.10f),
+                            color = Color.Black.copy(alpha = 0.42f),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text("CAR / KIA ODOMETER", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD5E6DC))
+                            Column(modifier = Modifier.padding(11.dp)) {
+                                Text("KIA ODOMETER", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD5E6DC))
                                 Text(
-                                    "$previewRt mi RT (~${selectedClinic.estDriveMinutes}m 1-way)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = FontFamily.Monospace,
+                                    "$previewRt mi RT · ${selectedClinic.estDriveMinutes}m",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -357,15 +356,14 @@ fun ClinicCommuteScreen(
                         }
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = Gold500.copy(alpha = 0.18f),
+                            color = Color.Black.copy(alpha = 0.48f),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text("NET REIMBURSABLE", style = MaterialTheme.typography.labelSmall, color = Gold400)
+                            Column(modifier = Modifier.padding(11.dp)) {
+                                Text("PAYOUT", style = MaterialTheme.typography.labelSmall, color = Gold400)
                                 Text(
-                                    if (selectedClinicEligible) "$previewReimbMi mi · ${CommuteMath.formatUsd(previewReimbUsd)}" else "0.0 mi · $0.00 (Excluded)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = FontFamily.Monospace,
+                                    if (selectedClinicEligible) "$previewReimbMi mi · ${CommuteMath.formatUsd(previewReimbUsd)}" else "$0.00 · Local Office",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                     color = Gold400,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
@@ -375,7 +373,7 @@ fun ClinicCommuteScreen(
 
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = Color.White.copy(alpha = 0.11f),
+                        color = Color.Black.copy(alpha = 0.44f),
                     ) {
                         Row(
                             modifier = Modifier

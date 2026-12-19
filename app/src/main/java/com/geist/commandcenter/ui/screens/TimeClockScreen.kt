@@ -75,12 +75,15 @@ import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
+import com.geist.commandcenter.R
 import com.geist.commandcenter.ui.components.DatePickerPill
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
 import com.geist.commandcenter.ui.components.FourteenDayHoursVisualCard
+import com.geist.commandcenter.ui.components.FrostedGlassPill
 import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.PhotographicHeroCard
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
 import com.geist.commandcenter.ui.components.SwipeActionTile
@@ -251,31 +254,34 @@ fun TimeClockScreen(
     ) {
         item {
             ExpressiveScreenHeader(
-                eyebrow = "Travel CCMA · Time Clock & Payroll Hours",
+                eyebrow = "Travel CCMA · Time & Payroll",
                 title = "Time Clock",
-                subtitle = "Dedicated Clock In, Lunch/Break timer, and automatic 40-hour regular vs. overtime tracking.",
             )
         }
 
         // =====================================================================
-        // 1. LIVE CLOCK IN / BREAK / CLOCK OUT HERO CARD
+        // 1. LIVE CLOCK IN / BREAK / CLOCK OUT PHOTOGRAPHIC HERO CARD
         // =====================================================================
         item {
-            ExpressiveHeroCard {
+            PhotographicHeroCard(
+                photoRes = R.drawable.photo_clinic_pavilion,
+                scrimTopAlpha = 0.30f,
+                scrimMidAlpha = 0.62f,
+                scrimBottomAlpha = 0.91f,
+            ) {
                 if (activeEntry == null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        StatusCapsule(
+                        FrostedGlassPill(
                             text = "OFF THE CLOCK",
-                            containerColor = Color.White.copy(alpha = 0.16f),
-                            contentColor = Color.White,
+                            accentColor = Color.White,
                         )
                         if (todayScheduledShift != null) {
                             StatusCapsule(
-                                text = "Today: ${clinicLabel(todayScheduledShift.clinicId)}",
+                                text = "Today · ${clinicLabel(todayScheduledShift.clinicId)}",
                                 containerColor = Gold500,
                                 contentColor = Color(0xFF14221B),
                             )
@@ -284,66 +290,55 @@ fun TimeClockScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Ready to Start Shift",
+                            text = clinicLabel(selectedClinicId),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
                         )
                         Text(
-                            text = "This week: ${String.format(Locale.US, "%.2f", thisWeekHours)} / 40.00 hrs (${TimeClockMath.formatHoursMinutes(thisWeekSeconds)})",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "${String.format(Locale.US, "%.2f", thisWeekHours)} / 40.00 hrs this week",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                             color = Gold400,
-                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
 
                     // Selected Clinic Selector Surface
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = Color.White.copy(alpha = 0.12f),
+                        color = Color.Black.copy(alpha = 0.42f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
                             .clickable { showClinicPicker = true },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "SHIFT LOCATION (TAP TO CHANGE)",
+                                    text = "OFFICE",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Gold400,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
                                     text = clinicLabel(selectedClinicId),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.18f),
-                            ) {
-                                Text(
-                                    text = "Change",
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
+                            FrostedGlassPill(text = "Switch")
                         }
                     }
 
                     ModernTextField(
                         value = punchNotes,
                         onValueChange = { punchNotes = it },
-                        label = "Optional Shift Note (e.g. Mohs, Float, Training)",
+                        label = "Shift Note (Mohs, Float, Training)",
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -380,29 +375,25 @@ fun TimeClockScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         StatusCapsule(
-                            text = if (activeEntry.isOnBreak) "⏸ ON LUNCH / BREAK" else "● CLOCKED IN",
+                            text = if (activeEntry.isOnBreak) "⏸ ON BREAK" else "● ON SHIFT",
                             containerColor = if (activeEntry.isOnBreak) Gold500 else Color(0xFF34D399),
                             contentColor = Color(0xFF0A1F16),
                         )
-                        Text(
-                            text = "In at ${CommuteMath.formatTime12h(activeEntry.clockInTime)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Gold400,
-                            fontFamily = FontFamily.Monospace,
+                        FrostedGlassPill(
+                            text = "In ${CommuteMath.formatTime12h(activeEntry.clockInTime)}",
                         )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = TimeClockMath.formatHhMmSs(liveNetSeconds),
-                            style = MaterialTheme.typography.displayMedium,
+                            style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
                             color = Color.White,
                         )
                         Text(
-                            text = "${String.format(Locale.US, "%.2f", liveDecimal)} net hrs · ${clinicLabel(activeEntry.clinicId)} · Break ${totalBreakMin}m",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "${String.format(Locale.US, "%.2f", liveDecimal)} hrs · ${clinicLabel(activeEntry.clinicId)} · Break ${totalBreakMin}m",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             color = Gold400,
                             fontWeight = FontWeight.SemiBold,
                         )

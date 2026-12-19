@@ -90,15 +90,19 @@ import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
+import com.geist.commandcenter.R
 import com.geist.commandcenter.ui.components.DatePickerPill
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
+import com.geist.commandcenter.ui.components.FrostedGlassPill
 import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.PhotographicHeroCard
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
 import com.geist.commandcenter.ui.components.SwipeActionTile
 import com.geist.commandcenter.ui.components.TimePickerPill
 import com.geist.commandcenter.ui.components.TonalListTile
+import com.geist.commandcenter.ui.components.VisualMeritBadgeMedallion
 import com.geist.commandcenter.ui.components.formatFriendlyDateLabel
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
@@ -403,16 +407,31 @@ fun WeeklyRhythmScreen(
             return@Column
         }
 
+        var showWeekAheadRitualSheet by remember { mutableStateOf(false) }
+        if (showWeekAheadRitualSheet) {
+            WeekAheadReadinessModalSheet(
+                state = state,
+                viewModel = viewModel,
+                onDismiss = { showWeekAheadRitualSheet = false },
+            )
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
         // =====================================================================
-        // 1. ANDROID 18 EXPRESSIVE COMMAND CENTER HQ HERO
+        // 1. PHOTOGRAPHIC HAWK MOUNTAIN COMMAND CENTER HQ HERO
         // =====================================================================
         item {
-            ExpressiveHeroCard {
+            PhotographicHeroCard(
+                photoRes = R.drawable.photo_hawk_mountain,
+                minHeight = 250.dp,
+                scrimTopAlpha = 0.28f,
+                scrimMidAlpha = 0.62f,
+                scrimBottomAlpha = 0.93f,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -422,18 +441,9 @@ fun WeeklyRhythmScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.14f),
-                        ) {
-                            Text(
-                                text = "COMMAND CENTER HQ · ${today.format(displayDateFmt).uppercase()}",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Gold400,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        FrostedGlassPill(
+                            text = "BIRDSBORO · ${today.format(displayDateFmt).uppercase()}",
+                        )
                         Text(
                             text = todayRule.label,
                             style = MaterialTheme.typography.headlineMedium,
@@ -448,7 +458,7 @@ fun WeeklyRhythmScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.14f),
+                            color = Color.Black.copy(alpha = 0.44f),
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
@@ -515,26 +525,19 @@ fun WeeklyRhythmScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    "Connect Pixel Google Calendars",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color(0xFF14221B),
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                                Text(
-                                    "1 tap to merge all your Google Calendars & auto-add Merit Badges and Shifts.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF1F3328),
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Connect Pixel Google Calendars",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFF14221B),
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f),
+                            )
                             Surface(shape = CircleShape, color = Color(0xFF14221B)) {
                                 Icon(
                                     Icons.Default.CalendarMonth,
                                     contentDescription = null,
                                     tint = Gold400,
-                                    modifier = Modifier.padding(10.dp).size(18.dp),
+                                    modifier = Modifier.padding(9.dp).size(17.dp),
                                 )
                             }
                         }
@@ -549,7 +552,7 @@ fun WeeklyRhythmScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (autoSyncOn) Gold500 else Color.White.copy(alpha = 0.14f),
+                            color = if (autoSyncOn) Gold500 else Color.Black.copy(alpha = 0.44f),
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable {
@@ -557,40 +560,28 @@ fun WeeklyRhythmScreen(
                                 },
                         ) {
                             Text(
-                                text = if (autoSyncOn) "✓ Auto-Add GCal" else "Auto-Add Off",
+                                text = if (autoSyncOn) "✓ Auto-Sync GCal" else "Auto-Sync Off",
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (autoSyncOn) Color(0xFF14221B) else Color.White,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (GoogleDeviceBridge.hasCalendarWritePermission(context)) {
-                                        viewModel.pushAllSchedulesToPixelCalendar(context, null)
-                                    } else {
-                                        calendarConnectLauncher.launch(
-                                            arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-                                        )
-                                    }
-                                },
-                        ) {
-                            Text(
-                                text = "Sync All Now",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Gold400,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Text(
-                            text = "${hubState.unifiedEvents.size} Google events",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFD5E6DC),
+                        FrostedGlassPill(
+                            text = "Sync Now",
+                            onClick = {
+                                if (GoogleDeviceBridge.hasCalendarWritePermission(context)) {
+                                    viewModel.pushAllSchedulesToPixelCalendar(context, null)
+                                } else {
+                                    calendarConnectLauncher.launch(
+                                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                    )
+                                }
+                            },
+                        )
+                        FrostedGlassPill(
+                            text = "${hubState.unifiedEvents.size} GCal",
+                            accentColor = Color(0xFFD5E6DC),
                         )
                     }
                 }
@@ -598,7 +589,7 @@ fun WeeklyRhythmScreen(
                 // Today's Unified Schedule Glass Stream
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "TODAY'S LIVE TIMELINE (${todayAgenda.size})",
+                        text = "TODAY · ${todayAgenda.size} EVENTS",
                         style = MaterialTheme.typography.labelMedium,
                         color = Gold400,
                         fontWeight = FontWeight.Bold,
@@ -606,10 +597,10 @@ fun WeeklyRhythmScreen(
                     if (todayAgenda.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = Color.White.copy(alpha = 0.08f),
+                            color = Color.Black.copy(alpha = 0.38f),
                         ) {
                             Text(
-                                text = "Open horizon today — ${todayRule.reason}",
+                                text = "Clear schedule today",
                                 modifier = Modifier.fillMaxWidth().padding(13.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFD5E6DC),
@@ -619,7 +610,7 @@ fun WeeklyRhythmScreen(
                         todayAgenda.take(4).forEach { item ->
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Color.White.copy(alpha = 0.11f),
+                                color = Color.Black.copy(alpha = 0.44f),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -643,8 +634,7 @@ fun WeeklyRhythmScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "${item.timeText} · ${item.kindLabel}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = FontFamily.Monospace,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                                 color = Gold400,
                                                 fontWeight = FontWeight.Bold,
                                             )
@@ -698,17 +688,17 @@ fun WeeklyRhythmScreen(
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.DirectionsCar,
-                            eyebrow = "CLINIC & KIA",
-                            headline = nextShift?.let { "${clinicMap[it.clinicId]?.name ?: it.clinicId}" } ?: "${state.clinics.size} Clinics",
-                            detail = nextShift?.let { "Leave ${CommuteMath.formatTime12h(it.leaveBy)} · ${oilMilesLeft}mi" } ?: "Oil: $oilMilesLeft mi left",
+                            eyebrow = "CLINICS & KIA",
+                            headline = nextShift?.let { "${clinicMap[it.clinicId]?.name ?: it.clinicId}" } ?: "${state.clinics.size} Offices",
+                            detail = nextShift?.let { "Leave ${CommuteMath.formatTime12h(it.leaveBy)} · ${oilMilesLeft}mi" } ?: "Oil · $oilMilesLeft mi",
                             onClick = { onNavigateTab(GeistTab.CLINIC) },
                         )
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.Groups,
-                            eyebrow = "FAMILY HUB",
+                            eyebrow = "FAMILY",
                             headline = "$openFamilyCount Open",
-                            detail = if (daysSinceDanny >= dannyCadence) "Danny (SC): Call due (${daysSinceDanny}d)" else "Danny: ${daysSinceDanny}d ago",
+                            detail = if (daysSinceDanny >= dannyCadence) "Danny · Call due (${daysSinceDanny}d)" else "Danny · ${daysSinceDanny}d",
                             highlightDetail = daysSinceDanny >= dannyCadence,
                             onClick = { onNavigateTab(GeistTab.FAMILY) },
                         )
@@ -717,22 +707,32 @@ fun WeeklyRhythmScreen(
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.Book,
-                            eyebrow = "ANCHOR STREAK",
-                            headline = "${streaks.currentStreak} Day${if (streaks.currentStreak == 1) "" else "s"}",
-                            detail = "Morning ${if (morningDone) "✓" else "○"} · Evening ${if (eveningDone) "✓" else "○"}",
+                            eyebrow = "ANCHOR",
+                            headline = "${streaks.currentStreak}d Streak",
+                            detail = "AM ${if (morningDone) "✓" else "○"} · PM ${if (eveningDone) "✓" else "○"}",
                             onClick = { onNavigateTab(GeistTab.JOURNAL) },
                         )
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
                             icon = Icons.Default.Email,
-                            eyebrow = "WORKSPACE",
-                            headline = if (hubState.gmailMessages.isNotEmpty()) "${hubState.gmailMessages.size} Priority Mail" else "${hubState.pixelCalendars.size} My Calendars",
-                            detail = hubState.gmailMessages.firstOrNull()?.subject ?: "Calendar · Drive · Gmail",
+                            eyebrow = "GOOGLE",
+                            headline = if (hubState.gmailMessages.isNotEmpty()) "${hubState.gmailMessages.size} Mail" else "${hubState.pixelCalendars.size} Calendars",
+                            detail = hubState.gmailMessages.firstOrNull()?.subject ?: "Calendar · Drive · Mail",
                             onClick = onOpenGoogleHub,
                         )
                     }
                 }
             }
+        }
+
+        // =====================================================================
+        // 1A. WAVE 4.1: SUNDAY NIGHT "WEEK-AHEAD READINESS RITUAL" BANNER
+        // =====================================================================
+        item {
+            WeekAheadRitualBanner(
+                state = state,
+                onOpenRitual = { showWeekAheadRitualSheet = true },
+            )
         }
 
         // =====================================================================
@@ -1343,14 +1343,13 @@ fun WeeklyRhythmScreen(
         }
 
         // =====================================================================
-        // 4. MY 18 MERIT BADGES & SCOUT PROGRESS
+        // 4. MY 18 MERIT BADGES & SCOUT PROGRESS (EMBROIDERED PATCH MEDALLIONS)
         // =====================================================================
         item {
             CollapsibleBentoCard(
-                title = "My 18 Merit Badges",
-                subtitle = "Prerequisites, Eagle required badges & Scout progress",
+                title = "18 Merit Badges",
                 badgeText = "${state.scoutProgress.size} Scouts",
-                initiallyExpanded = false,
+                initiallyExpanded = true,
             ) {
 
                 ModernTextField(
@@ -1373,48 +1372,20 @@ fun WeeklyRhythmScreen(
                 )
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                 ) {
                     filteredBadges.forEach { badge ->
                         val isSelected = badge.id == activeBadge?.id
                         val scoutCount = state.scoutProgress.count { it.badgeId == badge.id }
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { activeBadgeId = badge.id },
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        badge.name,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    if (badge.isEagle) {
-                                        StatusCapsule(text = "Eagle")
-                                    }
-                                }
-                                Text(
-                                    "${badge.category} · $scoutCount Scout${if (scoutCount == 1) "" else "s"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                        }
+                        VisualMeritBadgeMedallion(
+                            badgeId = badge.id,
+                            badgeName = badge.name,
+                            isEagle = badge.isEagle,
+                            selected = isSelected,
+                            scoutCount = scoutCount,
+                            onClick = { activeBadgeId = badge.id },
+                        )
                     }
                 }
 
