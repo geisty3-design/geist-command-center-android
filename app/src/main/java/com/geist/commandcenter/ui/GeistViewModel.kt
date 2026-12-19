@@ -915,9 +915,28 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         endTime24: String,
         reminderMinutes: Int,
         syncKey: String,
+        candidateNotes: String = "",
+        clinicName: String? = null,
+        clinicAddress: String? = null,
+        badgeName: String? = null,
         openIntentFallback: Boolean = false,
     ): String? {
         if (!dateIso.matches(Regex("""\d{4}-\d{2}-\d{2}"""))) return null
+
+        // Hard Zero-Clutter Check against all currently loaded unified Google Calendar events
+        val alreadyLoaded = com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+            existingEvents = _googleHubState.value.unifiedEvents,
+            dateIso = dateIso,
+            candidateTitle = title,
+            syncKey = syncKey,
+            candidateNotes = candidateNotes,
+            clinicName = clinicName,
+            clinicAddress = clinicAddress,
+            badgeName = badgeName,
+        )
+        if (alreadyLoaded) {
+            return "SKIPPED_ALREADY_ON_CALENDAR"
+        }
 
         // 1. Zero-setup Pixel on-device Google Calendar provider (works across all signed-in Google accounts)
         if (GoogleDeviceBridge.hasCalendarWritePermission(context)) {
@@ -934,8 +953,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     endTime24 = endTime24,
                     reminderMinutesBefore = reminderMinutes,
                     syncKey = syncKey,
+                    candidateNotes = candidateNotes,
+                    clinicName = clinicName,
+                    clinicAddress = clinicAddress,
+                    badgeName = badgeName,
                 )
                 if (res.isSuccess) {
+                    val insertedId = res.getOrDefault(-1L)
+                    if (insertedId == -1L) return "SKIPPED_ALREADY_ON_CALENDAR"
                     refreshAllGoogleServices(context, silent = true)
                     return "${targetCal.displayName} (${targetCal.accountEmail})"
                 }
@@ -967,8 +992,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     startTime24 = startTime24,
                     endTime24 = endTime24,
                     syncKey = syncKey,
+                    candidateNotes = candidateNotes,
+                    clinicName = clinicName,
+                    clinicAddress = clinicAddress,
+                    badgeName = badgeName,
                 )
                 if (pushed.isSuccess) {
+                    val createdNew = pushed.getOrDefault(false)
+                    if (!createdNew) return "SKIPPED_ALREADY_ON_CALENDAR"
                     refreshAllGoogleServices(context, silent = true)
                     return fresh.email
                 }
@@ -1006,9 +1037,15 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 endTime24 = session.endTime.ifBlank { "19:30" },
                 reminderMinutes = 20,
                 syncKey = "mb:${session.id}",
+                candidateNotes = session.notes,
+                badgeName = bName,
                 openIntentFallback = openFallback,
             )
-            if (calLabel != null) {
+            if (calLabel == "SKIPPED_ALREADY_ON_CALENDAR") {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "'$bName — ${session.scoutName}' is already on your Google Calendar (skipped duplicate)."
+                )
+            } else if (calLabel != null) {
                 _googleHubState.value = _googleHubState.value.copy(
                     statusMessage = "Added '$bName — ${session.scoutName}' to $calLabel"
                 )
@@ -1042,9 +1079,16 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 endTime24 = shift.endTime.ifBlank { "16:30" },
                 reminderMinutes = reminder,
                 syncKey = "shift:${shift.id}",
+                candidateNotes = shift.notes,
+                clinicName = cName,
+                clinicAddress = clinic?.address,
                 openIntentFallback = openFallback,
             )
-            if (calLabel != null) {
+            if (calLabel == "SKIPPED_ALREADY_ON_CALENDAR") {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "$cName shift on ${shift.dateIso} is already on your Google Calendar (skipped duplicate)."
+                )
+            } else if (calLabel != null) {
                 _googleHubState.value = _googleHubState.value.copy(
                     statusMessage = "Added $cName shift (Leave by ${CommuteMath.formatTime12h(shift.leaveBy)}) to $calLabel"
                 )
@@ -1067,9 +1111,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 endTime24 = eTime,
                 reminderMinutes = 30,
                 syncKey = "council:${event.id}",
+                candidateNotes = event.notes,
                 openIntentFallback = openFallback,
             )
-            if (calLabel != null) {
+            if (calLabel == "SKIPPED_ALREADY_ON_CALENDAR") {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "'${event.title}' is already on your Google Calendar (skipped duplicate)."
+                )
+            } else if (calLabel != null) {
                 _googleHubState.value = _googleHubState.value.copy(
                     statusMessage = "Added '${event.title}' to $calLabel"
                 )
@@ -1091,9 +1140,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 endTime24 = "10:00",
                 reminderMinutes = 30,
                 syncKey = "family:${item.id}",
+                candidateNotes = item.notes,
                 openIntentFallback = openFallback,
             )
-            if (calLabel != null) {
+            if (calLabel == "SKIPPED_ALREADY_ON_CALENDAR") {
+                _googleHubState.value = _googleHubState.value.copy(
+                    statusMessage = "'${item.title}' is already on your Google Calendar (skipped duplicate)."
+                )
+            } else if (calLabel != null) {
                 _googleHubState.value = _googleHubState.value.copy(
                     statusMessage = "Added '${item.title}' to $calLabel"
                 )
@@ -1103,10 +1157,15 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pushAllSchedulesToPixelCalendar(context: Context, calendar: PixelGoogleCalendar? = null) {
         viewModelScope.launch(Dispatchers.IO) {
+            // 1. Clean up any legacy duplicate [GEIST_ID] copies first
+            val pruned = GoogleDeviceBridge.pruneDuplicateGeistEventsInPixelCalendar(context)
+
             val current = uiState.value
             val badgeMap = current.meritBadges.associateBy { it.id }
             val clinicMap = current.clinics.associateBy { it.id }
-            var count = 0
+            val existingUnified = _googleHubState.value.unifiedEvents
+            var addedCount = 0
+            var skippedExistingCount = 0
 
             val scoutingCal = calendar ?: resolveTargetPixelCalendar(context, "scouting")
             val clinicCal = calendar ?: resolveTargetPixelCalendar(context, "clinic")
@@ -1116,11 +1175,24 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 current.mbSessions.forEach { s ->
                     val badge = badgeMap[s.badgeId]
                     val bName = badge?.name ?: s.badgeId
+                    val title = "MB Counseling: $bName — ${s.scoutName} (${s.format})"
+                    if (com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = existingUnified,
+                            dateIso = s.dateIso,
+                            candidateTitle = title,
+                            syncKey = "mb:${s.id}",
+                            candidateNotes = s.notes,
+                            badgeName = bName,
+                        )
+                    ) {
+                        skippedExistingCount++
+                        return@forEach
+                    }
                     val prereqText = badge?.prerequisitesList()?.takeIf { it.isNotEmpty() }?.joinToString("\n• ", prefix = "\nPrerequisites:\n• ").orEmpty()
                     val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
                         context = context,
                         calendarId = scoutingCal.id,
-                        title = "MB Counseling: $bName — ${s.scoutName} (${s.format})",
+                        title = title,
                         description = "Scouting America Merit Badge Counseling ($bName). ${s.notes}$prereqText".trim(),
                         location = s.locationOrLink,
                         dateIso = s.dateIso,
@@ -1128,17 +1200,31 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         endTime24 = s.endTime.ifBlank { "19:30" },
                         reminderMinutesBefore = 20,
                         syncKey = "mb:${s.id}",
+                        candidateNotes = s.notes,
+                        badgeName = bName,
                     )
-                    if (res.isSuccess) count++
+                    if (res.isSuccess && res.getOrDefault(-1L) > 0L) addedCount++ else skippedExistingCount++
                 }
 
                 current.councilEvents.filter { it.district.contains("Frontier", ignoreCase = true) }.forEach { ev ->
+                    val title = "[${ev.district}] ${ev.title}"
+                    if (com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = existingUnified,
+                            dateIso = ev.dateIso,
+                            candidateTitle = title,
+                            syncKey = "council:${ev.id}",
+                            candidateNotes = ev.notes,
+                        )
+                    ) {
+                        skippedExistingCount++
+                        return@forEach
+                    }
                     val sTime = ev.time.ifBlank { "19:00" }
                     val eTime = runCatching { LocalTime.parse(sTime).plusMinutes(90).toString() }.getOrDefault("20:30")
                     val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
                         context = context,
                         calendarId = scoutingCal.id,
-                        title = "[${ev.district}] ${ev.title}",
+                        title = title,
                         description = "Hawk Mountain Council (${ev.roleTag}). ${ev.notes}".trim(),
                         location = ev.location,
                         dateIso = ev.dateIso,
@@ -1146,8 +1232,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         endTime24 = eTime,
                         reminderMinutesBefore = 30,
                         syncKey = "council:${ev.id}",
+                        candidateNotes = ev.notes,
                     )
-                    if (res.isSuccess) count++
+                    if (res.isSuccess && res.getOrDefault(-1L) > 0L) addedCount++ else skippedExistingCount++
                 }
             }
 
@@ -1157,6 +1244,20 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 current.shifts.forEach { sh ->
                     val clinic = clinicMap[sh.clinicId]
                     val cName = clinic?.name ?: sh.clinicId
+                    val title = "Derm Partners Shift — $cName"
+                    if (com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = existingUnified,
+                            dateIso = sh.dateIso,
+                            candidateTitle = title,
+                            syncKey = "shift:${sh.id}",
+                            candidateNotes = sh.notes,
+                            clinicName = cName,
+                            clinicAddress = clinic?.address,
+                        )
+                    ) {
+                        skippedExistingCount++
+                        return@forEach
+                    }
                     val loc = clinic?.address?.ifBlank { "Dermatology Partners $cName" } ?: "Dermatology Partners $cName"
                     val reminder = (clinic?.estDriveMinutes ?: 30) + sh.bufferMinutes + 10
                     val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct, sh.clinicId)
@@ -1169,7 +1270,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
                         context = context,
                         calendarId = clinicCal.id,
-                        title = "Derm Partners Shift — $cName",
+                        title = title,
                         description = "Leave Birdsboro (19508) by ${CommuteMath.formatTime12h(sh.leaveBy)} (Car: ${sh.roundTripMiles} mi RT · $reimbDesc · ${clinic?.routeNote.orEmpty()}). ${sh.notes}".trim(),
                         location = loc,
                         dateIso = sh.dateIso,
@@ -1177,17 +1278,32 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         endTime24 = sh.endTime.ifBlank { "16:30" },
                         reminderMinutesBefore = reminder,
                         syncKey = "shift:${sh.id}",
+                        candidateNotes = sh.notes,
+                        clinicName = cName,
+                        clinicAddress = clinic?.address,
                     )
-                    if (res.isSuccess) count++
+                    if (res.isSuccess && res.getOrDefault(-1L) > 0L) addedCount++ else skippedExistingCount++
                 }
             }
 
             if (familyCal != null) {
                 current.familyItems.filter { !it.completed && it.dueDateIso.matches(Regex("""\d{4}-\d{2}-\d{2}""")) }.forEach { fi ->
+                    val title = "[${fi.lane.replaceFirstChar { it.uppercase() }}] ${fi.title}"
+                    if (com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = existingUnified,
+                            dateIso = fi.dueDateIso,
+                            candidateTitle = title,
+                            syncKey = "family:${fi.id}",
+                            candidateNotes = fi.notes,
+                        )
+                    ) {
+                        skippedExistingCount++
+                        return@forEach
+                    }
                     val res = GoogleDeviceBridge.upsertEventInPixelCalendar(
                         context = context,
                         calendarId = familyCal.id,
-                        title = "[${fi.lane.replaceFirstChar { it.uppercase() }}] ${fi.title}",
+                        title = title,
                         description = "${fi.subtag} — ${fi.notes}".trim(' ', '—'),
                         location = "",
                         dateIso = fi.dueDateIso,
@@ -1195,14 +1311,15 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         endTime24 = "10:00",
                         reminderMinutesBefore = 30,
                         syncKey = "family:${fi.id}",
+                        candidateNotes = fi.notes,
                     )
-                    if (res.isSuccess) count++
+                    if (res.isSuccess && res.getOrDefault(-1L) > 0L) addedCount++ else skippedExistingCount++
                 }
             }
 
-            val destLabel = calendar?.let { "${it.accountEmail} (${it.displayName})" } ?: "your linked Google Calendars"
+            val prunedNote = if (pruned > 0) " · Cleaned $pruned duplicate(s)" else ""
             _googleHubState.value = _googleHubState.value.copy(
-                statusMessage = "Synced $count Merit Badges, Frontier events, Clinic shifts & Family items to $destLabel!"
+                statusMessage = "Added $addedCount new event(s) · Skipped $skippedExistingCount already on Google Calendar$prunedNote"
             )
             refreshAllGoogleServices(context, silent = true)
         }

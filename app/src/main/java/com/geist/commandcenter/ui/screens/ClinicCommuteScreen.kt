@@ -659,6 +659,23 @@ fun ClinicCommuteScreen(
         }
 
         // =====================================================================
+        // WAVE 5.1: INTERACTIVE 51-CLINIC PA–DE–MD HIGHWAY PIN MAP
+        // =====================================================================
+        item {
+            InteractiveClinicPinMapCard(
+                clinics = state.clinics,
+                selectedClinic = selectedClinic,
+                startTime24 = startTime,
+                bufferMin = bufferMin,
+                deductionMiles = deductionMiles,
+                ratePerMile = ratePerMile,
+                onSelectClinic = { c -> selectedClinicId = c.id },
+                onNavigateClinic = { c -> openMapsDirections(c) },
+                onOpenWhatIf = { c -> viewModel.requestOpenWave2Sheet("what-if:${c.id}") },
+            )
+        }
+
+        // =====================================================================
         // MILEAGE REIMBURSEMENT & PAYOUT TRACKER BENTO CARD
         // =====================================================================
         item {

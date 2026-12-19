@@ -49,6 +49,7 @@ class GeistCompactClockWidgetProvider : AppWidgetProvider() {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching {
                     DynamicShortcutPublisher.refreshDynamicShortcuts(context)
+                    GeistVisualRingsWidgetProvider.refreshAllVisualWidgets(context)
                     val mgr = AppWidgetManager.getInstance(context)
                     val ids = mgr.getAppWidgetIds(ComponentName(context, GeistCompactClockWidgetProvider::class.java))
                     if (ids.isNotEmpty()) {

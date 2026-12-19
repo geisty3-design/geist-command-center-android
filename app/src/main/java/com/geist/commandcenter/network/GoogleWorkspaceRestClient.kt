@@ -308,6 +308,9 @@ object GoogleWorkspaceRestClient {
             list
         }.getOrDefault(emptyList())
 
+    /**
+     * Returns true if a new event was inserted, or false if skipped because an equivalent event is already on Google Calendar.
+     */
     fun pushCalendarEvent(
         accessToken: String,
         title: String,
@@ -317,9 +320,64 @@ object GoogleWorkspaceRestClient {
         startTime24: String,
         endTime24: String,
         syncKey: String = "",
-    ): Result<Unit> = runCatching {
+        candidateNotes: String = "",
+        clinicName: String? = null,
+        clinicAddress: String? = null,
+        badgeName: String? = null,
+    ): Result<Boolean> = runCatching {
+        if (com.geist.commandcenter.data.CalendarDedupeGuard.wasImportedFromGoogleCalendar(candidateNotes) ||
+            com.geist.commandcenter.data.CalendarDedupeGuard.wasImportedFromGoogleCalendar(description)
+        ) {
+            return@runCatching false
+        }
+
         val zone = ZoneId.systemDefault()
         val ld = LocalDate.parse(dateIso)
+        val dayStartIso = URLEncoder.encode(ld.atStartOfDay(zone).toOffsetDateTime().toString(), "UTF-8")
+        val dayEndIso = URLEncoder.encode(ld.plusDays(1).atStartOfDay(zone).toOffsetDateTime().toString(), "UTF-8")
+
+        // Check primary calendar on that date before creating any new event
+        val existingOnDay = mutableListOf<UnifiedGoogleEvent>()
+        runCatching {
+            val checkUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&maxResults=100&timeMin=$dayStartIso&timeMax=$dayEndIso"
+            val json = JSONObject(httpApiRequest("GET", checkUrl, accessToken))
+            val items = json.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val ev = items.optJSONObject(i) ?: continue
+                if (ev.optString("status") == "cancelled") continue
+                val desc = ev.optString("description", "")
+                existingOnDay.add(
+                    UnifiedGoogleEvent(
+                        id = ev.optString("id"),
+                        accountEmail = "",
+                        calendarName = "Primary",
+                        title = ev.optString("summary", ""),
+                        startMillis = 0L,
+                        endMillis = 0L,
+                        dateIso = dateIso,
+                        timeLabel = "",
+                        location = ev.optString("location", ""),
+                        source = "oauth",
+                        geistSyncKey = GoogleDeviceBridge.extractGeistSyncKey(desc),
+                    )
+                )
+            }
+        }
+
+        if (com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                existingEvents = existingOnDay,
+                dateIso = dateIso,
+                candidateTitle = title,
+                syncKey = syncKey,
+                candidateNotes = candidateNotes,
+                clinicName = clinicName,
+                clinicAddress = clinicAddress,
+                badgeName = badgeName,
+            )
+        ) {
+            return@runCatching false
+        }
+
         val sTime = runCatching { LocalTime.parse(startTime24) }.getOrDefault(LocalTime.of(8, 0))
         val eTime = runCatching { LocalTime.parse(endTime24) }.getOrDefault(sTime.plusHours(1))
         val startIso = ld.atTime(sTime).atZone(zone).toOffsetDateTime().toString()
@@ -344,6 +402,7 @@ object GoogleWorkspaceRestClient {
             accessToken,
             body.toString(),
         )
+        true
     }
 
     // 2. Google Tasks v1

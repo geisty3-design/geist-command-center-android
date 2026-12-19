@@ -259,6 +259,144 @@ object GoogleDeviceBridge {
         return events.take(2500)
     }
 
+    fun readEventsForSingleDate(context: Context, dateIso: String): List<UnifiedGoogleEvent> {
+        if (!hasCalendarReadPermission(context)) return emptyList()
+        val ld = runCatching { LocalDate.parse(dateIso) }.getOrNull() ?: return emptyList()
+        val zone = ZoneId.systemDefault()
+        val utcZone = ZoneId.of("UTC")
+        // Query a 36-hour window around dateIso to capture both local timed and UTC all-day instances
+        val startRange = ld.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val endRange = ld.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        ContentUris.appendId(builder, startRange)
+        ContentUris.appendId(builder, endRange)
+
+        val projection = arrayOf(
+            CalendarContract.Instances.EVENT_ID,
+            CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.BEGIN,
+            CalendarContract.Instances.END,
+            CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.EVENT_LOCATION,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Calendars.VISIBLE,
+            CalendarContract.Instances.STATUS,
+        )
+
+        val list = mutableListOf<UnifiedGoogleEvent>()
+        runCatching {
+            context.contentResolver.query(
+                builder.build(),
+                projection,
+                null,
+                null,
+                "${CalendarContract.Instances.BEGIN} ASC",
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val eventId = cursor.getLong(0)
+                    val title = cursor.getString(1).orEmpty().trim()
+                    val begin = cursor.getLong(2)
+                    val finish = cursor.getLong(3)
+                    val allDay = cursor.getInt(4) == 1
+                    val loc = cursor.getString(5).orEmpty()
+                    val account = cursor.getString(6).orEmpty()
+                    val calName = cursor.getString(7).orEmpty()
+                    val desc = cursor.getString(8).orEmpty()
+                    val visible = cursor.getInt(9) == 1
+                    val status = cursor.getInt(10)
+
+                    if (!visible || status == CalendarContract.Instances.STATUS_CANCELED) continue
+                    val startZdt = Instant.ofEpochMilli(begin).atZone(if (allDay) utcZone else zone)
+                    val evDate = startZdt.toLocalDate().toString()
+                    if (evDate != dateIso) continue
+
+                    list.add(
+                        UnifiedGoogleEvent(
+                            id = "pixel-$eventId-$begin",
+                            accountEmail = account,
+                            calendarName = calName,
+                            title = title,
+                            startMillis = begin,
+                            endMillis = finish,
+                            dateIso = evDate,
+                            timeLabel = if (allDay) "All day" else startZdt.toLocalTime().format(timeFmt),
+                            allDay = allDay,
+                            location = loc,
+                            source = "pixel",
+                            geistSyncKey = extractGeistSyncKey(desc),
+                        )
+                    )
+                }
+            }
+        }
+        return list
+    }
+
+    /**
+     * Cleans up any redundant [GEIST_ID:...] duplicate events where either:
+     * (a) multiple [GEIST_ID:...] events share the same syncKey or normalized (date, title), OR
+     * (b) a [GEIST_ID:...] event duplicates an already-existing native non-Geist event on that same date.
+     */
+    fun pruneDuplicateGeistEventsInPixelCalendar(context: Context): Int {
+        if (!hasCalendarReadPermission(context) || !hasCalendarWritePermission(context)) return 0
+        var deleted = 0
+        val zone = ZoneId.systemDefault()
+        runCatching {
+            val allRecent = readUpcomingPixelEvents(context, daysBack = 30, daysAhead = 365)
+            val nativeByDate = allRecent.filter { it.geistSyncKey.isBlank() }.groupBy { it.dateIso }
+
+            val seenSyncKeys = mutableSetOf<String>()
+            val seenDateTitle = mutableSetOf<String>()
+
+            context.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Events._ID,
+                    CalendarContract.Events.TITLE,
+                    CalendarContract.Events.DESCRIPTION,
+                    CalendarContract.Events.DTSTART,
+                ),
+                "${CalendarContract.Events.DESCRIPTION} LIKE ? AND ${CalendarContract.Events.DELETED} = 0",
+                arrayOf("%[GEIST_ID:%"),
+                "${CalendarContract.Events._ID} ASC",
+            )?.use { cur ->
+                while (cur.moveToNext()) {
+                    val eventId = cur.getLong(0)
+                    val title = cur.getString(1).orEmpty()
+                    val desc = cur.getString(2).orEmpty()
+                    val dtStart = cur.getLong(3)
+                    val key = extractGeistSyncKey(desc)
+                    val dateIso = Instant.ofEpochMilli(dtStart).atZone(zone).toLocalDate().toString()
+                    val normTitle = com.geist.commandcenter.data.CalendarDedupeGuard.normalizeTitle(title)
+                    val dateTitleKey = "$dateIso|$normTitle"
+
+                    val nativeMatches = com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                        existingEvents = nativeByDate[dateIso].orEmpty(),
+                        dateIso = dateIso,
+                        candidateTitle = title,
+                    )
+                    val isDuplicateGeist = (key.isNotBlank() && !seenSyncKeys.add(key)) ||
+                        (normTitle.isNotBlank() && !seenDateTitle.add(dateTitleKey))
+
+                    if (nativeMatches || isDuplicateGeist) {
+                        val delUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+                        if (context.contentResolver.delete(delUri, null, null) > 0) {
+                            deleted++
+                        }
+                    }
+                }
+            }
+        }
+        return deleted
+    }
+
+    /**
+     * Inserts a new event ONLY if an equivalent event is NOT already on ANY visible Google Calendar on `dateIso`.
+     * Returns `-1L` when skipped because the event is already on the user's Google Calendar.
+     */
     fun upsertEventInPixelCalendar(
         context: Context,
         calendarId: Long,
@@ -270,8 +408,56 @@ object GoogleDeviceBridge {
         endTime24: String,
         reminderMinutesBefore: Int = 25,
         syncKey: String = "",
+        candidateNotes: String = "",
+        clinicName: String? = null,
+        clinicAddress: String? = null,
+        badgeName: String? = null,
     ): Result<Long> = runCatching {
         require(hasCalendarWritePermission(context)) { "Grant Calendar permission first." }
+
+        // Hard Zero-Clutter Rule: never re-push items imported from Google Calendar, and never add if already on ANY calendar
+        if (com.geist.commandcenter.data.CalendarDedupeGuard.wasImportedFromGoogleCalendar(candidateNotes) ||
+            com.geist.commandcenter.data.CalendarDedupeGuard.wasImportedFromGoogleCalendar(description)
+        ) {
+            return@runCatching -1L
+        }
+
+        if (hasCalendarReadPermission(context)) {
+            if (syncKey.isNotBlank()) {
+                var existingTaggedId: Long? = null
+                runCatching {
+                    context.contentResolver.query(
+                        CalendarContract.Events.CONTENT_URI,
+                        arrayOf(CalendarContract.Events._ID),
+                        "${CalendarContract.Events.DESCRIPTION} LIKE ? AND ${CalendarContract.Events.DELETED} = 0",
+                        arrayOf("%[GEIST_ID:$syncKey]%"),
+                        null
+                    )?.use { cur ->
+                        if (cur.moveToFirst()) existingTaggedId = cur.getLong(0)
+                    }
+                }
+                if (existingTaggedId != null) {
+                    // Already synced to Google Calendar — skip so we never clutter the user's calendar
+                    return@runCatching -1L
+                }
+            }
+
+            val sameDayEvents = readEventsForSingleDate(context, dateIso)
+            val alreadyPresent = com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                existingEvents = sameDayEvents,
+                dateIso = dateIso,
+                candidateTitle = title,
+                syncKey = syncKey,
+                candidateNotes = candidateNotes,
+                clinicName = clinicName,
+                clinicAddress = clinicAddress,
+                badgeName = badgeName,
+            )
+            if (alreadyPresent) {
+                return@runCatching -1L
+            }
+        }
+
         val zone = ZoneId.systemDefault()
         val date = LocalDate.parse(dateIso)
         val sTime = runCatching { LocalTime.parse(startTime24) }.getOrDefault(LocalTime.of(8, 0))
@@ -286,23 +472,6 @@ object GoogleDeviceBridge {
             description
         }
 
-        var existingEventId: Long? = null
-        if (syncKey.isNotBlank() && hasCalendarReadPermission(context)) {
-            runCatching {
-                context.contentResolver.query(
-                    CalendarContract.Events.CONTENT_URI,
-                    arrayOf(CalendarContract.Events._ID),
-                    "${CalendarContract.Events.DESCRIPTION} LIKE ? AND ${CalendarContract.Events.DELETED} = 0",
-                    arrayOf("%[GEIST_ID:$syncKey]%"),
-                    null
-                )?.use { cur ->
-                    if (cur.moveToFirst()) {
-                        existingEventId = cur.getLong(0)
-                    }
-                }
-            }
-        }
-
         val values = ContentValues().apply {
             put(CalendarContract.Events.DTSTART, startMillis)
             put(CalendarContract.Events.DTEND, endMillis)
@@ -311,13 +480,6 @@ object GoogleDeviceBridge {
             put(CalendarContract.Events.EVENT_LOCATION, location)
             put(CalendarContract.Events.CALENDAR_ID, calendarId)
             put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
-        }
-
-        val existingId = existingEventId
-        if (existingId != null) {
-            val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
-            context.contentResolver.update(updateUri, values, null, null)
-            return@runCatching existingId
         }
 
         val uri: Uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)

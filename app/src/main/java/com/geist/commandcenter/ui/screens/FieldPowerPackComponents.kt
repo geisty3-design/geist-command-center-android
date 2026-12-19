@@ -696,6 +696,12 @@ fun ClinicSitePlaybookAndGearCard(
                 )
             }
         }
+
+        // Wave 5.2: Photo-Backed Door / Keypad, Staff Parking Lot & Kia Service Receipt Attachments
+        ClinicPhotoAttachmentStrip(
+            clinicId = selectedClinic.id,
+            clinicName = selectedClinic.name,
+        )
     }
 
     if (showEditDialog) {
@@ -1463,8 +1469,10 @@ fun BicyflAndDiamondSidelineCard(
         initiallyExpanded = false,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
@@ -1492,7 +1500,47 @@ fun BicyflAndDiamondSidelineCard(
             ) {
                 Icon(Icons.Default.Mic, contentDescription = null, tint = com.geist.commandcenter.ui.theme.Gold400, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Voice Command / Dictate Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text("Voice Command", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+
+            // Wave 5.4: 1-Tap Shareable Game-Day Broadcast Scoreboard PNG Card
+            Button(
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    if (mode == "bicyfl") {
+                        com.geist.commandcenter.data.ScoreboardBroadcastExporter.renderAndShareScoreboardPng(
+                            context = context,
+                            sportTitle = "BICYFL Youth Football",
+                            periodLabel = quarters[quarterIdx],
+                            leftTeam = homeTeam.ifBlank { "Home" },
+                            leftScore = homeScore,
+                            rightTeam = awayTeam.ifBlank { "Visitor" },
+                            rightScore = awayScore,
+                            telemetryLine = "Down $down  ·  Timeouts: $homeTeam $homeTimeouts / $awayTeam $awayTimeouts",
+                            highlightNote = gameNote,
+                        )
+                    } else {
+                        val athlete = if (playerLane == "aubree") "Aubree · Fastpitch Softball" else "Chase · Youth Baseball"
+                        com.geist.commandcenter.data.ScoreboardBroadcastExporter.renderAndShareScoreboardPng(
+                            context = context,
+                            sportTitle = athlete,
+                            periodLabel = "Inning $inning",
+                            leftTeam = "Home",
+                            leftScore = ourRuns,
+                            rightTeam = "Opponent",
+                            rightScore = oppRuns,
+                            telemetryLine = "Count $balls-$strikes  ·  $outs Out(s)  ·  Pitches: $pitchCount",
+                            highlightNote = gameNote,
+                        )
+                    }
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = com.geist.commandcenter.ui.theme.Gold500,
+                    contentColor = androidx.compose.ui.graphics.Color(0xFF0F241A),
+                ),
+            ) {
+                Text("Share Score Card", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
             }
 
             if (diamondIntent != null) {

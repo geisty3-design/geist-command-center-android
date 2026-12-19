@@ -146,6 +146,19 @@
                 android:resource="@xml/geist_compact_widget_info" />
         </receiver>
 
+        <!-- Widget 3: Pixel Home-Screen 4x2 Visual Radial-Ring & Kia Oil Dashboard -->
+        <receiver
+            android:name=".widget.GeistVisualRingsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_visual_rings_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/geist_visual_rings_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

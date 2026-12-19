@@ -172,9 +172,63 @@ fun WeeklyRhythmScreen(
             state.familyItems.forEach { add("family:${it.id}") }
         }
     }
-    val externalGoogleByDate = remember(hubState.unifiedEvents, activeLocalKeys) {
+    val badgeMap = remember(state.meritBadges) { state.meritBadges.associateBy { it.id } }
+    val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
+
+    val externalGoogleByDate = remember(
+        hubState.unifiedEvents,
+        activeLocalKeys,
+        state.shifts,
+        state.mbSessions,
+        state.councilEvents,
+        state.familyItems,
+        clinicMap,
+        badgeMap,
+    ) {
         hubState.unifiedEvents
-            .filter { it.geistSyncKey.isBlank() || it.geistSyncKey !in activeLocalKeys }
+            .filter { ev ->
+                if (ev.geistSyncKey.isNotBlank() && ev.geistSyncKey in activeLocalKeys) return@filter false
+                val evList = listOf(ev)
+                val matchesLocalShift = state.shifts.any { sh ->
+                    sh.dateIso == ev.dateIso &&
+                        com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = evList,
+                            dateIso = sh.dateIso,
+                            candidateTitle = "Derm Partners Shift — ${clinicMap[sh.clinicId]?.name ?: sh.clinicId}",
+                            clinicName = clinicMap[sh.clinicId]?.name,
+                            clinicAddress = clinicMap[sh.clinicId]?.address,
+                        )
+                }
+                if (matchesLocalShift) return@filter false
+                val matchesLocalMb = state.mbSessions.any { sess ->
+                    sess.dateIso == ev.dateIso &&
+                        com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = evList,
+                            dateIso = sess.dateIso,
+                            candidateTitle = "${badgeMap[sess.badgeId]?.name ?: sess.badgeId} — ${sess.scoutName}",
+                            badgeName = badgeMap[sess.badgeId]?.name,
+                        )
+                }
+                if (matchesLocalMb) return@filter false
+                val matchesLocalCouncil = state.councilEvents.any { c ->
+                    c.dateIso == ev.dateIso &&
+                        com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = evList,
+                            dateIso = c.dateIso,
+                            candidateTitle = c.title,
+                        )
+                }
+                if (matchesLocalCouncil) return@filter false
+                val matchesLocalFamily = state.familyItems.any { fi ->
+                    !fi.completed && fi.dueDateIso == ev.dateIso &&
+                        com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                            existingEvents = evList,
+                            dateIso = fi.dueDateIso,
+                            candidateTitle = fi.title,
+                        )
+                }
+                !matchesLocalFamily
+            }
             .groupBy { it.dateIso }
     }
 
@@ -206,8 +260,6 @@ fun WeeklyRhythmScreen(
     val weekDays = remember(weekMonday) { (0..6).map { weekMonday.plusDays(it.toLong()) } }
     val selectedRule = WeeklyGuardrails.ruleFor(selectedDate.dayOfWeek)
     val todayRule = WeeklyGuardrails.ruleFor(today.dayOfWeek)
-    val badgeMap = remember(state.meritBadges) { state.meritBadges.associateBy { it.id } }
-    val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
 
     fun buildUnifiedAgendaForDate(dateIso: String): List<DayAgendaRow> {
         val rows = mutableListOf<DayAgendaRow>()
@@ -241,8 +293,18 @@ fun WeeklyRhythmScreen(
         val rate = state.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
 
         state.shifts.filter { it.dateIso == dateIso }.forEach { sh ->
-            val cName = clinicMap[sh.clinicId]?.name ?: sh.clinicId
-            val synced = "shift:${sh.id}" in syncedGeistKeys
+            val clinic = clinicMap[sh.clinicId]
+            val cName = clinic?.name ?: sh.clinicId
+            val synced = "shift:${sh.id}" in syncedGeistKeys ||
+                com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                    existingEvents = hubState.unifiedEvents,
+                    dateIso = sh.dateIso,
+                    candidateTitle = "Derm Partners Shift — $cName",
+                    syncKey = "shift:${sh.id}",
+                    candidateNotes = sh.notes,
+                    clinicName = cName,
+                    clinicAddress = clinic?.address,
+                )
             val isEligible = CommuteMath.isClinicReimbursable(sh.clinicId)
             val reimbMi = CommuteMath.reimbursableMiles(sh.roundTripMiles, deduct, sh.clinicId)
             val payout = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(sh.roundTripMiles, deduct, rate, sh.clinicId))
@@ -256,13 +318,21 @@ fun WeeklyRhythmScreen(
                 sourcePill = if (synced) "On GCal" else "+ GCal",
                 accentColor = Color(0xFF059669),
                 isSyncedToGCal = synced,
-                onSyncToGCal = { viewModel.syncShiftToGoogleCalendar(context, sh, openFallback = true) },
+                onSyncToGCal = if (synced) null else ({ viewModel.syncShiftToGoogleCalendar(context, sh, openFallback = true) }),
             )
         }
 
         state.mbSessions.filter { it.dateIso == dateIso }.forEach { sess ->
             val bName = badgeMap[sess.badgeId]?.name ?: sess.badgeId
-            val synced = "mb:${sess.id}" in syncedGeistKeys
+            val synced = "mb:${sess.id}" in syncedGeistKeys ||
+                com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                    existingEvents = hubState.unifiedEvents,
+                    dateIso = sess.dateIso,
+                    candidateTitle = "MB Counseling: $bName — ${sess.scoutName} (${sess.format})",
+                    syncKey = "mb:${sess.id}",
+                    candidateNotes = sess.notes,
+                    badgeName = bName,
+                )
             rows += DayAgendaRow(
                 sortKey = "${sess.startTime}|2|$bName",
                 timeText = "${CommuteMath.formatTime12h(sess.startTime)}–${CommuteMath.formatTime12h(sess.endTime)}",
@@ -272,12 +342,19 @@ fun WeeklyRhythmScreen(
                 sourcePill = if (synced) "On GCal" else "+ GCal",
                 accentColor = Gold500,
                 isSyncedToGCal = synced,
-                onSyncToGCal = { viewModel.syncMbSessionToGoogleCalendar(context, sess, openFallback = true) },
+                onSyncToGCal = if (synced) null else ({ viewModel.syncMbSessionToGoogleCalendar(context, sess, openFallback = true) }),
             )
         }
 
         state.councilEvents.filter { it.dateIso == dateIso }.forEach { ev ->
-            val synced = "council:${ev.id}" in syncedGeistKeys
+            val synced = "council:${ev.id}" in syncedGeistKeys ||
+                com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                    existingEvents = hubState.unifiedEvents,
+                    dateIso = ev.dateIso,
+                    candidateTitle = "[${ev.district}] ${ev.title}",
+                    syncKey = "council:${ev.id}",
+                    candidateNotes = ev.notes,
+                )
             rows += DayAgendaRow(
                 sortKey = "${ev.time.ifBlank { "19:00" }}|3|${ev.title}",
                 timeText = CommuteMath.formatTime12h(ev.time.ifBlank { "19:00" }),
@@ -287,12 +364,19 @@ fun WeeklyRhythmScreen(
                 sourcePill = if (synced) "On GCal" else "+ GCal",
                 accentColor = Gold700,
                 isSyncedToGCal = synced,
-                onSyncToGCal = { viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) },
+                onSyncToGCal = if (synced) null else ({ viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) }),
             )
         }
 
         state.familyItems.filter { !it.completed && it.dueDateIso == dateIso }.forEach { fi ->
-            val synced = "family:${fi.id}" in syncedGeistKeys
+            val synced = "family:${fi.id}" in syncedGeistKeys ||
+                com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                    existingEvents = hubState.unifiedEvents,
+                    dateIso = fi.dueDateIso,
+                    candidateTitle = "[${fi.lane.replaceFirstChar { it.uppercase() }}] ${fi.title}",
+                    syncKey = "family:${fi.id}",
+                    candidateNotes = fi.notes,
+                )
             rows += DayAgendaRow(
                 sortKey = "09:00|4|${fi.title}",
                 timeText = "Due",
@@ -302,7 +386,7 @@ fun WeeklyRhythmScreen(
                 sourcePill = if (synced) "On GCal" else "+ GCal",
                 accentColor = Color(0xFF0D9488),
                 isSyncedToGCal = synced,
-                onSyncToGCal = { viewModel.syncFamilyItemToGoogleCalendar(context, fi, openFallback = true) },
+                onSyncToGCal = if (synced) null else ({ viewModel.syncFamilyItemToGoogleCalendar(context, fi, openFallback = true) }),
             )
         }
 

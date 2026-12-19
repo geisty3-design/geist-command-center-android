@@ -5,6 +5,8 @@
     <string name="widget_description">Today\'s Clinic &amp; Leave-By, Weekly Guardrail, 40h Progress, and 1-Tap Time Clock (Clock In / Break / Clock Out).</string>
     <string name="widget_compact_clock_label">Geist Quick Punch &amp; Leave-By (2×2)</string>
     <string name="widget_compact_description">Compact 2×2 Pixel pill showing live shift timer or Leave-By countdown with 1-tap Clock In / Out.</string>
+    <string name="widget_visual_rings_label">Geist Radial Gauges &amp; Kia Oil (4×2)</string>
+    <string name="widget_visual_rings_description">Glanceable Leave-By readout, 40h Weekly Hours radial ring, 2023 Kia Soul oil gauge &amp; Mon–Sun day dots.</string>
     <string name="shortcut_clock_short">Time Clock</string>
     <string name="shortcut_clock_long">Clock In, Break &amp; Hours</string>
     <string name="shortcut_scan_short">Scan Schedule</string>

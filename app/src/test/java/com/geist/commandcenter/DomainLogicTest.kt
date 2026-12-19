@@ -480,4 +480,116 @@ class DomainLogicTest {
         assertEquals(3, snap.openCounselingSlots) // Mon, Tue, Sat open for MB counseling
         assertEquals(3, snap.gearPackedCount)
     }
+
+    @Test
+    fun wave5ClinicPinMapAndZeroDuplicateCalendarGuardWork() {
+        // 1. Wave 5.1: All 51 PA/DE/MD clinics project cleanly into bounds [0.04..0.96]
+        val clinics = SeedData.clinics()
+        assertEquals(51, clinics.size)
+        val allPins = com.geist.commandcenter.data.ClinicGeoCatalog.projectClinics(clinics, "ALL")
+        assertEquals(51, allPins.size)
+        assertEquals(46, allPins.count { it.isReimbursable })
+        assertEquals(5, allPins.count { !it.isReimbursable })
+        allPins.forEach { pin ->
+            assertTrue(pin.normX in 0.04f..0.96f)
+            assertTrue(pin.normY in 0.06f..0.94f)
+        }
+        assertEquals(7, com.geist.commandcenter.data.ClinicGeoCatalog.projectClinics(clinics, "DE").size)
+        assertEquals(4, com.geist.commandcenter.data.ClinicGeoCatalog.projectClinics(clinics, "MD").size)
+
+        // 2. Zero-Duplicate Google Calendar Guard: Never cluster calendar when event is already on ANY calendar
+        val existingGCal = listOf(
+            com.geist.commandcenter.network.UnifiedGoogleEvent(
+                id = "ev-native-shift",
+                accountEmail = "Geisty3@gmail.com",
+                calendarName = "Work",
+                title = "Work - Wyomissing",
+                startMillis = 0L,
+                endMillis = 0L,
+                dateIso = "2026-12-21",
+                timeLabel = "8:00 AM",
+                location = "1134 Penn Ave, Wyomissing, PA",
+                source = "pixel",
+                geistSyncKey = "",
+            ),
+            com.geist.commandcenter.network.UnifiedGoogleEvent(
+                id = "ev-native-softball",
+                accountEmail = "Geisty3@gmail.com",
+                calendarName = "Family",
+                title = "Aubree Softball Practice",
+                startMillis = 0L,
+                endMillis = 0L,
+                dateIso = "2026-12-22",
+                timeLabel = "5:30 PM",
+                location = "",
+                source = "pixel",
+                geistSyncKey = "",
+            ),
+            com.geist.commandcenter.network.UnifiedGoogleEvent(
+                id = "ev-native-rt",
+                accountEmail = "Geisty3@gmail.com",
+                calendarName = "Scouting",
+                title = "December Roundtable",
+                startMillis = 0L,
+                endMillis = 0L,
+                dateIso = "2026-12-23",
+                timeLabel = "7:00 PM",
+                location = "",
+                source = "pixel",
+                geistSyncKey = "",
+            ),
+        )
+
+        // Already has native "Work - Wyomissing" on 2026-12-21 -> MUST detect as already on calendar!
+        assertTrue(
+            com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                existingEvents = existingGCal,
+                dateIso = "2026-12-21",
+                candidateTitle = "Derm Partners Shift — Wyomissing",
+                syncKey = "shift:new-id",
+                clinicName = "Wyomissing",
+            )
+        )
+
+        // Lancaster on 2026-12-24 is NOT on calendar yet -> MUST allow syncing!
+        assertFalse(
+            com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                existingEvents = existingGCal,
+                dateIso = "2026-12-24",
+                candidateTitle = "Derm Partners Shift — Lancaster",
+                syncKey = "shift:lanc-1",
+                clinicName = "Lancaster",
+            )
+        )
+
+        // Already has native "Aubree Softball Practice" on 2026-12-22 -> MUST detect "[Aubree] Aubree Softball Practice" as duplicate!
+        assertTrue(
+            com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                existingEvents = existingGCal,
+                dateIso = "2026-12-22",
+                candidateTitle = "[Aubree] Aubree Softball Practice",
+                syncKey = "family:f1",
+            )
+        )
+
+        // Already has native "December Roundtable" on 2026-12-23 -> MUST detect "[Frontier] Frontier District Roundtable" as duplicate!
+        assertTrue(
+            com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                existingEvents = existingGCal,
+                dateIso = "2026-12-23",
+                candidateTitle = "[Frontier] Frontier District Roundtable",
+                syncKey = "council:c1",
+            )
+        )
+
+        // Auto-imported items from Google Calendar must NEVER push back out to Google Calendar
+        assertTrue(
+            com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
+                existingEvents = emptyList(),
+                dateIso = "2026-12-28",
+                candidateTitle = "[Chase] Baseball Clinic",
+                candidateNotes = "Auto-imported from Google Calendar",
+            )
+        )
+    }
 }
