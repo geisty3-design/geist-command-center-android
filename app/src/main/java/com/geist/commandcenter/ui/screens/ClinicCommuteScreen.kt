@@ -40,15 +40,18 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,19 +73,25 @@ import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
+import com.geist.commandcenter.ui.components.DatePickerPill
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.SwipeActionTile
+import com.geist.commandcenter.ui.components.TimePickerPill
 import com.geist.commandcenter.ui.components.TonalListTile
+import com.geist.commandcenter.ui.components.VehicleAndMileageCraftCard
+import com.geist.commandcenter.ui.components.formatFriendlyDateLabel
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
 import java.time.LocalDate
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClinicCommuteScreen(
     state: GeistUiState,
@@ -542,8 +551,18 @@ fun ClinicCommuteScreen(
                                 }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ModernTextField(batchStart, { batchStart = it }, "Start (HH:mm)", Modifier.weight(1f))
-                                    ModernTextField(batchEnd, { batchEnd = it }, "End (HH:mm)", Modifier.weight(1f))
+                                    TimePickerPill(
+                                        label = "Shift Start",
+                                        time24 = batchStart,
+                                        onTimeSelected = { batchStart = it },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TimePickerPill(
+                                        label = "Shift End",
+                                        time24 = batchEnd,
+                                        onTimeSelected = { batchEnd = it },
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
 
                                 ExpressivePrimaryButton(
@@ -569,103 +588,6 @@ fun ClinicCommuteScreen(
                             }
                         }
                     }
-                }
-            }
-        }
-
-        // Expandable Shift Composer Bento Card
-        if (showShiftComposer) {
-            item {
-                BentoCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text("Schedule Shift", style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                "Car gets $previewRt mi · Reimbursement logs $previewReimbMi mi (${CommuteMath.formatUsd(previewReimbUsd)})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = { showShiftComposer = false }) {
-                            Icon(Icons.Default.ExpandLess, contentDescription = "Close shift form")
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ModernTextField(
-                            value = shiftDate,
-                            onValueChange = { shiftDate = it },
-                            label = "Shift Date (YYYY-MM-DD)",
-                            modifier = Modifier.weight(1.3f),
-                        )
-                        ModernTextField(
-                            value = bufferText,
-                            onValueChange = { bufferText = it },
-                            label = "Buffer min",
-                            modifier = Modifier.weight(0.7f),
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ModernTextField(
-                            value = startTime,
-                            onValueChange = { startTime = it },
-                            label = "Start (HH:mm)",
-                            modifier = Modifier.weight(1f),
-                        )
-                        ModernTextField(
-                            value = endTime,
-                            onValueChange = { endTime = it },
-                            label = "End (HH:mm)",
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    ModernTextField(
-                        value = shiftNotes,
-                        onValueChange = { shiftNotes = it },
-                        label = "Provider / Clinic Notes",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { applyImmediately = !applyImmediately },
-                    ) {
-                        Checkbox(checked = applyImmediately, onCheckedChange = { applyImmediately = it })
-                        Text(
-                            "Add full $previewRt mi to ${activeVehicle?.name ?: "vehicle"} odometer immediately",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-
-                    ExpressivePrimaryButton(
-                        text = "Save Shift & Sync Calendar",
-                        icon = Icons.Default.Add,
-                        onClick = {
-                            if (selectedClinic != null && activeVehicle != null) {
-                                viewModel.logClinicShift(
-                                    dateIso = shiftDate,
-                                    clinic = selectedClinic,
-                                    startTime = startTime,
-                                    endTime = endTime,
-                                    bufferMinutes = bufferMin,
-                                    vehicleId = activeVehicle.id,
-                                    applyImmediately = applyImmediately,
-                                    notes = shiftNotes,
-                                )
-                                shiftNotes = ""
-                                showShiftComposer = false
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }
@@ -887,8 +809,17 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Expressive Kia Soul Maintenance Bento Card (Receives 100% of Car Miles!)
+        // Visual Kia Soul Oil & Tire Arc Gauges + Reimbursable vs Local Miles Split Bar
         activeVehicle?.let { veh ->
+            item {
+                VehicleAndMileageCraftCard(
+                    vehicle = veh,
+                    shifts = scopedShifts,
+                    deductionMiles = deductionMiles,
+                    ratePerMile = ratePerMile,
+                )
+            }
+
             item {
                 val oilDriven = (veh.odometer - veh.lastOilOdometer).coerceAtLeast(0)
                 val oilLeft = veh.oilIntervalMiles - oilDriven
@@ -899,16 +830,17 @@ fun ClinicCommuteScreen(
                 val tireProgress = (tireDriven.toFloat() / veh.tireIntervalMiles.coerceAtLeast(1)).coerceIn(0f, 1f)
                 val vehLogs = state.serviceLogs.filter { it.vehicleId == veh.id }
 
-                BentoCard {
+                CollapsibleBentoCard(
+                    title = "${veh.name} Odometer & Service Log",
+                    subtitle = "${String.format(Locale.US, "%,d", veh.odometer)} mi · PA Insp ${veh.inspectionDue}",
+                    icon = Icons.Default.Build,
+                    badgeText = "${vehLogs.size} logs",
+                    initiallyExpanded = false,
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(veh.name, style = MaterialTheme.typography.titleLarge)
-                            Text(veh.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -917,12 +849,12 @@ fun ClinicCommuteScreen(
                                 .clickable { showServiceDialog = true },
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                Text("Service", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+                                Text("+ Log Service", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -934,11 +866,10 @@ fun ClinicCommuteScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column {
-                                Text("CURRENT ODOMETER (FULL MILES)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("CURRENT ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     String.format(Locale.US, "%,d mi", veh.odometer),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.ExtraBold,
                                 )
                             }
@@ -971,15 +902,10 @@ fun ClinicCommuteScreen(
                         }
                         LinearProgressIndicator(
                             progress = { oilProgress },
-                            modifier = Modifier.fillMaxWidth().height(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(10.dp),
                             color = if (oilLeft <= 500) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             strokeCap = StrokeCap.Round,
-                        )
-                        Text(
-                            "Last oil: ${veh.lastOilOdometer} mi · Next due: ${veh.lastOilOdometer + veh.oilIntervalMiles} mi",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
@@ -988,8 +914,7 @@ fun ClinicCommuteScreen(
                             Text("Tire Rotation (${veh.tireIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
                             Text(
                                 if (tireLeft <= 0) "Due now" else "$tireLeft mi left",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -1000,10 +925,6 @@ fun ClinicCommuteScreen(
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             strokeCap = StrokeCap.Round,
                         )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("PA State Inspection Due", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(veh.inspectionDue, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                        }
                     }
 
                     if (vehLogs.isNotEmpty()) {
@@ -1011,8 +932,8 @@ fun ClinicCommuteScreen(
                         Text("Recent Service History", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         vehLogs.forEach { log ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${log.serviceType} (${log.dateIso})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                Text("${log.odometer} mi", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                                Text("${log.serviceType} (${formatFriendlyDateLabel(log.dateIso)})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text("${String.format(Locale.US, "%,d", log.odometer)} mi", style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -1020,11 +941,11 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Logged Rotating Shifts Collapsible Card (Shows BOTH Car Miles & Reimbursable Payout!)
+        // Logged Rotating Shifts Collapsible Card (Swipe Right to Apply Odo, Swipe Left to Remove + Undo)
         item {
             CollapsibleBentoCard(
                 title = "Logged Shift Schedule",
-                subtitle = String.format(Locale.US, "Car: %.1f mi · Payout: %s", totalCarMilesAll, CommuteMath.formatUsd(totalReimbDollarsAll)),
+                subtitle = String.format(Locale.US, "Car: %.1f mi · Payout: %s · swipe left to remove", totalCarMilesAll, CommuteMath.formatUsd(totalReimbDollarsAll)),
                 icon = Icons.Default.CalendarMonth,
                 badgeText = "${state.shifts.size} shifts",
                 initiallyExpanded = false,
@@ -1040,54 +961,57 @@ fun ClinicCommuteScreen(
                         "No Reimb"
                     }
 
-                    TonalListTile {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("$clinicName · ${shift.dateIso}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    StatusCapsule(text = reimbUsd)
-                                    if (isOnGCal) {
-                                        StatusCapsule(
-                                            text = "On GCal",
-                                            containerColor = Forest800,
-                                            contentColor = Color.White,
+                    SwipeActionTile(
+                        itemKey = shift.id,
+                        onToggleComplete = if (!shift.mileageApplied) ({ viewModel.applyShiftMileage(shift) }) else null,
+                        completeLabel = "+Odometer",
+                        onDelete = { viewModel.deleteShiftWithUndo(shift, clinicName) },
+                    ) {
+                        TonalListTile {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("$clinicName · ${formatFriendlyDateLabel(shift.dateIso)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        StatusCapsule(text = reimbUsd)
+                                        if (isOnGCal) {
+                                            StatusCapsule(
+                                                text = "On GCal",
+                                                containerColor = Forest800,
+                                                contentColor = Color.White,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        if (isEligible) "Car: +${shift.roundTripMiles} mi · Reimb: $reimbMi mi (-$deductionMiles)" else "Car: +${shift.roundTripMiles} mi · Local cluster ($0.00)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    if (shift.notes.isNotBlank()) Text(shift.notes, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (shift.mileageApplied) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = "Odometer Logged", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        TextButton(onClick = { viewModel.applyShiftMileage(shift) }) { Text("+Odo") }
+                                    }
+                                    IconButton(onClick = { viewModel.syncShiftToGoogleCalendar(context, shift, openFallback = true) }) {
+                                        Icon(
+                                            Icons.Default.CalendarMonth,
+                                            contentDescription = "Add shift to Google Calendar",
+                                            tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
+                                            modifier = Modifier.size(19.dp),
                                         )
                                     }
-                                }
-                                Text(
-                                    "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    if (isEligible) "Car: +${shift.roundTripMiles} mi · Reimb: $reimbMi mi (-$deductionMiles)" else "Car: +${shift.roundTripMiles} mi · Reimb: $0.00 (Home Office Rule)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                if (shift.notes.isNotBlank()) Text(shift.notes, style = MaterialTheme.typography.bodySmall)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (shift.mileageApplied) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = "Odometer Logged", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                } else {
-                                    TextButton(onClick = { viewModel.applyShiftMileage(shift) }) { Text("+Odo") }
-                                }
-                                IconButton(onClick = { viewModel.syncShiftToGoogleCalendar(context, shift, openFallback = true) }) {
-                                    Icon(
-                                        Icons.Default.CalendarMonth,
-                                        contentDescription = "Add shift to Google Calendar",
-                                        tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-                                IconButton(onClick = { viewModel.deleteShift(shift.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete shift", modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
@@ -1237,39 +1161,171 @@ fun ClinicCommuteScreen(
         }
     }
 
+    // Spacious Modal Bottom Sheet for Logging a Single Rotating Clinic Shift
+    if (showShiftComposer) {
+        val shiftSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showShiftComposer = false },
+            sheetState = shiftSheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Schedule Shift · ${selectedClinic?.name ?: "Clinic"}",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = "Car logs $previewRt mi RT · Reimb ${CommuteMath.formatUsd(previewReimbUsd)} ($previewReimbMi mi)",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    DatePickerPill(
+                        label = "Shift Date",
+                        dateIso = shiftDate,
+                        onDateSelected = { shiftDate = it },
+                        modifier = Modifier.weight(1.35f),
+                    )
+                    ModernTextField(
+                        value = bufferText,
+                        onValueChange = { bufferText = it },
+                        label = "Buffer (m)",
+                        modifier = Modifier.weight(0.65f),
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    TimePickerPill(
+                        label = "Shift Start",
+                        time24 = startTime,
+                        onTimeSelected = { startTime = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TimePickerPill(
+                        label = "Shift End",
+                        time24 = endTime,
+                        onTimeSelected = { endTime = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                ModernTextField(
+                    value = shiftNotes,
+                    onValueChange = { shiftNotes = it },
+                    label = "Provider / Clinic Notes (optional)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { applyImmediately = !applyImmediately },
+                ) {
+                    Checkbox(checked = applyImmediately, onCheckedChange = { applyImmediately = it })
+                    Text(
+                        "Add $previewRt mi to ${activeVehicle?.name ?: "vehicle"} odometer immediately",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                ExpressivePrimaryButton(
+                    text = "Save Shift & Sync Calendar",
+                    icon = Icons.Default.Check,
+                    onClick = {
+                        if (selectedClinic != null && activeVehicle != null) {
+                            viewModel.logClinicShift(
+                                dateIso = shiftDate,
+                                clinic = selectedClinic,
+                                startTime = startTime,
+                                endTime = endTime,
+                                bufferMinutes = bufferMin,
+                                vehicleId = activeVehicle.id,
+                                applyImmediately = applyImmediately,
+                                notes = shiftNotes,
+                            )
+                            shiftNotes = ""
+                            showShiftComposer = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
     if (showServiceDialog && activeVehicle != null) {
+        val serviceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var sType by remember { mutableStateOf("Oil & Filter Change") }
         var sDate by remember { mutableStateOf(LocalDate.now().toString()) }
         var sOdo by remember { mutableStateOf(activeVehicle.odometer.toString()) }
         var sNotes by remember { mutableStateOf("") }
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showServiceDialog = false },
-            shape = RoundedCornerShape(30.dp),
+            sheetState = serviceSheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Log Service — ${activeVehicle.name}", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("Oil & Filter Change", "Tire Rotation", "PA State Inspection", "Brake Service").forEach { opt ->
-                            FilterChip(selected = sType == opt, onClick = { sType = opt }, label = { Text(opt) })
-                        }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Log Service · ${activeVehicle.name}",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    listOf("Oil & Filter Change", "Tire Rotation", "PA State Inspection", "Brake Service").forEach { opt ->
+                        FilterChip(selected = sType == opt, onClick = { sType = opt }, label = { Text(opt) })
                     }
-                    ModernTextField(value = sDate, onValueChange = { sDate = it }, label = "Date")
-                    ModernTextField(value = sOdo, onValueChange = { sOdo = it }, label = "Odometer")
-                    ModernTextField(value = sNotes, onValueChange = { sNotes = it }, label = "Shop / Notes")
                 }
-            },
-            confirmButton = {
-                Button(
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    DatePickerPill(
+                        label = "Service Date",
+                        dateIso = sDate,
+                        onDateSelected = { sDate = it },
+                        modifier = Modifier.weight(1.15f),
+                    )
+                    ModernTextField(
+                        value = sOdo,
+                        onValueChange = { sOdo = it },
+                        label = "Odometer",
+                        modifier = Modifier.weight(0.85f),
+                    )
+                }
+                ModernTextField(
+                    value = sNotes,
+                    onValueChange = { sNotes = it },
+                    label = "Shop / Notes (optional)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ExpressivePrimaryButton(
+                    text = "Save Service Record",
+                    icon = Icons.Default.Check,
                     onClick = {
                         viewModel.logVehicleService(activeVehicle, sType, sDate, sOdo.toIntOrNull() ?: activeVehicle.odometer, sNotes)
                         showServiceDialog = false
                     },
-                    shape = CircleShape,
-                ) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showServiceDialog = false }) { Text("Cancel") } },
-        )
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }

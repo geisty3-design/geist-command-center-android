@@ -15,8 +15,8 @@ android {
         applicationId = "com.geist.commandcenter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30200
-        versionName = "2.3.2"
+        versionCode = 30300
+        versionName = "2.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "WEAR_SDK_ENABLED", wearSdkEnabled.toString())
     }

@@ -103,12 +103,12 @@ import com.geist.commandcenter.ui.theme.Gold500
 import kotlinx.coroutines.delay
 
 enum class GeistTab(val label: String, val icon: ImageVector) {
-    RHYTHM("HQ", Icons.Default.Dashboard),
+    RHYTHM("Today", Icons.Default.Dashboard),
     CALENDAR("Calendar", Icons.Default.CalendarMonth),
     CLOCK("Clock", Icons.Default.Schedule),
-    CLINIC("Clinic", Icons.Default.DirectionsCar),
+    CLINIC("Clinics", Icons.Default.DirectionsCar),
     FAMILY("Family", Icons.Default.Groups),
-    JOURNAL("Anchor", Icons.Default.Book),
+    JOURNAL("Journal", Icons.Default.Book),
     LOCKER("Locker", Icons.Default.SportsEsports),
 }
 
@@ -119,10 +119,12 @@ fun GeistApp(
     viewModel: GeistViewModel,
 ) {
     val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
     val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
+    val undoMessage by viewModel.undoMessage.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -135,6 +137,7 @@ fun GeistApp(
     }
 
     var activeTab by remember { mutableStateOf(GeistTab.RHYTHM) }
+    var rhythmInitialSubView by remember { mutableStateOf("rhythm") }
     var showGoogleHub by remember { mutableStateOf(false) }
     var showQuickLockerSheet by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -153,9 +156,16 @@ fun GeistApp(
         mutableStateOf(!vaultProtectionActive)
     }
 
+    // Streamlined 5-Tab Ergonomic Primary Dock (Calendar lives inside Today's top switcher; Locker in Quick Tools)
     val visibleTabs = remember(activeProfile) {
         when (activeProfile) {
-            com.geist.commandcenter.data.FamilyProfile.YOU -> GeistTab.entries
+            com.geist.commandcenter.data.FamilyProfile.YOU -> listOf(
+                GeistTab.RHYTHM,
+                GeistTab.CLOCK,
+                GeistTab.CLINIC,
+                GeistTab.FAMILY,
+                GeistTab.JOURNAL,
+            )
             com.geist.commandcenter.data.FamilyProfile.ALYSSA -> listOf(
                 GeistTab.FAMILY,
                 GeistTab.CALENDAR,
@@ -171,8 +181,20 @@ fun GeistApp(
         }
     }
 
+    // Android Predictive Back: return from Google Hub or secondary tabs smoothly to primary tab before exiting
+    androidx.activity.compose.BackHandler(
+        enabled = showGoogleHub || activeTab != visibleTabs.first()
+    ) {
+        if (showGoogleHub) {
+            showGoogleHub = false
+        } else {
+            rhythmInitialSubView = "rhythm"
+            activeTab = visibleTabs.first()
+        }
+    }
+
     LaunchedEffect(activeProfile) {
-        if (activeTab !in visibleTabs) {
+        if (activeTab !in visibleTabs && activeTab != GeistTab.LOCKER && activeTab != GeistTab.CALENDAR) {
             activeTab = visibleTabs.first()
         }
     }
@@ -180,9 +202,14 @@ fun GeistApp(
     LaunchedEffect(requestedTab) {
         val targetName = requestedTab ?: return@LaunchedEffect
         val matched = GeistTab.entries.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
-        if (matched != null && matched in visibleTabs) {
+        if (matched != null) {
             showGoogleHub = false
-            activeTab = matched
+            if (matched == GeistTab.CALENDAR && activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
+                rhythmInitialSubView = "calendar"
+                activeTab = GeistTab.RHYTHM
+            } else {
+                activeTab = matched
+            }
         }
         viewModel.consumeRequestedTab()
     }
@@ -250,6 +277,31 @@ fun GeistApp(
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
+                            val activeHeaderShift = remember(state.timeEntries) {
+                                state.timeEntries.firstOrNull { it.isActive }
+                            }
+                            val headerSubtitle = remember(activeHeaderShift, state.clinics, activeProfile) {
+                                if (activeHeaderShift != null) {
+                                    val cName = if (activeHeaderShift.clinicId == "admin") "Admin"
+                                    else state.clinics.firstOrNull { it.id == activeHeaderShift.clinicId }?.name ?: activeHeaderShift.clinicId
+                                    val dur = TimeClockMath.formatHoursMinutes(TimeClockMath.netWorkedSeconds(activeHeaderShift))
+                                    if (activeHeaderShift.isOnBreak) "⏸ Break · $cName ($dur)" else "● $cName · $dur"
+                                } else {
+                                    val hr = java.time.LocalTime.now().hour
+                                    val greet = when {
+                                        hr < 12 -> "Good morning"
+                                        hr < 17 -> "Good afternoon"
+                                        else -> "Good evening"
+                                    }
+                                    val dayStr = java.time.LocalDate.now()
+                                        .format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
+                                    if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
+                                        "$greet · $dayStr"
+                                    } else {
+                                        "${activeProfile.shortLabel} · $dayStr"
+                                    }
+                                }
+                            }
                             Column {
                                 Text(
                                     text = "Geist",
@@ -258,13 +310,19 @@ fun GeistApp(
                                     color = MaterialTheme.colorScheme.onBackground,
                                 )
                                 Text(
-                                    text = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
-                                        "Command Center · v${BuildConfig.VERSION_NAME}"
+                                    text = headerSubtitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = if (activeHeaderShift != null) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (activeHeaderShift != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = if (activeHeaderShift != null) {
+                                        Modifier.clickable {
+                                            view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                                            showGoogleHub = false
+                                            activeTab = GeistTab.CLOCK
+                                        }
                                     } else {
-                                        "${activeProfile.shortLabel} Mode · v${BuildConfig.VERSION_NAME}"
+                                        Modifier
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -508,8 +566,16 @@ fun GeistApp(
                             GeistTab.RHYTHM.name -> WeeklyRhythmScreen(
                                 state = state,
                                 viewModel = viewModel,
-                                onNavigateTab = { activeTab = it },
+                                onNavigateTab = { nextTab ->
+                                    if (nextTab == GeistTab.CALENDAR && activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
+                                        rhythmInitialSubView = "calendar"
+                                        activeTab = GeistTab.RHYTHM
+                                    } else {
+                                        activeTab = nextTab
+                                    }
+                                },
                                 onOpenGoogleHub = { showGoogleHub = true },
+                                initialSubView = rhythmInitialSubView,
                             )
                             GeistTab.CALENDAR.name -> UnifiedCalendarScreen(
                                 state = state,
@@ -546,17 +612,23 @@ fun GeistApp(
         }
 
         // =====================================================================
-        // ANDROID 18 FLOATING SPATIAL CAPSULE NAVIGATION DOCK
+        // FLOATING UNDO TOAST + 5-TAB ERGONOMIC SPATIAL CAPSULE DOCK
         // =====================================================================
-        if (visibleTabs.size > 1) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            com.geist.commandcenter.ui.components.FloatingUndoBanner(
+                message = undoMessage,
+                onUndo = { viewModel.triggerUndo() },
+            )
+
+            if (visibleTabs.size > 1) {
                 Surface(
                     shape = RoundedCornerShape(36.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
@@ -564,8 +636,8 @@ fun GeistApp(
                     tonalElevation = 6.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         visibleTabs.forEach { tab ->
@@ -588,14 +660,18 @@ fun GeistApp(
 
                             Row(
                                 modifier = Modifier
-                                    .height(44.dp)
+                                    .height(46.dp)
                                     .clip(CircleShape)
                                     .background(pillBg)
                                     .clickable {
+                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                                         showGoogleHub = false
+                                        if (tab == GeistTab.RHYTHM) {
+                                            rhythmInitialSubView = "rhythm"
+                                        }
                                         activeTab = tab
                                     }
-                                    .padding(horizontal = if (isSelected) 12.dp else 9.dp),
+                                    .padding(horizontal = if (isSelected) 15.dp else 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
@@ -603,7 +679,7 @@ fun GeistApp(
                                     imageVector = tab.icon,
                                     contentDescription = tabLabel,
                                     tint = iconTint,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                                 AnimatedVisibility(
                                     visible = isSelected,
@@ -616,10 +692,10 @@ fun GeistApp(
                                     exit = fadeOut() + shrinkHorizontally(),
                                 ) {
                                     Row {
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(7.dp))
                                         Text(
                                             text = tabLabel,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelLarge,
                                             color = iconTint,
                                             fontWeight = FontWeight.ExtraBold,
                                             maxLines = 1,

@@ -553,7 +553,7 @@ private fun WatchTimeClockDeck(
                         WatchFormatters.formatShortHm(todaySec)
                     },
                     fontSize = if (snapshot.isClockedIn) 26.sp else 24.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = FontFamily.SansSerif,
                     fontWeight = FontWeight.ExtraBold,
                     color = when {
                         snapshot.isOnBreak -> WatchGoldSoft
@@ -662,7 +662,7 @@ private fun WatchTimeClockDeck(
                     Text(
                         text = String.format(Locale.US, "%.1f / 40h", weekHours),
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = FontFamily.SansSerif,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (weekHours > 40f) WatchGold else WatchEmerald,
                     )
@@ -763,7 +763,7 @@ private fun WatchBriefingDeck(
                         Text(
                             text = snapshot.nextShiftReimbLabel,
                             fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = FontFamily.SansSerif,
                             color = WatchGoldSoft,
                         )
                     }
@@ -877,7 +877,7 @@ private fun WatchSidelineDeck(
                             Text(
                                 text = sideline.homeScore.toString(),
                                 fontSize = 24.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = FontFamily.SansSerif,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                         }
@@ -920,7 +920,7 @@ private fun WatchSidelineDeck(
                             Text(
                                 text = sideline.awayScore.toString(),
                                 fontSize = 24.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = FontFamily.SansSerif,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                         }
@@ -1015,7 +1015,7 @@ private fun WatchSidelineDeck(
                         Text(
                             text = "Us ${sideline.ourRuns} – ${sideline.oppRuns}",
                             fontSize = 14.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.ExtraBold,
                             color = WatchTextPrimary,
                         )
@@ -1034,7 +1034,7 @@ private fun WatchSidelineDeck(
                     Text(
                         text = "Pitches: ${sideline.pitchCount}  |  B${sideline.balls} S${sideline.strikes} O${sideline.outs}",
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = FontFamily.SansSerif,
                         fontWeight = FontWeight.Bold,
                         color = WatchEmerald,
                     )
@@ -1235,7 +1235,7 @@ private fun WatchChecklistDeck(
                 Text(
                     text = "AM ${if (snapshot.morningDoneToday) "✓" else "○"}  ·  PM ${if (snapshot.eveningDoneToday) "✓" else "○"}",
                     fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = FontFamily.SansSerif,
                     color = WatchEmerald,
                 )
             }

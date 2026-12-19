@@ -30,14 +30,17 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,11 +60,14 @@ import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
+import com.geist.commandcenter.ui.components.DatePickerPill
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.SwipeActionTile
 import com.geist.commandcenter.ui.components.TonalListTile
+import com.geist.commandcenter.ui.components.formatFriendlyDateLabel
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold500
 import java.time.LocalDate
@@ -84,6 +90,7 @@ private val FamilyLanes = listOf(
     LaneSpec("football", "Youth Football & BICYFL", "Coaching notes & BICYFL scorekeeping schedule", Color(0xFF475569), "BICYFL Scorekeeping"),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FamilyHubScreen(
     state: GeistUiState,
@@ -318,72 +325,75 @@ fun FamilyHubScreen(
 
                     laneItems.forEach { item ->
                         val isOnGCal = "family:${item.id}" in syncedGeistKeys
-                        TonalListTile(
-                            onClick = { viewModel.toggleFamilyItem(item) },
+                        SwipeActionTile(
+                            itemKey = item.id,
+                            onToggleComplete = { viewModel.toggleFamilyItem(item) },
+                            completeLabel = if (item.completed) "Reopen" else "Done",
+                            onDelete = { viewModel.deleteFamilyItemWithUndo(item) },
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top,
+                            TonalListTile(
+                                onClick = { viewModel.toggleFamilyItem(item) },
                             ) {
-                                Checkbox(
-                                    checked = item.completed,
-                                    onCheckedChange = { viewModel.toggleFamilyItem(item) },
-                                )
-                                Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (item.subtag.isNotBlank()) {
-                                            StatusCapsule(
-                                                text = item.subtag,
-                                                containerColor = lane.accent.copy(alpha = 0.16f),
-                                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                            )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Checkbox(
+                                        checked = item.completed,
+                                        onCheckedChange = { viewModel.toggleFamilyItem(item) },
+                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (item.subtag.isNotBlank()) {
+                                                StatusCapsule(
+                                                    text = item.subtag,
+                                                    containerColor = lane.accent.copy(alpha = 0.16f),
+                                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
+                                            if (item.dueDateIso.isNotBlank()) {
+                                                Text(
+                                                    formatFriendlyDateLabel(item.dueDateIso),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            if (isOnGCal) {
+                                                StatusCapsule(
+                                                    text = "On GCal",
+                                                    containerColor = Forest800,
+                                                    contentColor = Color.White,
+                                                )
+                                            }
                                         }
-                                        if (item.dueDateIso.isNotBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            item.title,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textDecoration = if (item.completed) TextDecoration.LineThrough else null,
+                                        )
+                                        if (item.notes.isNotBlank()) {
                                             Text(
-                                                item.dueDateIso,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = FontFamily.Monospace,
+                                                item.notes,
+                                                style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        if (isOnGCal) {
-                                            StatusCapsule(
-                                                text = "On GCal",
-                                                containerColor = Forest800,
-                                                contentColor = Color.White,
+                                    }
+                                    if (item.dueDateIso.isNotBlank()) {
+                                        IconButton(onClick = { viewModel.syncFamilyItemToGoogleCalendar(context, item, openFallback = true) }) {
+                                            Icon(
+                                                Icons.Default.CalendarMonth,
+                                                contentDescription = "Add to Google Calendar",
+                                                tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        item.title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textDecoration = if (item.completed) TextDecoration.LineThrough else null,
-                                    )
-                                    if (item.notes.isNotBlank()) {
-                                        Text(
-                                            item.notes,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                if (item.dueDateIso.isNotBlank()) {
-                                    IconButton(onClick = { viewModel.syncFamilyItemToGoogleCalendar(context, item, openFallback = true) }) {
-                                        Icon(
-                                            Icons.Default.CalendarMonth,
-                                            contentDescription = "Add to Google Calendar",
-                                            tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                IconButton(onClick = { viewModel.deleteFamilyItem(item.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete item", modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
@@ -458,48 +468,86 @@ fun FamilyHubScreen(
     }
 
     if (showAddDialog) {
+        val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var addLane by remember { mutableStateOf(if (laneFilter == "all") "alyssa" else laneFilter) }
         var addTitle by remember { mutableStateOf("") }
         var addTag by remember { mutableStateOf(FamilyLanes.first { it.id == addLane }.defaultTag) }
         var addDate by remember { mutableStateOf("") }
         var addNotes by remember { mutableStateOf("") }
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showAddDialog = false },
-            shape = RoundedCornerShape(30.dp),
+            sheetState = addSheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Add to Family Hub", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        FamilyLanes.forEach { l ->
-                            FilterChip(
-                                selected = addLane == l.id,
-                                onClick = {
-                                    addLane = l.id
-                                    addTag = l.defaultTag
-                                },
-                                label = { Text(l.title.substringBefore(" ")) },
-                            )
-                        }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Add to Family Hub",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    FamilyLanes.forEach { l ->
+                        FilterChip(
+                            selected = addLane == l.id,
+                            onClick = {
+                                addLane = l.id
+                                addTag = l.defaultTag
+                            },
+                            label = { Text(l.title.substringBefore(" ")) },
+                        )
                     }
-                    ModernTextField(value = addTitle, onValueChange = { addTitle = it }, label = "Task / Schedule / Note")
-                    ModernTextField(value = addTag, onValueChange = { addTag = it }, label = "Category Tag")
-                    ModernTextField(value = addDate, onValueChange = { addDate = it }, label = "Date (YYYY-MM-DD, optional)")
-                    ModernTextField(value = addNotes, onValueChange = { addNotes = it }, label = "Notes (optional)", singleLine = false, minLines = 2)
                 }
-            },
-            confirmButton = {
-                Button(
+                ModernTextField(
+                    value = addTitle,
+                    onValueChange = { addTitle = it },
+                    label = "Task / Schedule / Note",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    ModernTextField(
+                        value = addTag,
+                        onValueChange = { addTag = it },
+                        label = "Category Tag",
+                        modifier = Modifier.weight(1f),
+                    )
+                    DatePickerPill(
+                        label = "Due Date",
+                        dateIso = addDate,
+                        onDateSelected = { addDate = it },
+                        allowClear = true,
+                        modifier = Modifier.weight(1.1f),
+                    )
+                }
+                ModernTextField(
+                    value = addNotes,
+                    onValueChange = { addNotes = it },
+                    label = "Notes (optional)",
+                    singleLine = false,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ExpressivePrimaryButton(
+                    text = "Add to ${FamilyLanes.first { it.id == addLane }.title.substringBefore(" ")}",
+                    icon = Icons.Default.Add,
                     onClick = {
                         viewModel.addFamilyItem(addLane, addTitle, addTag, addDate, addNotes)
                         showAddDialog = false
                     },
-                    shape = CircleShape,
-                ) { Text("Add") }
-            },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } },
-        )
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

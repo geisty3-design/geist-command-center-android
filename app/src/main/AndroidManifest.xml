@@ -113,5 +113,17 @@
                     android:scheme="wear" />
             </intent-filter>
         </service>
+
+        <!-- Pixel Pull-Down Shade Quick Settings Tile: 1-Tap Clinic Clock In / Out -->
+        <service
+            android:name=".tile.GeistQuickClockTileService"
+            android:exported="true"
+            android:icon="@android:drawable/ic_menu_recent_history"
+            android:label="Geist Clock"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

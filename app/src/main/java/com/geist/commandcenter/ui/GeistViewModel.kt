@@ -149,6 +149,11 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     private val _nearbyClinic = MutableStateFlow<NearbyClinicMatch?>(null)
     val nearbyClinic: StateFlow<NearbyClinicMatch?> = _nearbyClinic.asStateFlow()
 
+    private val _undoMessage = MutableStateFlow<String?>(null)
+    val undoMessage: StateFlow<String?> = _undoMessage.asStateFlow()
+    private var pendingUndoAction: (suspend () -> Unit)? = null
+    private var undoTimerJob: Job? = null
+
     private fun _phillyOrGoogleHubFlow(): StateFlow<GoogleHubUiState> = _googleHubState.asStateFlow()
 
     fun requestNavigateTab(tabName: String) {
@@ -1976,6 +1981,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
         GeistNotificationScheduler.syncActiveTimeClockNotification(appCtx, activeEntry, locName)
         GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
+        com.geist.commandcenter.tile.GeistQuickClockTileService.requestListeningUpdate(appCtx)
     }
 
     fun saveManualTimeEntry(
@@ -2464,6 +2470,74 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 },
             )
+        }
+    }
+
+    // =========================================================================
+    // Module 10: Reversible Swipe-to-Delete with Floating Undo Toast
+    // =========================================================================
+
+    private fun registerUndo(message: String, restoreBlock: suspend () -> Unit) {
+        undoTimerJob?.cancel()
+        pendingUndoAction = restoreBlock
+        _undoMessage.value = message
+        undoTimerJob = viewModelScope.launch {
+            delay(6_000L)
+            _undoMessage.value = null
+            pendingUndoAction = null
+        }
+    }
+
+    fun triggerUndo() {
+        val action = pendingUndoAction ?: return
+        undoTimerJob?.cancel()
+        _undoMessage.value = null
+        pendingUndoAction = null
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { action() }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun deleteMbSessionWithUndo(session: MbSessionEntity) {
+        deleteMbSession(session.id)
+        registerUndo("Removed ${session.scoutName} session") {
+            dao.upsertMbSession(session)
+            if (isAutoCalendarSyncEnabled()) {
+                syncMbSessionToGoogleCalendar(getApplication(), session, openFallback = false)
+            }
+        }
+    }
+
+    fun deleteShiftWithUndo(shift: ShiftEntity, clinicLabel: String) {
+        deleteShift(shift.id)
+        registerUndo("Removed $clinicLabel shift") {
+            dao.upsertShift(shift)
+            if (isAutoCalendarSyncEnabled()) {
+                syncShiftToGoogleCalendar(getApplication(), shift, openFallback = false)
+            }
+        }
+    }
+
+    fun deleteFamilyItemWithUndo(item: FamilyItemEntity) {
+        deleteFamilyItem(item.id)
+        registerUndo("Removed \"${item.title.take(24)}\"") {
+            dao.upsertFamilyItem(item)
+        }
+    }
+
+    fun deleteTimeEntryWithUndo(entry: TimeEntryEntity, clinicLabel: String) {
+        deleteTimeEntry(entry.id)
+        registerUndo("Removed $clinicLabel time log") {
+            dao.upsertTimeEntry(entry)
+            syncWidgetAndClockNotificationInternal(dao.getActiveTimeEntry())
+        }
+    }
+
+    fun deleteJournalEntryWithUndo(entry: JournalEntryEntity) {
+        deleteJournalEntry(entry.id)
+        registerUndo("Removed ${entry.mode} reflection (${entry.entryDateIso})") {
+            dao.upsertJournalEntry(entry)
         }
     }
 }

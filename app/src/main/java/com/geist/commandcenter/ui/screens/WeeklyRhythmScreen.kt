@@ -49,15 +49,18 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,12 +89,16 @@ import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
+import com.geist.commandcenter.ui.components.DatePickerPill
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.SwipeActionTile
+import com.geist.commandcenter.ui.components.TimePickerPill
 import com.geist.commandcenter.ui.components.TonalListTile
+import com.geist.commandcenter.ui.components.formatFriendlyDateLabel
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
@@ -119,13 +126,16 @@ private data class DayAgendaRow(
     val onSyncToGCal: (() -> Unit)? = null,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeeklyRhythmScreen(
     state: GeistUiState,
     viewModel: GeistViewModel,
     onNavigateTab: (GeistTab) -> Unit = {},
     onOpenGoogleHub: () -> Unit = {},
+    initialSubView: String = "rhythm",
 ) {
+    var subView by remember(initialSubView) { mutableStateOf(initialSubView) }
     val context = LocalContext.current
     val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
 
@@ -367,11 +377,36 @@ fun WeeklyRhythmScreen(
     val activeBadge = badgeMap[activeBadgeId] ?: state.meritBadges.firstOrNull()
     val activeBadgeScouts = state.scoutProgress.filter { it.badgeId == activeBadge?.id }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+        ) {
+            SegmentedPillRow(
+                options = listOf(
+                    "rhythm" to "Today & Rhythm",
+                    "calendar" to "All Calendars",
+                ),
+                selected = subView,
+                onSelect = { subView = it },
+            )
+        }
+
+        if (subView == "calendar") {
+            UnifiedCalendarScreen(
+                state = state,
+                viewModel = viewModel,
+                onOpenGoogleHub = onOpenGoogleHub,
+            )
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 132.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
         // =====================================================================
         // 1. ANDROID 18 EXPRESSIVE COMMAND CENTER HQ HERO
         // =====================================================================
@@ -1037,214 +1072,49 @@ fun WeeklyRhythmScreen(
                     }
                 }
 
-                // Progressive-Disclosure Booking Trigger Button
-                if (!showBookingComposer) {
-                    ExpressivePrimaryButton(
-                        text = if (selectedRule.allowed) "+ New Merit Badge Session" else "Test Guardrail (${selectedRule.shortLabel})",
-                        icon = if (selectedRule.allowed) Icons.Default.Add else Icons.Default.Lock,
-                        containerColor = if (selectedRule.allowed) MaterialTheme.colorScheme.primary else Color(0xFFB45309),
-                        contentColor = if (selectedRule.allowed) MaterialTheme.colorScheme.onPrimary else Color.White,
-                        onClick = { showBookingComposer = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                // Clean Bottom-Sheet Booking Trigger Button
+                ExpressivePrimaryButton(
+                    text = if (selectedRule.allowed) "+ New Merit Badge Session" else "Locked · ${selectedRule.shortLabel}",
+                    icon = if (selectedRule.allowed) Icons.Default.Add else Icons.Default.Lock,
+                    containerColor = if (selectedRule.allowed) MaterialTheme.colorScheme.primary else Color(0xFFB45309),
+                    contentColor = if (selectedRule.allowed) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    onClick = { showBookingComposer = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
-                // Spring-Animated Merit Badge Composer Drawer
-                AnimatedVisibility(visible = showBookingComposer || bookingResult != null) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                bookingResult?.let { res ->
+                    val (bg, fg, title, msg) = when (res) {
+                        is BookingResult.Blocked -> Quad(
+                            MaterialTheme.colorScheme.errorContainer,
+                            MaterialTheme.colorScheme.onErrorContainer,
+                            res.title,
+                            res.reason,
+                        )
+                        is BookingResult.Success -> Quad(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.onPrimaryContainer,
+                            "Session Scheduled",
+                            res.message,
+                        )
+                        is BookingResult.Error -> Quad(
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            MaterialTheme.colorScheme.onSecondaryContainer,
+                            "Check Details",
+                            res.message,
+                        )
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = bg) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column {
-                                    Text("Book Merit Badge Session", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        text = if (autoSyncOn) "Auto-adds to your Google Calendar" else "Saved locally",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                IconButton(onClick = {
-                                    showBookingComposer = false
-                                    bookingResult = null
-                                }) {
-                                    Icon(Icons.Default.ExpandLess, contentDescription = "Collapse composer")
-                                }
-                            }
-
-                            if (selectedRule.allowed && overlappingGoogleEvents.isNotEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                ) {
-                                    Text(
-                                        text = "Heads-up: Overlaps Google Calendar event '${overlappingGoogleEvents.first().title}' (${overlappingGoogleEvents.first().timeLabel}).",
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-
-                            ModernTextField(
-                                value = scoutName,
-                                onValueChange = { scoutName = it },
-                                label = "Scout Name",
-                                placeholder = "e.g. Ethan M.",
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable { badgeMenuOpen = true },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column {
-                                            Text("Merit Badge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(
-                                                text = badgeMap[selectedBadgeId]?.name ?: selectedBadgeId,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                        StatusCapsule(
-                                            text = if (badgeMap[selectedBadgeId]?.isEagle == true) "Eagle" else "Change",
-                                        )
-                                    }
-                                }
-                                DropdownMenu(
-                                    expanded = badgeMenuOpen,
-                                    onDismissRequest = { badgeMenuOpen = false },
-                                ) {
-                                    state.meritBadges.forEach { badge ->
-                                        DropdownMenuItem(
-                                            text = { Text("${badge.name}${if (badge.isEagle) " (Eagle)" else ""}") },
-                                            onClick = {
-                                                selectedBadgeId = badge.id
-                                                badgeMenuOpen = false
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-
-                            SegmentedPillRow(
-                                options = listOf("Virtual" to "Virtual", "In-Person" to "In-Person"),
-                                selected = format,
-                                onSelect = { format = it },
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                ModernTextField(
-                                    value = startTime,
-                                    onValueChange = { startTime = it },
-                                    label = "Start (HH:mm)",
-                                    modifier = Modifier.weight(1f),
-                                )
-                                ModernTextField(
-                                    value = endTime,
-                                    onValueChange = { endTime = it },
-                                    label = "End (HH:mm)",
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-
-                            ModernTextField(
-                                value = locationOrLink,
-                                onValueChange = { locationOrLink = it },
-                                label = "Location or Zoom Link",
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-
-                            ModernTextField(
-                                value = sessionNotes,
-                                onValueChange = { sessionNotes = it },
-                                label = "Prerequisite Focus / Notes",
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-
-                            bookingResult?.let { res ->
-                                val (bg, fg, title, msg) = when (res) {
-                                    is BookingResult.Blocked -> Quad(
-                                        MaterialTheme.colorScheme.errorContainer,
-                                        MaterialTheme.colorScheme.onErrorContainer,
-                                        res.title,
-                                        res.reason
-                                    )
-                                    is BookingResult.Success -> Quad(
-                                        MaterialTheme.colorScheme.primaryContainer,
-                                        MaterialTheme.colorScheme.onPrimaryContainer,
-                                        "Session Scheduled",
-                                        res.message
-                                    )
-                                    is BookingResult.Error -> Quad(
-                                        MaterialTheme.colorScheme.secondaryContainer,
-                                        MaterialTheme.colorScheme.onSecondaryContainer,
-                                        "Check Details",
-                                        res.message
-                                    )
-                                }
-                                Surface(shape = RoundedCornerShape(18.dp), color = bg) {
-                                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(title, style = MaterialTheme.typography.titleSmall, color = fg, fontWeight = FontWeight.Bold)
-                                        Text(msg, style = MaterialTheme.typography.bodySmall, color = fg)
-                                    }
-                                }
-                            }
-
-                            ExpressivePrimaryButton(
-                                text = if (selectedRule.allowed) {
-                                    if (autoSyncOn && hasCalPerm) "Confirm & Add to Google Calendar" else "Confirm Merit Badge Session"
-                                } else {
-                                    "Attempt Booking on Locked Day"
-                                },
-                                icon = if (selectedRule.allowed) Icons.Default.Add else Icons.Default.Lock,
-                                containerColor = if (!selectedRule.allowed) Color(0xFFB45309) else MaterialTheme.colorScheme.primary,
-                                contentColor = if (!selectedRule.allowed) Color.White else MaterialTheme.colorScheme.onPrimary,
-                                onClick = {
-                                    val result = viewModel.attemptBookMbSession(
-                                        dateIso = selectedDate.toString(),
-                                        startTime = startTime,
-                                        endTime = endTime,
-                                        scoutName = scoutName,
-                                        badgeId = selectedBadgeId,
-                                        format = format,
-                                        locationOrLink = locationOrLink,
-                                        notes = sessionNotes,
-                                    )
-                                    bookingResult = result
-                                    if (result is BookingResult.Success) {
-                                        scoutName = ""
-                                        locationOrLink = ""
-                                        sessionNotes = ""
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Text(title, style = MaterialTheme.typography.titleSmall, color = fg, fontWeight = FontWeight.Bold)
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = fg)
                         }
                     }
                 }
 
-                // Scheduled Merit Badge Sessions
+                // Scheduled Merit Badge Sessions (Swipe Left to Remove + Undo)
                 if (state.mbSessions.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Text(
@@ -1254,46 +1124,46 @@ fun WeeklyRhythmScreen(
                     )
                     state.mbSessions.forEach { sess ->
                         val isOnGCal = "mb:${sess.id}" in syncedGeistKeys
-                        TonalListTile {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            text = "${badgeMap[sess.badgeId]?.name ?: sess.badgeId} · ${sess.format}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        if (isOnGCal) {
-                                            StatusCapsule(
-                                                text = "On GCal",
-                                                containerColor = Forest800,
-                                                contentColor = Color.White,
+                        SwipeActionTile(
+                            itemKey = sess.id,
+                            onDelete = { viewModel.deleteMbSessionWithUndo(sess) },
+                        ) {
+                            TonalListTile {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "${badgeMap[sess.badgeId]?.name ?: sess.badgeId} · ${sess.format}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
                                             )
+                                            if (isOnGCal) {
+                                                StatusCapsule(
+                                                    text = "On GCal",
+                                                    containerColor = Forest800,
+                                                    contentColor = Color.White,
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${sess.scoutName} · ${formatFriendlyDateLabel(sess.dateIso)} at ${CommuteMath.formatTime12h(sess.startTime)}",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        if (sess.notes.isNotBlank()) {
+                                            Text(sess.notes, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
-                                    Text(
-                                        text = "${sess.scoutName} · ${sess.dateIso} at ${CommuteMath.formatTime12h(sess.startTime)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (sess.notes.isNotBlank()) {
-                                        Text(sess.notes, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { viewModel.syncMbSessionToGoogleCalendar(context, sess, openFallback = true) }) {
                                         Icon(
                                             Icons.Default.CalendarMonth,
                                             contentDescription = "Add to Google Calendar",
                                             tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
                                         )
-                                    }
-                                    IconButton(onClick = { viewModel.deleteMbSession(sess.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete session", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1686,8 +1556,194 @@ fun WeeklyRhythmScreen(
             )
         }
     }
+    }
+
+    // Spacious Modal Bottom Sheet for Merit Badge Counseling Booking (with Guardrail Date Picker!)
+    if (showBookingComposer) {
+        val bookingSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showBookingComposer = false },
+            sheetState = bookingSheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Book Merit Badge Session",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = if (selectedRule.allowed) {
+                            if (autoSyncOn) "Open day · auto-adds to your Google Calendar" else "Open day · saved locally"
+                        } else {
+                            "${selectedRule.label}: ${selectedRule.reason}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selectedRule.allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                DatePickerPill(
+                    label = "Session Date (Mon, Tue & Sat Open)",
+                    dateIso = selectedDate.toString(),
+                    onDateSelected = { iso ->
+                        runCatching { LocalDate.parse(iso) }.getOrNull()?.let { picked ->
+                            selectedDate = picked
+                            weekMonday = picked.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                            bookingResult = null
+                        }
+                    },
+                    enforceMeritBadgeGuardrails = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (selectedRule.allowed && overlappingGoogleEvents.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = "Overlaps '${overlappingGoogleEvents.first().title}' (${overlappingGoogleEvents.first().timeLabel}).",
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                ModernTextField(
+                    value = scoutName,
+                    onValueChange = { scoutName = it },
+                    label = "Scout Name",
+                    placeholder = "e.g. Ethan M.",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { badgeMenuOpen = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("Merit Badge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = badgeMap[selectedBadgeId]?.name ?: selectedBadgeId,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            StatusCapsule(
+                                text = if (badgeMap[selectedBadgeId]?.isEagle == true) "Eagle" else "Change",
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = badgeMenuOpen,
+                        onDismissRequest = { badgeMenuOpen = false },
+                    ) {
+                        state.meritBadges.forEach { badge ->
+                            DropdownMenuItem(
+                                text = { Text("${badge.name}${if (badge.isEagle) " (Eagle)" else ""}") },
+                                onClick = {
+                                    selectedBadgeId = badge.id
+                                    badgeMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+
+                SegmentedPillRow(
+                    options = listOf("Virtual" to "Virtual", "In-Person" to "In-Person"),
+                    selected = format,
+                    onSelect = { format = it },
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    TimePickerPill(
+                        label = "Start Time",
+                        time24 = startTime,
+                        onTimeSelected = { startTime = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TimePickerPill(
+                        label = "End Time",
+                        time24 = endTime,
+                        onTimeSelected = { endTime = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                ModernTextField(
+                    value = locationOrLink,
+                    onValueChange = { locationOrLink = it },
+                    label = "Location or Video Link (optional)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                ModernTextField(
+                    value = sessionNotes,
+                    onValueChange = { sessionNotes = it },
+                    label = "Prerequisite Focus / Notes (optional)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                ExpressivePrimaryButton(
+                    text = if (selectedRule.allowed) {
+                        if (autoSyncOn && hasCalPerm) "Confirm & Sync Calendar" else "Confirm Session"
+                    } else {
+                        "Verify Guardrail Lock (${selectedRule.shortLabel})"
+                    },
+                    icon = if (selectedRule.allowed) Icons.Default.Add else Icons.Default.Lock,
+                    containerColor = if (!selectedRule.allowed) Color(0xFFB45309) else MaterialTheme.colorScheme.primary,
+                    contentColor = if (!selectedRule.allowed) Color.White else MaterialTheme.colorScheme.onPrimary,
+                    onClick = {
+                        val result = viewModel.attemptBookMbSession(
+                            dateIso = selectedDate.toString(),
+                            startTime = startTime,
+                            endTime = endTime,
+                            scoutName = scoutName,
+                            badgeId = selectedBadgeId,
+                            format = format,
+                            locationOrLink = locationOrLink,
+                            notes = sessionNotes,
+                        )
+                        bookingResult = result
+                        if (result is BookingResult.Success) {
+                            scoutName = ""
+                            locationOrLink = ""
+                            sessionNotes = ""
+                            showBookingComposer = false
+                        } else if (result is BookingResult.Blocked) {
+                            showBookingComposer = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
 
     if (showAddEventDialog) {
+        val eventSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var evTitle by remember { mutableStateOf("") }
         var evDate by remember { mutableStateOf(today.toString()) }
         var evTime by remember { mutableStateOf("19:00") }
@@ -1695,38 +1751,57 @@ fun WeeklyRhythmScreen(
         var evDistrict by remember { mutableStateOf("Frontier") }
         var evRole by remember { mutableStateOf("Unit Commissioner") }
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showAddEventDialog = false },
-            shape = RoundedCornerShape(30.dp),
+            sheetState = eventSheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            title = { Text("Add Council Event", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ModernTextField(value = evTitle, onValueChange = { evTitle = it }, label = "Event Title")
-                    ModernTextField(value = evDate, onValueChange = { evDate = it }, label = "Date (YYYY-MM-DD)")
-                    ModernTextField(value = evTime, onValueChange = { evTime = it }, label = "Time (HH:mm)")
-                    ModernTextField(value = evLoc, onValueChange = { evLoc = it }, label = "Location")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("Frontier", "Cacoosing", "Appalachian", "Blue Mountain", "Council-Wide").forEach { d ->
-                            FilterChip(selected = evDistrict == d, onClick = { evDistrict = d }, label = { Text(d) })
-                        }
-                    }
-                    ModernTextField(value = evRole, onValueChange = { evRole = it }, label = "Role Tag")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Add Council / District Event",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                ModernTextField(value = evTitle, onValueChange = { evTitle = it }, label = "Event Title", modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    DatePickerPill(
+                        label = "Event Date",
+                        dateIso = evDate,
+                        onDateSelected = { evDate = it },
+                        modifier = Modifier.weight(1.15f),
+                    )
+                    TimePickerPill(
+                        label = "Time",
+                        time24 = evTime,
+                        onTimeSelected = { evTime = it },
+                        modifier = Modifier.weight(0.85f),
+                    )
                 }
-            },
-            confirmButton = {
-                Button(
+                ModernTextField(value = evLoc, onValueChange = { evLoc = it }, label = "Location", modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("Frontier", "Cacoosing", "Appalachian", "Blue Mountain", "Council-Wide").forEach { d ->
+                        FilterChip(selected = evDistrict == d, onClick = { evDistrict = d }, label = { Text(d) })
+                    }
+                }
+                ModernTextField(value = evRole, onValueChange = { evRole = it }, label = "Role Tag", modifier = Modifier.fillMaxWidth())
+                ExpressivePrimaryButton(
+                    text = "Save Event",
+                    icon = Icons.Default.Add,
                     onClick = {
                         viewModel.addCouncilEvent(evTitle, evDate, evTime, evLoc, evDistrict, evRole, "")
                         showAddEventDialog = false
                     },
-                    shape = CircleShape,
-                ) { Text("Save Event") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddEventDialog = false }) { Text("Cancel") }
-            },
-        )
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

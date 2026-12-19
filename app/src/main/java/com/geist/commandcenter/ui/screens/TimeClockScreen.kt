@@ -39,16 +39,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,19 +75,25 @@ import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
 import com.geist.commandcenter.ui.components.CollapsibleBentoCard
+import com.geist.commandcenter.ui.components.DatePickerPill
 import com.geist.commandcenter.ui.components.ExpressiveHeroCard
 import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.ExpressiveScreenHeader
+import com.geist.commandcenter.ui.components.FourteenDayHoursVisualCard
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.SwipeActionTile
+import com.geist.commandcenter.ui.components.TimePickerPill
 import com.geist.commandcenter.ui.components.TonalListTile
+import com.geist.commandcenter.ui.components.formatFriendlyDateLabel
 import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimeClockScreen(
     state: GeistUiState,
@@ -725,6 +734,23 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
+        // 2B. 14-DAY SPARKLINE & WEEKLY 40H RADIAL GAUGE
+        // =====================================================================
+        item {
+            val pay14Sec = remember(state.timeEntries, nowEpochMs / 15_000L) {
+                state.timeEntries
+                    .filter { it.dateIso >= pay14Start.toString() && it.dateIso <= todayIso }
+                    .sumOf { TimeClockMath.netWorkedSeconds(it, nowEpochMs) }
+            }
+            FourteenDayHoursVisualCard(
+                entries = state.timeEntries,
+                nowEpochMs = nowEpochMs,
+                weekTotalHours = thisWeekHours,
+                biWeeklyTotalHours = TimeClockMath.decimalHours(pay14Sec),
+            )
+        }
+
+        // =====================================================================
         // 3. SECONDARY FIELD TOOLS (GPS RADAR, SITE PLAYBOOK, PAYCHECK CSV)
         // =====================================================================
         item {
@@ -779,12 +805,12 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
-        // 4. TIMESHEET LOG & MANUAL / EDIT PUNCHES
+        // 4. TIMESHEET LOG & MANUAL / EDIT PUNCHES (SWIPE LEFT TO REMOVE + UNDO)
         // =====================================================================
         item {
             CollapsibleBentoCard(
                 title = "Timesheet Log",
-                subtitle = "Review, edit, or add manual shift punches",
+                subtitle = "Tap any row to edit · swipe left to remove",
                 icon = Icons.Default.Schedule,
                 badgeText = "${scopedEntries.size} punches",
                 initiallyExpanded = scopedEntries.size <= 3,
@@ -794,7 +820,7 @@ fun TimeClockScreen(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     ExpressivePrimaryButton(
-                        text = "Manual Punch",
+                        text = "+ Manual Entry",
                         icon = Icons.Default.Add,
                         onClick = {
                             editingEntry = null
@@ -806,14 +832,9 @@ fun TimeClockScreen(
                 if (scopedEntries.isEmpty()) {
                     TonalListTile {
                         Text(
-                            text = "No punches logged in this period yet",
+                            text = "No punches in this window yet",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "Tap Clock In above when starting your shift, or tap Manual Punch to log past hours.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 } else {
@@ -827,93 +848,75 @@ fun TimeClockScreen(
                             } else {
                                 "${CommuteMath.formatTime12h(entry.clockInTime)} – ${CommuteMath.formatTime12h(entry.clockOutTime)}"
                             }
+                            val cLabel = clinicLabel(entry.clinicId)
 
-                            TonalListTile(
-                                containerColor = if (entry.isActive) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainer
-                                }
+                            SwipeActionTile(
+                                itemKey = entry.id,
+                                onDelete = { viewModel.deleteTimeEntryWithUndo(entry, cLabel) },
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Top,
+                                TonalListTile(
+                                    containerColor = if (entry.isActive) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainer
+                                    },
+                                    onClick = {
+                                        editingEntry = entry
+                                        showEditorDialog = true
+                                    },
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top,
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = cLabel,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                                if (entry.isActive) {
+                                                    StatusCapsule(
+                                                        text = if (entry.isOnBreak) "On Break" else "Active",
+                                                        containerColor = Gold500,
+                                                        contentColor = Color(0xFF14221B),
+                                                    )
+                                                }
+                                            }
                                             Text(
-                                                text = clinicLabel(entry.clinicId),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.ExtraBold,
+                                                text = "${formatFriendlyDateLabel(entry.dateIso)} · $timeSpan${if (brkMin > 0) " · ${brkMin}m break" else ""}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
-                                            if (entry.isActive) {
-                                                StatusCapsule(
-                                                    text = if (entry.isOnBreak) "On Break" else "Active",
-                                                    containerColor = Gold500,
-                                                    contentColor = Color(0xFF14221B),
+                                            if (entry.notes.isNotBlank()) {
+                                                Text(
+                                                    text = entry.notes,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = "${entry.dateIso} · $timeSpan${if (brkMin > 0) " · Break ${brkMin}m" else ""}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        if (entry.notes.isNotBlank()) {
-                                            Text(
-                                                text = entry.notes,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                        }
-                                    }
 
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        StatusCapsule(
-                                            text = "${String.format(Locale.US, "%.2f", netHrs)} hrs",
-                                            containerColor = Gold500,
-                                            contentColor = Color(0xFF14221B),
-                                        )
-                                        Text(
-                                            text = TimeClockMath.formatHoursMinutes(netSec),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 3.dp),
-                                        )
-                                        Row {
-                                            IconButton(
-                                                onClick = {
-                                                    editingEntry = entry
-                                                    showEditorDialog = true
-                                                },
-                                                modifier = Modifier.size(32.dp),
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Edit,
-                                                    contentDescription = "Edit punch",
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { viewModel.deleteTimeEntry(entry.id) },
-                                                modifier = Modifier.size(32.dp),
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Delete,
-                                                    contentDescription = "Delete punch",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            StatusCapsule(
+                                                text = "${String.format(Locale.US, "%.2f", netHrs)} hrs",
+                                                containerColor = Gold500,
+                                                contentColor = Color(0xFF14221B),
+                                            )
+                                            Text(
+                                                text = TimeClockMath.formatHoursMinutes(netSec),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(top = 4.dp),
+                                            )
                                         }
                                     }
                                 }
@@ -1000,7 +1003,6 @@ fun TimeClockScreen(
                                     Text(
                                         c.state,
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
                                     )
                                 }
                                 if (c.address.isNotBlank()) {
@@ -1021,9 +1023,10 @@ fun TimeClockScreen(
         )
     }
 
-    // Manual / Edit Punch Dialog
+    // Thumb-Friendly Modal Bottom Sheet for Manual / Edit Time Entry (Native Date & Dial Time Pickers)
     if (showEditorDialog) {
         val target = editingEntry
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var dateDraft by remember(target) { mutableStateOf(target?.dateIso ?: todayIso) }
         var clinicDraft by remember(target) { mutableStateOf(target?.clinicId ?: selectedClinicId) }
         var inDraft by remember(target) { mutableStateOf(target?.clockInTime ?: "08:00") }
@@ -1032,92 +1035,101 @@ fun TimeClockScreen(
         var notesDraft by remember(target) { mutableStateOf(target?.notes.orEmpty()) }
         var showDialogClinicList by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showEditorDialog = false },
-            shape = RoundedCornerShape(28.dp),
-            title = {
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 Text(
-                    if (target == null) "Log Manual Time Entry" else "Edit Time Entry",
+                    text = if (target == null) "Log Manual Hours" else "Edit Time Entry",
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ModernTextField(
-                        value = dateDraft,
-                        onValueChange = { dateDraft = it },
-                        label = "Date (YYYY-MM-DD)",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
 
-                    OutlinedButton(
-                        onClick = { showDialogClinicList = !showDialogClinicList },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                DatePickerPill(
+                    label = "Shift Date",
+                    dateIso = dateDraft,
+                    onDateSelected = { dateDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedButton(
+                    onClick = { showDialogClinicList = !showDialogClinicList },
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Location: ${clinicLabel(clinicDraft)}", fontWeight = FontWeight.Bold)
+                }
+
+                AnimatedVisibility(visible = showDialogClinicList) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text("Location: ${clinicLabel(clinicDraft)}", fontWeight = FontWeight.Bold)
-                    }
-
-                    AnimatedVisibility(visible = showDialogClinicList) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
+                        FilterChip(
+                            selected = clinicDraft == "admin",
+                            onClick = {
+                                clinicDraft = "admin"
+                                showDialogClinicList = false
+                            },
+                            label = { Text("Admin") },
+                        )
+                        state.clinics.forEach { c ->
                             FilterChip(
-                                selected = clinicDraft == "admin",
+                                selected = clinicDraft == c.id,
                                 onClick = {
-                                    clinicDraft = "admin"
+                                    clinicDraft = c.id
                                     showDialogClinicList = false
                                 },
-                                label = { Text("Admin") },
+                                label = { Text(c.name) },
                             )
-                            state.clinics.forEach { c ->
-                                FilterChip(
-                                    selected = clinicDraft == c.id,
-                                    onClick = {
-                                        clinicDraft = c.id
-                                        showDialogClinicList = false
-                                    },
-                                    label = { Text(c.name) },
-                                )
-                            }
                         }
                     }
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ModernTextField(
-                            value = inDraft,
-                            onValueChange = { inDraft = it },
-                            label = "Clock In (HH:mm)",
-                            modifier = Modifier.weight(1f),
-                        )
-                        ModernTextField(
-                            value = outDraft,
-                            onValueChange = { outDraft = it },
-                            label = "Clock Out (HH:mm)",
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    ModernTextField(
-                        value = breakDraft,
-                        onValueChange = { breakDraft = it },
-                        label = "Unpaid Lunch / Break (minutes)",
-                        modifier = Modifier.fillMaxWidth(),
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    TimePickerPill(
+                        label = "Clock In",
+                        time24 = inDraft,
+                        onTimeSelected = { inDraft = it },
+                        modifier = Modifier.weight(1f),
                     )
-
-                    ModernTextField(
-                        value = notesDraft,
-                        onValueChange = { notesDraft = it },
-                        label = "Notes",
-                        modifier = Modifier.fillMaxWidth(),
+                    TimePickerPill(
+                        label = "Clock Out",
+                        time24 = outDraft,
+                        onTimeSelected = { outDraft = it },
+                        allowEmpty = true,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-            },
-            confirmButton = {
-                Button(
+
+                ModernTextField(
+                    value = breakDraft,
+                    onValueChange = { breakDraft = it },
+                    label = "Unpaid Lunch / Break (minutes)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                ModernTextField(
+                    value = notesDraft,
+                    onValueChange = { notesDraft = it },
+                    label = "Notes (optional)",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                ExpressivePrimaryButton(
+                    text = "Save Hours",
+                    icon = Icons.Default.Check,
                     onClick = {
                         viewModel.saveManualTimeEntry(
                             existingId = target?.id,
@@ -1130,14 +1142,9 @@ fun TimeClockScreen(
                         )
                         showEditorDialog = false
                     },
-                    shape = CircleShape,
-                ) {
-                    Text("Save Hours", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditorDialog = false }) { Text("Cancel") }
-            },
-        )
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }

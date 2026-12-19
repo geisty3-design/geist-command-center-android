@@ -900,7 +900,13 @@ fun CredentialsAndCeuVaultCard(
                         selected = category,
                         onSelect = { category = it },
                     )
-                    ModernTextField(expDate, { expDate = it }, "Expiration Date (YYYY-MM-DD)", Modifier.fillMaxWidth())
+                    com.geist.commandcenter.ui.components.DatePickerPill(
+                        label = "Expiration Date",
+                        dateIso = expDate,
+                        onDateSelected = { expDate = it },
+                        allowClear = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     ModernTextField(number, { number = it }, "Certificate / Member ID (optional)", Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ModernTextField(ceuEarned, { ceuEarned = it }, "CEUs Earned", Modifier.weight(1f))
@@ -1208,7 +1214,12 @@ fun FrontierCommissionerBentoCard(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModernTextField(unitDraft, { unitDraft = it }, "Unit (e.g. Troop / Pack)", Modifier.weight(1f))
-                    ModernTextField(dateDraft, { dateDraft = it }, "Date (YYYY-MM-DD)", Modifier.weight(1f))
+                    com.geist.commandcenter.ui.components.DatePickerPill(
+                        label = "Touchpoint Date",
+                        dateIso = dateDraft,
+                        onDateSelected = { dateDraft = it },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 SegmentedPillRow(
                     options = listOf(

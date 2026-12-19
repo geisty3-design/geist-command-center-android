@@ -1079,8 +1079,18 @@ private fun CalendarQuickAddDialog(
                                 }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModernTextField(startTime, { startTime = it }, "Start (HH:mm)", Modifier.weight(1f))
-                            ModernTextField(endTime, { endTime = it }, "End (HH:mm)", Modifier.weight(1f))
+                            com.geist.commandcenter.ui.components.TimePickerPill(
+                                label = "Shift Start",
+                                time24 = startTime,
+                                onTimeSelected = { startTime = it },
+                                modifier = Modifier.weight(1f),
+                            )
+                            com.geist.commandcenter.ui.components.TimePickerPill(
+                                label = "Shift End",
+                                time24 = endTime,
+                                onTimeSelected = { endTime = it },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                         ModernTextField(notesText, { notesText = it }, "Notes", Modifier.fillMaxWidth())
                     }
@@ -1111,14 +1121,29 @@ private fun CalendarQuickAddDialog(
                                 FilterChip(selected = mbFormat == "In-Person", onClick = { mbFormat = "In-Person" }, label = { Text("In-Person") })
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ModernTextField(startTime, { startTime = it }, "Start (HH:mm)", Modifier.weight(1f))
-                                ModernTextField(endTime, { endTime = it }, "End (HH:mm)", Modifier.weight(1f))
+                                com.geist.commandcenter.ui.components.TimePickerPill(
+                                    label = "Start Time",
+                                    time24 = startTime,
+                                    onTimeSelected = { startTime = it },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                com.geist.commandcenter.ui.components.TimePickerPill(
+                                    label = "End Time",
+                                    time24 = endTime,
+                                    onTimeSelected = { endTime = it },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
                     }
                     "frontier" -> {
                         ModernTextField(titleText, { titleText = it }, "Event Title", Modifier.fillMaxWidth())
-                        ModernTextField(startTime, { startTime = it }, "Time (HH:mm)", Modifier.fillMaxWidth())
+                        com.geist.commandcenter.ui.components.TimePickerPill(
+                            label = "Event Time",
+                            time24 = startTime,
+                            onTimeSelected = { startTime = it },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         ModernTextField(notesText, { notesText = it }, "Location / Notes", Modifier.fillMaxWidth())
                     }
                     else -> {
