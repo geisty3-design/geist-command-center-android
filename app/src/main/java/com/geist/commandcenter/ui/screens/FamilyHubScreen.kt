@@ -234,6 +234,36 @@ fun FamilyHubScreen(
             }
         }
 
+        // Wave 6: Aubree's Visual 21-Badge Eagle Binder & Service Project Tracker
+        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||
+            laneFilter == "all" || laneFilter == "aubree"
+        ) {
+            if (laneFilter == "all" || laneFilter == "aubree" || activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE) {
+                item {
+                    AubreeEagleBinderVisualCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+
+        // Wave 6: Offline Outdoor Activity Locker (Camping Nights, Trail Miles & Service Hours for Aubree & Chase)
+        if (laneFilter == "all" || laneFilter == "aubree" || laneFilter == "chase" ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
+        ) {
+            item {
+                OutdoorActivityVisualCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
+                )
+            }
+        }
+
         if (activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE || laneFilter == "aubree") {
             item {
                 YouthAdvancementChecklistCard(

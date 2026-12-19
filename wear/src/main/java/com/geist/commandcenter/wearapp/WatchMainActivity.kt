@@ -128,6 +128,7 @@ enum class WatchDeck(val key: String, val shortTitle: String) {
     CLOCK("clock", "Time Clock"),
     BRIEFING("briefing", "Briefing"),
     SIDELINE("sideline", "Sideline"),
+    SCOUT("scout", "Scout Camp"),
     CHECKLIST("checklist", "Checklist"),
     SYNC("sync", "Clinics & Sync"),
 }
@@ -198,7 +199,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v2.3.1)",
+                    text = "Geist Watch Companion (v2.9.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -320,6 +321,10 @@ fun GeistPixelWatchApp(
                 )
                 WatchDeck.SIDELINE -> WatchSidelineDeck(
                     sideline = sideline,
+                    isActivePage = pagerState.currentPage == page,
+                )
+                WatchDeck.SCOUT -> WatchScoutCampDeck(
+                    snapshot = snapshot,
                     isActivePage = pagerState.currentPage == page,
                 )
                 WatchDeck.CHECKLIST -> WatchChecklistDeck(
@@ -1526,3 +1531,150 @@ private fun WatchScoreChip(
         }
     }
 }
+
+@Composable
+private fun WatchScoutCampDeck(
+    snapshot: WatchSnapshot,
+    isActivePage: Boolean,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val prefs = remember(context) {
+        context.applicationContext.getSharedPreferences("geist_watch_scout_camp", android.content.Context.MODE_PRIVATE)
+    }
+    var scoutKey by remember { mutableStateOf("aubree") }
+    var tentNights by remember(scoutKey) {
+        mutableStateOf(prefs.getInt("${scoutKey}_tent", if (scoutKey == "aubree") 16 else 7))
+    }
+    var trailMiles by remember(scoutKey) {
+        mutableStateOf(prefs.getFloat("${scoutKey}_miles", if (scoutKey == "aubree") 42f else 18.5f))
+    }
+    var serviceHours by remember(scoutKey) {
+        mutableStateOf(prefs.getFloat("${scoutKey}_svc", if (scoutKey == "aubree") 24.5f else 9f))
+    }
+
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(WatchSlateSurface)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                WatchMiniTabPill(
+                    label = "Aubree (Star)",
+                    selected = scoutKey == "aubree",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scoutKey = "aubree"
+                    },
+                )
+                WatchMiniTabPill(
+                    label = "Chase (Scout)",
+                    selected = scoutKey == "chase",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scoutKey = "chase"
+                    },
+                )
+            }
+        }
+
+        item {
+            WatchCard(bgColor = WatchForestElevated) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (tentNights >= 15) "OA 15-NT ✓" else "$tentNights/15 OA",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (tentNights >= 15) WatchEmerald else WatchGold,
+                    )
+                    Text(
+                        text = snapshot.guardrailShort,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (snapshot.guardrailAllowed) WatchEmerald else WatchCoral,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$tentNights/20", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = WatchEmerald)
+                        Text("TENT NTS", fontSize = 8.sp, color = WatchTextMuted)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(String.format(Locale.US, "%.1f", trailMiles), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = WatchGold)
+                        Text("TRAIL MI", fontSize = 8.sp, color = WatchTextMuted)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(String.format(Locale.US, "%.1fh", serviceHours), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = WatchTextPrimary)
+                        Text("SERVICE", fontSize = 8.sp, color = WatchTextMuted)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { (tentNights / 20f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape),
+                    color = WatchEmerald,
+                    trackColor = WatchBlack.copy(alpha = 0.45f),
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                WatchScoreChip(
+                    label = "+1 Tent",
+                    bg = WatchEmerald,
+                    textColor = WatchInkDark,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        tentNights += 1
+                        prefs.edit().putInt("${scoutKey}_tent", tentNights).apply()
+                    },
+                )
+                WatchScoreChip(
+                    label = "+3 Mi",
+                    bg = WatchGold,
+                    textColor = WatchInkDark,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        trailMiles += 3f
+                        prefs.edit().putFloat("${scoutKey}_miles", trailMiles).apply()
+                    },
+                )
+                WatchScoreChip(
+                    label = "+1h Svc",
+                    bg = WatchForestSurface,
+                    textColor = WatchTextPrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        serviceHours += 1f
+                        prefs.edit().putFloat("${scoutKey}_svc", serviceHours).apply()
+                    },
+                )
+            }
+        }
+    }
+}
+

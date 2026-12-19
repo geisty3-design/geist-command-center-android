@@ -50,6 +50,7 @@ object GeistPdfExporter {
         badge: MeritBadgeEntity,
         progress: ScoutProgressEntity,
         sessions: List<MbSessionEntity>,
+        datedReqMap: Map<String, String> = emptyMap(),
     ): File {
         val doc = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create()
@@ -111,74 +112,123 @@ object GeistPdfExporter {
         c.drawText("Unit / Troop:", MARGIN + 260f, y + 22f, mutedPaint)
         c.drawText(progress.troop.ifBlank { "Frontier District" }, MARGIN + 332f, y + 22f, bodyBoldPaint)
 
-        c.drawText("Advancement Status:", MARGIN + 14f, y + 46f, mutedPaint)
-        c.drawText(progress.status, MARGIN + 122f, y + 46f, bodyBoldPaint)
+        val catalogReqs = com.geist.commandcenter.data.MeritBadgeRequirementCatalog.requirementsFor(badge.id)
+        val isCompleteCard = progress.status == "Completed" || (catalogReqs.isNotEmpty() && datedReqMap.size >= catalogReqs.size)
+        val cardKind = if (isCompleteCard) "Completed Blue Card" else "Partial (${datedReqMap.size}/${catalogReqs.size} reqs)"
+
+        c.drawText("Blue-Card State:", MARGIN + 14f, y + 46f, mutedPaint)
+        c.drawText(cardKind, MARGIN + 104f, y + 46f, bodyBoldPaint)
 
         c.drawText("Report Date:", MARGIN + 260f, y + 46f, mutedPaint)
         c.drawText(LocalDate.now().toString(), MARGIN + 332f, y + 46f, bodyBoldPaint)
 
-        y += 88f
+        y += 84f
+        if (datedReqMap.isNotEmpty()) {
+            c.drawText("Numbered Requirement Sign-Offs (${datedReqMap.size}/${catalogReqs.size} Dated)", MARGIN, y, sectionPaint)
+            y += 12f
+            val summaryChunks = catalogReqs.map { spec ->
+                val dt = datedReqMap[spec.code]
+                if (!dt.isNullOrBlank()) "[✓ Req ${spec.code}: $dt]" else "[  Req ${spec.code}]"
+            }.chunked(4)
+            summaryChunks.take(3).forEach { rowItems ->
+                fillPaint.color = COLOR_FOREST_SOFT
+                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 21f), 5f, 5f, fillPaint)
+                c.drawText(rowItems.joinToString("    "), MARGIN + 10f, y + 14f, bodyBoldPaint)
+                y += 25f
+            }
+            y += 6f
+        }
+
         c.drawText("Prerequisite & Key Requirement Checklist", MARGIN, y, sectionPaint)
-        y += 14f
+        y += 12f
 
         val allPrereqs = badge.prerequisitesList()
         val doneSet = progress.doneList().toSet()
         if (allPrereqs.isEmpty()) {
             c.drawText("• All general badge requirements reviewed directly during counseling sessions.", MARGIN + 8f, y + 14f, bodyPaint)
-            y += 28f
+            y += 26f
         } else {
             allPrereqs.forEach { req ->
                 val isDone = req in doneSet
                 fillPaint.color = if (isDone) COLOR_FOREST_SOFT else COLOR_GOLD_SOFT
-                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 24f), 6f, 6f, fillPaint)
+                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 22f), 6f, 6f, fillPaint)
                 val mark = if (isDone) "[COMPLETED]" else "[PENDING]"
-                c.drawText(mark, MARGIN + 10f, y + 16f, bodyBoldPaint)
-                c.drawText(req.take(78), MARGIN + 92f, y + 16f, bodyPaint)
-                y += 29f
+                c.drawText(mark, MARGIN + 10f, y + 15f, bodyBoldPaint)
+                c.drawText(req.take(78), MARGIN + 92f, y + 15f, bodyPaint)
+                y += 26f
             }
         }
 
         // Counseling Sessions Table
-        y += 14f
+        y += 10f
         c.drawText("Logged Counseling Sessions (${sessions.size})", MARGIN, y, sectionPaint)
-        y += 12f
+        y += 10f
         val matchingSessions = sessions.filter {
             it.badgeId == badge.id &&
                 (it.scoutName.equals(progress.scoutName, ignoreCase = true) || progress.scoutName.isBlank())
         }.sortedBy { it.dateIso }
 
         if (matchingSessions.isEmpty()) {
-            c.drawText("No individual session dates recorded yet.", MARGIN + 8f, y + 16f, mutedPaint)
-            y += 30f
+            c.drawText("No individual session dates recorded yet.", MARGIN + 8f, y + 15f, mutedPaint)
+            y += 26f
         } else {
-            matchingSessions.take(8).forEach { sess ->
-                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 24f), 6f, 6f, strokePaint)
+            matchingSessions.take(5).forEach { sess ->
+                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 22f), 6f, 6f, strokePaint)
                 val line = "${sess.dateIso}   ${CommuteMath.formatTime12h(sess.startTime)}–${CommuteMath.formatTime12h(sess.endTime)}   ·   ${sess.format}   ·   ${sess.notes.ifBlank { sess.locationOrLink }.take(44)}"
-                c.drawText(line, MARGIN + 10f, y + 16f, bodyPaint)
-                y += 28f
+                c.drawText(line, MARGIN + 10f, y + 15f, bodyPaint)
+                y += 25f
             }
         }
 
         // Counselor Notes
-        if (progress.notes.isNotBlank()) {
-            y += 10f
+        if (progress.notes.isNotBlank() && y < 595f) {
+            y += 8f
             c.drawText("Counselor Notes & Next Steps", MARGIN, y, sectionPaint)
-            y += 16f
-            progress.notes.chunked(88).take(4).forEach { chunk ->
+            y += 15f
+            progress.notes.chunked(88).take(2).forEach { chunk ->
                 c.drawText(chunk, MARGIN + 8f, y, bodyPaint)
-                y += 15f
+                y += 14f
             }
         }
 
-        // Bottom Counselor Sign-Off Block
-        val signTop = 655f
+        // Bottom Counselor Sign-Off Block + Scannable Vector ISO QR Code Stamp
+        val signTop = 644f
+        val signBottom = 754f
         fillPaint.color = COLOR_GOLD_SOFT
-        c.drawRoundRect(RectF(MARGIN, signTop, PAGE_W - MARGIN, 748f), 10f, 10f, fillPaint)
-        c.drawRoundRect(RectF(MARGIN, signTop, PAGE_W - MARGIN, 748f), 10f, 10f, strokePaint)
-        c.drawText("MERIT BADGE COUNSELOR VERIFICATION WORKSHEET", MARGIN + 14f, signTop + 20f, sectionPaint)
-        c.drawText("Counselor: Chad Geist   ·   Frontier District, Hawk Mountain Council (Birdsboro, PA)", MARGIN + 14f, signTop + 40f, bodyBoldPaint)
-        c.drawText("Counselor Signature: _____________________________________     Date: _______________", MARGIN + 14f, signTop + 68f, bodyPaint)
-        c.drawText("Generated offline by Geist Command Center · Present alongside official Scouting America Blue Card / Scoutbook.", MARGIN + 14f, signTop + 84f, mutedPaint)
+        c.drawRoundRect(RectF(MARGIN, signTop, PAGE_W - MARGIN, signBottom), 10f, 10f, fillPaint)
+        c.drawRoundRect(RectF(MARGIN, signTop, PAGE_W - MARGIN, signBottom), 10f, 10f, strokePaint)
+        c.drawText("MERIT BADGE COUNSELOR VERIFICATION & SCOUTBOOK QR", MARGIN + 14f, signTop + 20f, sectionPaint)
+        c.drawText("Counselor: Chad Geist   ·   Frontier District, Hawk Mountain Council", MARGIN + 14f, signTop + 40f, bodyBoldPaint)
+        c.drawText("Signature: ______________________________   Date: ____________", MARGIN + 14f, signTop + 68f, bodyPaint)
+        c.drawText("Scan QR to verify signed requirements for Scoutbook Plus / IA 2.0.", MARGIN + 14f, signTop + 90f, mutedPaint)
+
+        // Vector Scannable ISO/IEC 18004 QR Code on bottom-right of sign-off block
+        val qrPayload = com.geist.commandcenter.data.ScoutbookIa2Exporter.buildBlueCardQrPayload(
+            badge = badge,
+            progress = progress,
+            datedReqMap = datedReqMap,
+        )
+        val qrMatrix = com.geist.commandcenter.data.IsoQrCodeGenerator.encode(qrPayload)
+        val qrBoxSize = 86f
+        val qrLeft = PAGE_W - MARGIN - qrBoxSize - 12f
+        val qrTop = signTop + 12f
+        fillPaint.color = Color.WHITE
+        c.drawRoundRect(RectF(qrLeft, qrTop, qrLeft + qrBoxSize, qrTop + qrBoxSize), 6f, 6f, fillPaint)
+        val pad = 6f
+        val n = qrMatrix.size
+        if (n > 0) {
+            val cell = (qrBoxSize - pad * 2f) / n.toFloat()
+            fillPaint.color = COLOR_FOREST
+            for (r in 0 until n) {
+                for (col in 0 until n) {
+                    if (qrMatrix[r][col]) {
+                        val rx = qrLeft + pad + col * cell
+                        val ry = qrTop + pad + r * cell
+                        c.drawRect(rx, ry, rx + cell + 0.15f, ry + cell + 0.15f, fillPaint)
+                    }
+                }
+            }
+        }
 
         doc.finishPage(page)
 

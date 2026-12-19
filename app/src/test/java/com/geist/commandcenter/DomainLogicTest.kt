@@ -592,4 +592,80 @@ class DomainLogicTest {
             )
         )
     }
+
+    @Test
+    fun wave6IsoQrScoutbookCsvAndScoutingProEnginesWork() {
+        val badges = SeedData.meritBadges()
+        val firstAid = badges.first { it.id == "first-aid" }
+        val scout = com.geist.commandcenter.data.ScoutProgressEntity(
+            id = "sp-1",
+            badgeId = "first-aid",
+            scoutName = "Liam Carter",
+            troop = "Troop 595",
+            status = "Counseling",
+            prereqsDonePipe = "",
+            notes = "CPR verified",
+            updatedAt = 1L,
+        )
+
+        // 1. ISO/IEC 18004 QR Code matrix encodes valid finder patterns & square dimensions
+        val qrPayload = com.geist.commandcenter.data.ScoutbookIa2Exporter.buildBlueCardQrPayload(
+            badge = firstAid,
+            progress = scout,
+            datedReqMap = mapOf("1" to "2026-12-19", "2" to "2026-12-19"),
+        )
+        assertTrue(qrPayload.contains("SCOUTING-MB|Liam Carter|Troop 595|First Aid|PARTIAL(2/8)"))
+        val qrMatrix = com.geist.commandcenter.data.IsoQrCodeGenerator.encode(qrPayload)
+        assertTrue(qrMatrix.size in setOf(29, 33, 37, 41))
+        assertEquals(qrMatrix.size, qrMatrix[0].size)
+        // Top-left 7x7 finder outer corners & 3x3 center must be dark
+        assertTrue(qrMatrix[0][0] && qrMatrix[0][6] && qrMatrix[6][0] && qrMatrix[3][3])
+        // Top-left separator row 7 must be light
+        assertFalse(qrMatrix[7][0] || qrMatrix[0][7])
+
+        // 2. Scoutbook Plus / IA 2.0 CSV Export
+        val csv = com.geist.commandcenter.data.ScoutbookIa2Exporter.buildScoutbookPlusCsv(
+            badges = badges,
+            progressList = listOf(scout),
+            reqSignoffsJson = null,
+            reportDateIso = "2026-12-19",
+        )
+        assertTrue(csv.contains("Advancement Type,Advancement Name,Eagle Required"))
+        assertTrue(csv.contains("Liam Carter,Troop 595,Merit Badge,First Aid,Yes"))
+
+        // 3. All 18 Merit Badges have granular numbered requirement catalogs + time-gated habit grids
+        assertEquals(18, badges.size)
+        badges.forEach { b ->
+            assertTrue(com.geist.commandcenter.data.MeritBadgeRequirementCatalog.requirementsFor(b.id).size >= 5)
+        }
+        assertEquals(12, com.geist.commandcenter.data.MeritBadgeRequirementCatalog.habitWeeksCount("personal-fitness"))
+        assertEquals(13, com.geist.commandcenter.data.MeritBadgeRequirementCatalog.habitWeeksCount("family-life"))
+
+        // 4. YPT Two-Deep Digital Guardrail enforces adult CC
+        val emptyYpt = com.geist.commandcenter.data.YptTwoDeepContact()
+        assertFalse(emptyYpt.isYptReady)
+        val validYpt = com.geist.commandcenter.data.YptTwoDeepContact(
+            parentName = "Sarah Carter",
+            parentEmail = "sarah@example.com",
+            leaderEmail = "sm595@example.com",
+        )
+        assertTrue(validYpt.isYptReady)
+        assertEquals(2, com.geist.commandcenter.data.YptTwoDeepContactGuard.buildTwoDeepCcEmails(validYpt).size)
+
+        // 5. Aubree's 21-Badge Eagle Binder has exact 14 Eagle-Required + 7 Elective slots
+        assertEquals(21, com.geist.commandcenter.data.EagleBinderEngine.TWENTY_ONE_SLOTS.size)
+        assertEquals(14, com.geist.commandcenter.data.EagleBinderEngine.TWENTY_ONE_SLOTS.count { it.isEagleRequired })
+        assertEquals(7, com.geist.commandcenter.data.EagleBinderEngine.TWENTY_ONE_SLOTS.count { !it.isEagleRequired })
+
+        // 6. Offline Outdoor Logs & Frontier Unit Health Radar
+        val aubreeOutdoor = com.geist.commandcenter.data.OutdoorActivityLockerEngine.defaultFor("aubree")
+        assertTrue(aubreeOutdoor.oaCampingEligible)
+        val units = com.geist.commandcenter.data.FrontierUnitHealthEngine.defaultUnits()
+        assertEquals(3, units.size)
+        assertTrue(
+            com.geist.commandcenter.data.FrontierUnitHealthEngine
+                .buildMyScoutingAssessmentSummary(units.first())
+                .contains("my.Scouting Commissioner Tools")
+        )
+    }
 }

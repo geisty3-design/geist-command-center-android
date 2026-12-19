@@ -1435,6 +1435,7 @@ fun WeeklyRhythmScreen(
                 badgeText = "${state.scoutProgress.size} Scouts",
                 initiallyExpanded = true,
             ) {
+                ScoutbookPlusExportBar(state = state)
 
                 ModernTextField(
                     value = badgeQuery,
@@ -1590,6 +1591,14 @@ fun WeeklyRhythmScreen(
                                                 )
                                             }
                                         }
+
+                                        ScoutProRequirementMatrixAndYptStrip(
+                                            badge = badge,
+                                            progress = sp,
+                                            state = state,
+                                            viewModel = viewModel,
+                                        )
+
                                         val blueCardScope = androidx.compose.runtime.rememberCoroutineScope()
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1601,6 +1610,9 @@ fun WeeklyRhythmScreen(
                                             )
                                             OutlinedButton(
                                                 onClick = {
+                                                    val datedMap = com.geist.commandcenter.data.MeritBadgeRequirementCatalog
+                                                        .parseAllSignoffs(state.settings["mbReqSignoffsJson"])[sp.id]
+                                                        .orEmpty()
                                                     blueCardScope.launch {
                                                         val pdf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                                             com.geist.commandcenter.pdf.GeistPdfExporter.exportScoutBlueCardSummaryPdf(
@@ -1608,6 +1620,7 @@ fun WeeklyRhythmScreen(
                                                                 badge = badge,
                                                                 progress = sp,
                                                                 sessions = state.mbSessions,
+                                                                datedReqMap = datedMap,
                                                             )
                                                         }
                                                         com.geist.commandcenter.pdf.GeistPdfExporter.sharePdfFile(
@@ -1621,7 +1634,7 @@ fun WeeklyRhythmScreen(
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             ) {
                                                 Text(
-                                                    "📄 Blue-Card PDF",
+                                                    "📄 QR Blue-Card PDF",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
                                                 )
@@ -1668,6 +1681,14 @@ fun WeeklyRhythmScreen(
                     }
                 }
             }
+        }
+
+        // Wave 6: Frontier District Unit Health Pulse Radar (Commissioner Tools Upgrade)
+        item {
+            FrontierUnitHealthRadarCard(
+                state = state,
+                viewModel = viewModel,
+            )
         }
 
         // Frontier District Unit Commissioner Touchpoint Log
