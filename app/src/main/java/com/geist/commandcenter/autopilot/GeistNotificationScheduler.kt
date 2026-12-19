@@ -101,6 +101,86 @@ object GeistNotificationScheduler {
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    fun detectPassiveArrivedClinic(
+        context: Context,
+        clinics: List<ClinicEntity>,
+    ): com.geist.commandcenter.data.NearbyClinicMatch? {
+        if (clinics.isEmpty()) return null
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return null
+
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return null
+        val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
+        val nowMs = System.currentTimeMillis()
+        val recentFix = providers
+            .mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+            .filter { nowMs - it.time <= 45 * 60_000L } // fresh within last 45m
+            .maxByOrNull { it.time }
+            ?: return null
+
+        val nearest = com.geist.commandcenter.data.ClinicGeoRadar.findNearestClinic(
+            recentFix.latitude,
+            recentFix.longitude,
+            clinics,
+        ) ?: return null
+
+        return if (nearest.distanceMiles <= com.geist.commandcenter.data.ClinicGeoRadar.ARRIVAL_RADIUS_MILES) {
+            nearest
+        } else {
+            null
+        }
+    }
+
+    suspend fun checkAndPostClinicArrivalPrompt(context: Context, dao: com.geist.commandcenter.data.GeistDao) {
+        if (dao.getActiveTimeEntry() != null) return
+        val clinics = dao.observeClinics().first()
+        val arrived = detectPassiveArrivedClinic(context, clinics) ?: return
+        val dedupeTag = "${LocalDate.now()}_${arrived.clinicId}"
+        val settings = dao.observeSettings().first().associate { it.key to it.value }
+        if (settings["lastArrivalPromptTag"] == dedupeTag) return
+        dao.upsertSetting(SettingEntity("lastArrivalPromptTag", dedupeTag))
+
+        ensureChannels(context)
+        if (hasNotificationPermission(context)) {
+            val clockInIntent = Intent(context, GeistAlarmReceiver::class.java).apply {
+                action = ACTION_CLOCK_IN
+                putExtra("clinicId", arrived.clinicId)
+            }
+            val clockPi = PendingIntent.getBroadcast(
+                context,
+                9610,
+                clockInIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val openClockIntent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("com.geist.commandcenter://tab/CLOCK")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPi = PendingIntent.getActivity(
+                context,
+                9611,
+                openClockIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notif = NotificationCompat.Builder(context, CHANNEL_COMMUTE)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("📍 Arrived at ${arrived.clinicName}")
+                .setContentText("Within ${String.format(java.util.Locale.US, "%.2f", arrived.distanceMiles)} mi — tap Clock In to start your shift.")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(openPi)
+                .addAction(0, "Clock In · ${arrived.clinicName.take(14)}", clockPi)
+                .build()
+            runCatching { NotificationManagerCompat.from(context).notify(9612, notif) }
+        }
+        com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(context)
+    }
+
     fun syncActiveTimeClockNotification(
         context: Context,
         activeEntry: TimeEntryEntity?,
@@ -592,7 +672,9 @@ class GeistAutopilotJobService : JobService() {
                         settings = settings,
                     )
                 }
+                GeistNotificationScheduler.checkAndPostClinicArrivalPrompt(appCtx, dao)
                 GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
+                com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(appCtx)
             }
             jobFinished(params, false)
         }

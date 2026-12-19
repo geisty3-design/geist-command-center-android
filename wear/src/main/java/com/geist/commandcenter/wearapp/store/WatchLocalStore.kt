@@ -97,6 +97,7 @@ object WatchLocalStore {
             selectClinic(context, enriched.activeClinicId)
         }
         syncWatchShiftNotification(context, enriched)
+        WatchWristAlertEngine.syncWristAlerts(context, enriched)
         WatchPlatformBridge.refreshWatchSurfaces(context, enriched)
     }
 

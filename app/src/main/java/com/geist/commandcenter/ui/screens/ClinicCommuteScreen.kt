@@ -230,6 +230,16 @@ fun ClinicCommuteScreen(
                     }
 
                     OutlinedButton(
+                        onClick = {
+                            val targetId = selectedClinic?.id?.takeIf { it != "exeter" } ?: "lancaster"
+                            viewModel.requestOpenWave2Sheet("what-if:$targetId")
+                        },
+                        shape = CircleShape,
+                    ) {
+                        Text("💰 Shift What-If Profit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
                         onClick = { viewModel.requestOpenWave2Sheet("scan") },
                         shape = CircleShape,
                     ) {

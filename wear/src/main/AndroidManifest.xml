@@ -40,6 +40,7 @@
                 <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_CLOCK_IN" />
                 <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_TOGGLE_BREAK" />
                 <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_CLOCK_OUT" />
+                <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_PRE_LEAVE_TAP" />
             </intent-filter>
         </receiver>
 

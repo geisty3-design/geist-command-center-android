@@ -2104,6 +2104,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
 
             val clinics = dao.observeClinics().first()
             _nearbyClinic.value = ClinicGeoRadar.findNearestClinic(bestLoc.latitude, bestLoc.longitude, clinics)
+            GeistNotificationScheduler.checkAndPostClinicArrivalPrompt(context.applicationContext, dao)
         }
     }
 

@@ -1,12 +1,15 @@
 package com.geist.commandcenter.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -42,6 +46,8 @@ import androidx.compose.material.icons.filled.SportsFootball
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeUp
+import com.geist.commandcenter.data.SidelineVoiceAction
+import com.geist.commandcenter.data.SidelineVoiceParser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1348,24 +1354,150 @@ fun BicyflAndDiamondSidelineCard(
     var ourRuns by remember { mutableIntStateOf(0) }
     var oppRuns by remember { mutableIntStateOf(0) }
 
+    val view = androidx.compose.ui.platform.LocalView.current
     val diamondIntent = remember(context) {
         context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper")
     }
 
+    fun applySidelineVoiceTranscript(spoken: String) {
+        val action = SidelineVoiceParser.parse(
+            rawTranscript = spoken,
+            mode = mode,
+            homeTeamName = if (mode == "bicyfl") homeTeam else "Us",
+            awayTeamName = if (mode == "bicyfl") awayTeam else "Opponent",
+        )
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        when (action) {
+            is SidelineVoiceAction.ScoreDelta -> {
+                if (mode == "bicyfl") {
+                    if (action.isHome) homeScore = (homeScore + action.delta).coerceAtLeast(0)
+                    else awayScore = (awayScore + action.delta).coerceAtLeast(0)
+                } else {
+                    if (action.isHome) ourRuns = (ourRuns + action.delta).coerceAtLeast(0)
+                    else oppRuns = (oppRuns + action.delta).coerceAtLeast(0)
+                }
+                savedMsg = "🎙️ ${action.summary}"
+            }
+            is SidelineVoiceAction.UseTimeout -> {
+                if (action.isHome) homeTimeouts = (homeTimeouts - 1).coerceAtLeast(0)
+                else awayTimeouts = (awayTimeouts - 1).coerceAtLeast(0)
+                savedMsg = "🎙️ ${action.summary}"
+            }
+            is SidelineVoiceAction.SetDown -> {
+                down = if (action.down == -1) {
+                    if (down >= 4) 1 else down + 1
+                } else {
+                    action.down.coerceIn(1, 4)
+                }
+                savedMsg = "🎙️ ${action.summary}"
+            }
+            is SidelineVoiceAction.DiamondCount -> {
+                when (action.kind) {
+                    "ball" -> {
+                        pitchCount++
+                        balls = if (balls >= 3) 0 else balls + 1
+                    }
+                    "strike" -> {
+                        pitchCount++
+                        if (strikes >= 2) {
+                            strikes = 0; balls = 0
+                            outs = if (outs >= 2) 0 else outs + 1
+                        } else {
+                            strikes++
+                        }
+                    }
+                    "out" -> {
+                        strikes = 0; balls = 0
+                        outs = if (outs >= 2) 0 else outs + 1
+                    }
+                    "pitch" -> pitchCount++
+                }
+                savedMsg = "🎙️ ${action.summary}"
+            }
+            is SidelineVoiceAction.AdvancePeriod -> {
+                if (mode == "bicyfl") quarterIdx = (quarterIdx + 1) % quarters.size
+                else inning++
+                savedMsg = "🎙️ ${action.summary}"
+            }
+            is SidelineVoiceAction.ResetGame -> {
+                homeScore = 0; awayScore = 0; quarterIdx = 0; down = 1; homeTimeouts = 3; awayTimeouts = 3
+                inning = 1; pitchCount = 0; balls = 0; strikes = 0; outs = 0; ourRuns = 0; oppRuns = 0
+                savedMsg = "🎙️ ${action.summary}"
+            }
+            is SidelineVoiceAction.CoachingNote -> {
+                val targetLane = if (mode == "bicyfl") "football" else playerLane
+                val sub = if (mode == "bicyfl") "Coaching / Press Box" else if (playerLane == "aubree") "Softball" else "Baseball"
+                gameNote = if (gameNote.isBlank()) action.text else "$gameNote · ${action.text}"
+                viewModel.addFamilyItem(
+                    lane = targetLane,
+                    title = action.text,
+                    subtag = sub,
+                    dueDateIso = LocalDate.now().toString(),
+                    notes = "Dictated via Sideline Voice Command",
+                )
+                savedMsg = "🎙️ ${action.summary}"
+            }
+            is SidelineVoiceAction.Unrecognized -> {
+                savedMsg = "Heard \"${action.raw}\" — try 'Touchdown Home', 'Next Quarter', 'Strike', or 'Coaching note: ...'"
+            }
+        }
+    }
+
+    val voiceCommandLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val top = matches?.firstOrNull().orEmpty()
+            if (top.isNotBlank()) {
+                applySidelineVoiceTranscript(top)
+            }
+        }
+    }
+
     CollapsibleBentoCard(
-        title = "Sideline Scoreboard & Pitch Counter",
-        subtitle = "Offline BICYFL football scorekeeping + Chase baseball / Aubree softball counter",
+        title = "Sideline Scoreboard & Voice Commander",
+        subtitle = "Hands-free BICYFL press-box voice triggers, coaching dictation & Diamond pitch counter",
         icon = Icons.Default.SportsFootball,
-        badgeText = "Scorekeeper",
+        badgeText = "Voice + Score",
         initiallyExpanded = false,
     ) {
-        if (diamondIntent != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = {
+                    runCatching {
+                        val promptText = if (mode == "bicyfl") {
+                            "Say 'Touchdown Home', 'Next Quarter', or 'Coaching note: ...'"
+                        } else {
+                            "Say 'Strike', 'Ball', 'Run Home', 'Next Inning', or 'Note: ...'"
+                        }
+                        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, promptText)
+                        }
+                        voiceCommandLauncher.launch(speechIntent)
+                    }.onFailure {
+                        savedMsg = "Pixel Voice Recognizer unavailable on this device."
+                    }
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = com.geist.commandcenter.ui.theme.Forest800,
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ),
             ) {
+                Icon(Icons.Default.Mic, contentDescription = null, tint = com.geist.commandcenter.ui.theme.Gold400, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Voice Command / Dictate Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+
+            if (diamondIntent != null) {
                 TextButton(onClick = { runCatching { context.startActivity(diamondIntent) } }) {
-                    Text("Open Diamond Scorekeeper App →", fontWeight = FontWeight.Bold)
+                    Text("Diamond App →", fontWeight = FontWeight.Bold)
                 }
             }
         }

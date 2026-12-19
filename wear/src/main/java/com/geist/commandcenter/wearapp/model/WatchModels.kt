@@ -46,9 +46,12 @@ data class WatchSnapshot(
     val nextShiftClinicName: String = "",
     val nextShiftStart24: String = "",
     val nextShiftEnd24: String = "",
+    val nextShiftLeaveBy24: String = "",
     val nextShiftLeaveBy12h: String = "",
     val nextShiftRoundTripMiles: Double = 0.0,
     val nextShiftReimbLabel: String = "",
+    val arrivedClinicId: String = "",
+    val arrivedClinicName: String = "",
     val nextEventTitle: String = "",
     val nextEventTimeLabel: String = "",
     val weatherSummary: String = "",
@@ -107,9 +110,12 @@ data class WatchSnapshot(
         obj.put("nextShiftClinicName", nextShiftClinicName)
         obj.put("nextShiftStart24", nextShiftStart24)
         obj.put("nextShiftEnd24", nextShiftEnd24)
+        obj.put("nextShiftLeaveBy24", nextShiftLeaveBy24)
         obj.put("nextShiftLeaveBy12h", nextShiftLeaveBy12h)
         obj.put("nextShiftRoundTripMiles", nextShiftRoundTripMiles)
         obj.put("nextShiftReimbLabel", nextShiftReimbLabel)
+        obj.put("arrivedClinicId", arrivedClinicId)
+        obj.put("arrivedClinicName", arrivedClinicName)
         obj.put("nextEventTitle", nextEventTitle)
         obj.put("nextEventTimeLabel", nextEventTimeLabel)
         obj.put("weatherSummary", weatherSummary)
@@ -232,9 +238,12 @@ data class WatchSnapshot(
                     nextShiftClinicName = obj.optString("nextShiftClinicName", ""),
                     nextShiftStart24 = obj.optString("nextShiftStart24", ""),
                     nextShiftEnd24 = obj.optString("nextShiftEnd24", ""),
+                    nextShiftLeaveBy24 = obj.optString("nextShiftLeaveBy24", ""),
                     nextShiftLeaveBy12h = obj.optString("nextShiftLeaveBy12h", ""),
                     nextShiftRoundTripMiles = obj.optDouble("nextShiftRoundTripMiles", 0.0),
                     nextShiftReimbLabel = obj.optString("nextShiftReimbLabel", ""),
+                    arrivedClinicId = obj.optString("arrivedClinicId", ""),
+                    arrivedClinicName = obj.optString("arrivedClinicName", ""),
                     nextEventTitle = obj.optString("nextEventTitle", ""),
                     nextEventTimeLabel = obj.optString("nextEventTimeLabel", ""),
                     weatherSummary = obj.optString("weatherSummary", ""),

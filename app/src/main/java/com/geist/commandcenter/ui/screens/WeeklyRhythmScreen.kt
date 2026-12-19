@@ -1427,7 +1427,40 @@ fun WeeklyRhythmScreen(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(badge.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    badge.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = { viewModel.requestOpenWave2Sheet("lesson-deck:${badge.id}") },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Forest800,
+                                        contentColor = Color.White,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Book,
+                                        contentDescription = null,
+                                        tint = Gold400,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        "Lesson Deck",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
                             Text(badge.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Prerequisites", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             badge.prerequisitesList().forEach { pr ->

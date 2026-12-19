@@ -144,6 +144,7 @@ object PhoneWatchSyncManager {
                     weatherSummary = weatherSummaryOverride,
                     nextCalendarEventTitle = nextCalendarEventTitleOverride,
                     nextCalendarEventTime = nextCalendarEventTimeOverride,
+                    context = appCtx,
                 )
                 latestCachedSnapshotJson = json
                 PhoneWearTransport.pushSnapshotToWatch(appCtx, json)
@@ -165,6 +166,7 @@ object PhoneWatchSyncManager {
             weatherSummary = weatherSummaryOverride,
             nextCalendarEventTitle = nextCalendarEventTitleOverride,
             nextCalendarEventTime = nextCalendarEventTimeOverride,
+            context = appCtx,
         )
         latestCachedSnapshotJson = json
         return PhoneWearTransport.pushSnapshotToWatch(appCtx, json)
@@ -175,6 +177,7 @@ object PhoneWatchSyncManager {
         weatherSummary: String = "",
         nextCalendarEventTitle: String = "",
         nextCalendarEventTime: String = "",
+        context: Context? = null,
     ): String {
         val nowMs = System.currentTimeMillis()
         val today = LocalDate.now()
@@ -264,6 +267,12 @@ object PhoneWatchSyncManager {
             }
         }
 
+        val arrivedMatch = if (active == null && context != null) {
+            GeistNotificationScheduler.detectPassiveArrivedClinic(context, clinics)
+        } else {
+            null
+        }
+
         val stamp = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
         val obj = JSONObject()
         obj.put("updatedAtEpochMs", nowMs)
@@ -287,9 +296,12 @@ object PhoneWatchSyncManager {
         obj.put("nextShiftClinicName", nextShiftClinicName)
         obj.put("nextShiftStart24", upcomingShift?.startTime.orEmpty())
         obj.put("nextShiftEnd24", upcomingShift?.endTime.orEmpty())
+        obj.put("nextShiftLeaveBy24", upcomingShift?.leaveBy.orEmpty())
         obj.put("nextShiftLeaveBy12h", nextShiftLeaveBy12h)
         obj.put("nextShiftRoundTripMiles", upcomingShift?.roundTripMiles ?: 0.0)
         obj.put("nextShiftReimbLabel", nextShiftReimbLabel)
+        obj.put("arrivedClinicId", arrivedMatch?.clinicId.orEmpty())
+        obj.put("arrivedClinicName", arrivedMatch?.clinicName.orEmpty())
         obj.put("nextEventTitle", resolvedEventTitle)
         obj.put("nextEventTimeLabel", resolvedEventTime)
         obj.put("weatherSummary", weatherSummary)

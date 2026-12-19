@@ -305,4 +305,68 @@ class DomainLogicTest {
         assertEquals("138492011", cred.credentialNumber)
         assertEquals("2028-09-30", cred.expirationDateIso)
     }
+
+    @Test
+    fun wave3VoiceScorekeeperFloatProfitCalculatorAnd18BadgeLessonDeckWork() {
+        // 1. Sideline Voice Scorekeeper & Coaching Dictation
+        val tdHome = com.geist.commandcenter.data.SidelineVoiceParser.parse("Touchdown Home", "bicyfl", "Birdsboro", "Exeter")
+        assertTrue(tdHome is com.geist.commandcenter.data.SidelineVoiceAction.ScoreDelta)
+        assertEquals(6, (tdHome as com.geist.commandcenter.data.SidelineVoiceAction.ScoreDelta).delta)
+        assertTrue(tdHome.isHome)
+
+        val fgAway = com.geist.commandcenter.data.SidelineVoiceParser.parse("Field goal visitor", "bicyfl")
+        assertTrue(fgAway is com.geist.commandcenter.data.SidelineVoiceAction.ScoreDelta)
+        assertEquals(3, (fgAway as com.geist.commandcenter.data.SidelineVoiceAction.ScoreDelta).delta)
+        assertFalse(fgAway.isHome)
+
+        val coachNote = com.geist.commandcenter.data.SidelineVoiceParser.parse(
+            "Coaching note: work on weak-side contain Thursday",
+            "bicyfl",
+        )
+        assertTrue(coachNote is com.geist.commandcenter.data.SidelineVoiceAction.CoachingNote)
+        assertEquals(
+            "Work on weak-side contain Thursday",
+            (coachNote as com.geist.commandcenter.data.SidelineVoiceAction.CoachingNote).text,
+        )
+
+        val strikeCmd = com.geist.commandcenter.data.SidelineVoiceParser.parse("Strike", "diamond")
+        assertTrue(strikeCmd is com.geist.commandcenter.data.SidelineVoiceAction.DiamondCount)
+        assertEquals("strike", (strikeCmd as com.geist.commandcenter.data.SidelineVoiceAction.DiamondCount).kind)
+
+        // 2. Smart Float-Shift What-If Profit Calculator (Reimbursable Lancaster vs Local Exeter $0 rule + OT split)
+        val clinics = SeedData.clinics()
+        val lancaster = clinics.first { it.id == "lancaster" }
+        val exeter = clinics.first { it.id == "exeter" }
+
+        val evalLancasterOt = com.geist.commandcenter.data.FloatShiftCalculator.evaluate(
+            clinic = lancaster,
+            shiftHours = 8.0,
+            currentWeekHours = 36.0, // 4h Reg + 4h OT!
+            hourlyRate = 25.0,
+            otMultiplier = 1.5,
+            kiaMpg = 31.0,
+            gasPricePerGal = 3.25,
+        )
+        assertEquals(4.0, evalLancasterOt.regularHoursAdded, 0.01)
+        assertEquals(4.0, evalLancasterOt.overtimeHoursAdded, 0.01)
+        assertEquals(250.0, evalLancasterOt.grossWagesUsd, 0.01) // 4*25 + 4*37.50 = 250
+        assertTrue(evalLancasterOt.mileagePayoutUsd > 35.0)
+        assertTrue(evalLancasterOt.totalNetTakeHomeUsd > evalLancasterOt.grossWagesUsd)
+
+        val evalExeterLocal = com.geist.commandcenter.data.FloatShiftCalculator.evaluate(
+            clinic = exeter,
+            shiftHours = 8.0,
+            currentWeekHours = 36.0,
+            hourlyRate = 25.0,
+        )
+        assertEquals(0.0, evalExeterLocal.mileagePayoutUsd, 0.01) // 5-office $0 rule strictly enforced!
+
+        // 3. All 18 Pre-Loaded Merit Badges have custom Counselor Lesson Decks
+        assertEquals(18, com.geist.commandcenter.data.MeritBadgeLessonCatalog.allPlansCount())
+        SeedData.meritBadges().forEach { badge ->
+            val plan = com.geist.commandcenter.data.MeritBadgeLessonCatalog.planFor(badge.id)
+            assertEquals(3, plan.scenarios.size)
+            assertEquals(3, plan.verificationCheckpoints.size)
+        }
+    }
 }

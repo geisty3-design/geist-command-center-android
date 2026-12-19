@@ -149,21 +149,36 @@ fun GeistApp(
     var showCameraScannerSheet by remember { mutableStateOf(false) }
     var showHopInSheet by remember { mutableStateOf(false) }
     var hopInForceHome by remember { mutableStateOf(false) }
+    var showWhatIfSheet by remember { mutableStateOf(false) }
+    var whatIfClinicId by remember { mutableStateOf("lancaster") }
+    var showCounselorDeckSheet by remember { mutableStateOf(false) }
+    var counselorDeckBadgeId by remember { mutableStateOf("first-aid") }
 
     LaunchedEffect(requestedWave2Sheet) {
-        when (requestedWave2Sheet) {
-            "scan" -> {
+        val req = requestedWave2Sheet ?: return@LaunchedEffect
+        when {
+            req == "scan" -> {
                 showCameraScannerSheet = true
                 viewModel.consumeWave2Sheet()
             }
-            "hop-in" -> {
+            req == "hop-in" -> {
                 hopInForceHome = false
                 showHopInSheet = true
                 viewModel.consumeWave2Sheet()
             }
-            "hop-in-home" -> {
+            req == "hop-in-home" -> {
                 hopInForceHome = true
                 showHopInSheet = true
+                viewModel.consumeWave2Sheet()
+            }
+            req.startsWith("what-if") -> {
+                whatIfClinicId = req.substringAfter(":", "lancaster").ifBlank { "lancaster" }
+                showWhatIfSheet = true
+                viewModel.consumeWave2Sheet()
+            }
+            req.startsWith("lesson-deck") -> {
+                counselorDeckBadgeId = req.substringAfter(":", "first-aid").ifBlank { "first-aid" }
+                showCounselorDeckSheet = true
                 viewModel.consumeWave2Sheet()
             }
         }
@@ -1188,6 +1203,24 @@ fun GeistApp(
             viewModel = viewModel,
             forceHeadingHomeInitial = hopInForceHome,
             onDismiss = { showHopInSheet = false },
+        )
+    }
+
+    if (showWhatIfSheet) {
+        com.geist.commandcenter.ui.screens.FloatShiftWhatIfModalSheet(
+            state = state,
+            viewModel = viewModel,
+            initialClinicId = whatIfClinicId,
+            onDismiss = { showWhatIfSheet = false },
+        )
+    }
+
+    if (showCounselorDeckSheet) {
+        com.geist.commandcenter.ui.screens.MeritBadgeCounselorDeckModalSheet(
+            state = state,
+            viewModel = viewModel,
+            initialBadgeId = counselorDeckBadgeId,
+            onDismiss = { showCounselorDeckSheet = false },
         )
     }
 }
