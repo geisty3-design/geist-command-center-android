@@ -741,6 +741,14 @@ fun TimeClockScreen(
             )
         }
 
+        // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
+        item {
+            BiweeklyPayAndMileageAuditCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // =====================================================================
         // 3. SECONDARY FIELD TOOLS (GPS RADAR, SITE PLAYBOOK, PAYCHECK CSV)
         // =====================================================================

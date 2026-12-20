@@ -668,4 +668,95 @@ class DomainLogicTest {
                 .contains("my.Scouting Commissioner Tools")
         )
     }
+
+    @Test
+    fun wave7ForwardAndManualReimbursementPlusFlagshipEnginesWork() {
+        val priorLancasterShift = com.geist.commandcenter.data.ShiftEntity(
+            id = "prior-1",
+            dateIso = "2026-12-15",
+            clinicId = "lancaster",
+            startTime = "08:00",
+            endTime = "16:30",
+            bufferMinutes = 15,
+            vehicleId = "kia-2023",
+            roundTripMiles = 76.0,
+            leaveBy = "07:00",
+            mileageApplied = true,
+            notes = "",
+        )
+        val newFutureLancasterShift = priorLancasterShift.copy(
+            id = "future-1",
+            dateIso = "2026-12-22",
+        )
+        val newExeterLocalShift = priorLancasterShift.copy(
+            id = "future-local",
+            dateIso = "2026-12-23",
+            clinicId = "exeter",
+            roundTripMiles = 14.0,
+        )
+
+        val autoSettings = mapOf(
+            "reimbStartDateIso" to "2026-12-20",
+            "reimbAutoMode" to com.geist.commandcenter.data.ReimbursementLedgerEngine.MODE_AUTO_FROM_HERE,
+            "reimbLegacyPreV3IdsPipe" to "prior-1",
+        )
+
+        // 1. Previous shift MUST NOT count toward reimbursement ($0.00, Prior), while new forward shift DOES auto-add!
+        val priorDec = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(priorLancasterShift, autoSettings)
+        assertFalse(priorDec.included)
+        assertTrue(priorDec.isPriorHistory)
+        assertEquals(0.0, priorDec.payoutUsd, 0.001)
+
+        val futureDec = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(newFutureLancasterShift, autoSettings)
+        assertTrue(futureDec.included)
+        assertEquals(69.1, futureDec.reimbursableMiles, 0.01) // 76.0 - 6.9 = 69.1
+
+        val localDec = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(newExeterLocalShift, autoSettings)
+        assertFalse(localDec.included)
+        assertFalse(localDec.isEligibleClinic)
+
+        // Summary keeps all 166.0 actual Kia Soul car miles, but ONLY 69.1 reimbursable miles from here forward!
+        val summary = com.geist.commandcenter.data.ReimbursementLedgerEngine.summarizeScope(
+            shifts = listOf(priorLancasterShift, newFutureLancasterShift, newExeterLocalShift),
+            settings = autoSettings,
+        )
+        assertEquals(166.0, summary.totalActualCarMiles, 0.01)
+        assertEquals(69.1, summary.totalReimbMiles, 0.01)
+        assertEquals(1, summary.countedShiftCount)
+
+        // 2. Manual-Only mode holds even future shifts at $0 until user claims them
+        val manualOnlySettings = autoSettings + ("reimbAutoMode" to com.geist.commandcenter.data.ReimbursementLedgerEngine.MODE_MANUAL_ONLY)
+        assertFalse(com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(newFutureLancasterShift, manualOnlySettings).included)
+        val (claimsPipe, skipsPipe) = com.geist.commandcenter.data.ReimbursementLedgerEngine.toggleShiftClaimOverride(
+            newFutureLancasterShift,
+            manualOnlySettings,
+        )
+        val claimedSettings = manualOnlySettings + ("reimbManualClaimShiftIdsPipe" to claimsPipe) + ("reimbManualSkipShiftIdsPipe" to skipsPipe)
+        assertTrue(com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(newFutureLancasterShift, claimedSettings).included)
+
+        // 3. Frontier Scouter QR Pass encodes cleanly in ISO/IEC 18004 QR
+        val passQr = com.geist.commandcenter.data.IsoQrCodeGenerator.encode(
+            com.geist.commandcenter.data.FrontierScouterPassBuilder.buildQrPayload()
+        )
+        assertTrue(passQr.size >= 29 && passQr[0][0] && passQr[3][3])
+
+        // 4. Tabletop diagrams, Kia Margin vs Cost, and Evening Clinic-to-Sideline Handoff Radar
+        assertEquals(4, com.geist.commandcenter.data.TabletopVisualAidsCatalog.DIAGRAMS.size)
+        val margin = com.geist.commandcenter.data.KiaMarginVsCostEngine.evaluate("2023 Kia Soul", summary)
+        assertTrue(margin.reimbursementEarnedUsd > margin.totalOperatingCostUsd)
+
+        val clinics = SeedData.clinics()
+        val alerts = com.geist.commandcenter.data.EveningHandoffRadarEngine.scanUpcomingHandoffs(
+            shifts = listOf(
+                newFutureLancasterShift.copy(dateIso = "2026-12-23", endTime = "18:15") // Wednesday Roundtable at 19:00!
+            ),
+            clinics = clinics,
+            mbSessions = emptyList(),
+            councilEvents = emptyList(),
+            familyItems = emptyList(),
+            today = java.time.LocalDate.of(2026, 12, 20),
+        )
+        assertEquals(1, alerts.size)
+        assertTrue(alerts.first().severity in setOf("TIGHT", "OVERLAP"))
+    }
 }

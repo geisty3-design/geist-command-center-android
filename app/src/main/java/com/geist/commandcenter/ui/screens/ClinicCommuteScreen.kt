@@ -174,21 +174,37 @@ fun ClinicCommuteScreen(
     val previewReimbUsd = CommuteMath.reimbursementDollars(previewRt, deductionMiles, ratePerMile, selectedClinic?.id)
     val previewLeave = selectedClinic?.let { CommuteMath.computeLeaveBy24(startTime, it.estDriveMinutes, bufferMin) } ?: ""
 
-    // Period filtering for Reimbursement Bento Card
+    // Period filtering for Reimbursement Bento Card (v3.0.0 Forward-Only + Manual Reimbursement Ledger!)
     val currentMonthPrefix = remember { LocalDate.now().toString().take(7) } // YYYY-MM
-    val scopedShifts = remember(state.shifts, reimbScope, currentMonthPrefix) {
+    val scopeDatePredicate: (String) -> Boolean = remember(reimbScope, currentMonthPrefix) {
         if (reimbScope == "month") {
-            state.shifts.filter { it.dateIso.startsWith(currentMonthPrefix) }
+            { d -> d.startsWith(currentMonthPrefix) }
         } else {
-            state.shifts
+            { true }
         }
     }
-    val scopedCarMiles = scopedShifts.sumOf { it.roundTripMiles }
-    val scopedReimbMiles = scopedShifts.sumOf { CommuteMath.reimbursableMiles(it.roundTripMiles, deductionMiles, it.clinicId) }
-    val scopedReimbDollars = scopedShifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile, it.clinicId) }
+    val scopedShifts = remember(state.shifts, scopeDatePredicate) {
+        state.shifts.filter { scopeDatePredicate(it.dateIso) }
+    }
+    val scopedReimbSummary = remember(state.shifts, state.settings, scopeDatePredicate) {
+        com.geist.commandcenter.data.ReimbursementLedgerEngine.summarizeScope(
+            shifts = state.shifts,
+            settings = state.settings,
+            datePredicate = scopeDatePredicate,
+        )
+    }
+    val allTimeReimbSummary = remember(state.shifts, state.settings) {
+        com.geist.commandcenter.data.ReimbursementLedgerEngine.summarizeScope(
+            shifts = state.shifts,
+            settings = state.settings,
+        )
+    }
+    val scopedCarMiles = scopedReimbSummary.totalActualCarMiles
+    val scopedReimbMiles = scopedReimbSummary.totalReimbMiles
+    val scopedReimbDollars = scopedReimbSummary.totalPayoutUsd
 
-    val totalCarMilesAll = state.shifts.sumOf { it.roundTripMiles }
-    val totalReimbDollarsAll = state.shifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile, it.clinicId) }
+    val totalCarMilesAll = allTimeReimbSummary.totalActualCarMiles
+    val totalReimbDollarsAll = allTimeReimbSummary.totalPayoutUsd
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -263,6 +279,8 @@ fun ClinicCommuteScreen(
                                         serviceLogs = state.serviceLogs,
                                         deductionMiles = deductionMiles,
                                         ratePerMile = ratePerMile,
+                                        settings = state.settings,
+                                        datePredicate = scopeDatePredicate,
                                     )
                                 }
                                 com.geist.commandcenter.pdf.GeistPdfExporter.sharePdfFile(
@@ -825,7 +843,15 @@ fun ClinicCommuteScreen(
                     }
                 }
 
-                if (scopedShifts.isNotEmpty()) {
+                ReimbursementForwardAndManualControls(
+                    state = state,
+                    viewModel = viewModel,
+                    deductionMiles = deductionMiles,
+                    ratePerMile = ratePerMile,
+                    datePredicate = scopeDatePredicate,
+                )
+
+                if (scopedShifts.isNotEmpty() || scopedReimbSummary.manualEntryCount > 0) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -833,30 +859,40 @@ fun ClinicCommuteScreen(
                             .fillMaxWidth()
                             .clip(CircleShape)
                             .clickable {
+                                val manualEntries = com.geist.commandcenter.data.ReimbursementLedgerEngine
+                                    .parseManualEntries(state.settings["reimbManualEntriesJson"])
+                                    .filter { scopeDatePredicate(it.dateIso) }
                                 val report = buildString {
                                     appendLine(
-                                        "Dermatology Partners Mileage Reimbursement (${if (reimbScope == "month") currentMonthPrefix else "All Logged Shifts"})"
+                                        "Dermatology Partners Mileage Reimbursement (${if (reimbScope == "month") currentMonthPrefix else "Forward & Manual Ledger"})"
                                     )
                                     appendLine("Origin: Birdsboro, PA 19508 | Base Deduction: -$deductionMiles mi RT | Rate: ${CommuteMath.formatUsd(ratePerMile)}/mi")
                                     appendLine("Rule: Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = $0.00 reimb (home cluster)")
                                     appendLine("------------------------------------------------------------")
                                     scopedShifts.sortedBy { it.dateIso }.forEach { s ->
                                         val cName = clinicMap[s.clinicId]?.name ?: s.clinicId
-                                        val eligible = CommuteMath.isClinicReimbursable(s.clinicId)
-                                        val rMi = CommuteMath.reimbursableMiles(s.roundTripMiles, deductionMiles, s.clinicId)
-                                        val usd = CommuteMath.formatUsd(CommuteMath.reimbursementDollars(s.roundTripMiles, deductionMiles, ratePerMile, s.clinicId))
-                                        if (eligible) {
-                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT - $deductionMiles = $rMi reimb mi | $usd")
+                                        val dec = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(
+                                            shift = s,
+                                            settings = state.settings,
+                                            deductionMiles = deductionMiles,
+                                            ratePerMile = ratePerMile,
+                                        )
+                                        if (dec.included) {
+                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT - $deductionMiles = ${dec.reimbursableMiles} reimb mi | ${CommuteMath.formatUsd(dec.payoutUsd)}")
                                         } else {
-                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT | Non-Reimbursable ($0.00)")
+                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT | ${dec.statusBadge} ($0.00)")
                                         }
+                                    }
+                                    manualEntries.sortedBy { it.dateIso }.forEach { m ->
+                                        appendLine("${m.dateIso} | [Manual] ${m.label} | Reimb: ${m.reimbursableMiles} mi | ${CommuteMath.formatUsd(m.payoutUsd)}")
                                     }
                                     appendLine("------------------------------------------------------------")
                                     append(
                                         String.format(
                                             Locale.US,
-                                            "TOTAL (%d shifts): Car %.1f mi | Reimbursable %.1f mi | Payout %s",
-                                            scopedShifts.size,
+                                            "TOTAL (%d claimed + %d manual): Car %.1f mi | Reimbursable %.1f mi | Payout %s",
+                                            scopedReimbSummary.countedShiftCount,
+                                            scopedReimbSummary.manualEntryCount,
                                             scopedCarMiles,
                                             scopedReimbMiles,
                                             CommuteMath.formatUsd(scopedReimbDollars),
@@ -881,7 +917,7 @@ fun ClinicCommuteScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (copiedExpenseReport) "Copied Expense Log to Clipboard!" else "Copy Expense Report (${scopedShifts.size} Shifts · ${CommuteMath.formatUsd(scopedReimbDollars)})",
+                                if (copiedExpenseReport) "Copied Expense Log to Clipboard!" else "Copy Expense Report (${CommuteMath.formatUsd(scopedReimbDollars)})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 fontWeight = FontWeight.Bold,
@@ -892,14 +928,33 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Visual Kia Soul Oil & Tire Arc Gauges + Reimbursable vs Local Miles Split Bar
+        // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
+        item {
+            BiweeklyPayAndMileageAuditCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Visual Kia Soul Oil & Tire Arc Gauges + Wave 7.6 Payout vs Real Car Cost Gauge
         activeVehicle?.let { veh ->
+            item {
+                KiaMarginVsCostVisualCard(
+                    vehicleName = veh.name,
+                    reimbSummary = scopedReimbSummary,
+                    scopeLabel = if (reimbScope == "month") "This Month ($currentMonthPrefix)" else "All Logged Mileage",
+                    mpg = if (veh.year >= 2020) 31.0 else 28.0,
+                )
+            }
+
             item {
                 VehicleAndMileageCraftCard(
                     vehicle = veh,
                     shifts = scopedShifts,
                     deductionMiles = deductionMiles,
                     ratePerMile = ratePerMile,
+                    settings = state.settings,
+                    datePredicate = scopeDatePredicate,
                 )
             }
 
@@ -1036,13 +1091,12 @@ fun ClinicCommuteScreen(
                 state.shifts.forEach { shift ->
                     val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
                     val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
-                    val isEligible = CommuteMath.isClinicReimbursable(shift.clinicId)
-                    val reimbMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deductionMiles, shift.clinicId)
-                    val reimbUsd = if (isEligible) {
-                        CommuteMath.formatUsd(CommuteMath.reimbursementDollars(shift.roundTripMiles, deductionMiles, ratePerMile, shift.clinicId))
-                    } else {
-                        "No Reimb"
-                    }
+                    val decision = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(
+                        shift = shift,
+                        settings = state.settings,
+                        deductionMiles = deductionMiles,
+                        ratePerMile = ratePerMile,
+                    )
 
                     SwipeActionTile(
                         itemKey = shift.id,
@@ -1059,7 +1113,26 @@ fun ClinicCommuteScreen(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("$clinicName · ${formatFriendlyDateLabel(shift.dateIso)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        StatusCapsule(text = reimbUsd)
+                                        Box(
+                                            modifier = if (decision.isEligibleClinic) {
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        val (nextClaims, nextSkips) = com.geist.commandcenter.data.ReimbursementLedgerEngine
+                                                            .toggleShiftClaimOverride(shift, state.settings)
+                                                        viewModel.saveSetting("reimbManualClaimShiftIdsPipe", nextClaims)
+                                                        viewModel.saveSetting("reimbManualSkipShiftIdsPipe", nextSkips)
+                                                    }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ) {
+                                            StatusCapsule(
+                                                text = decision.statusBadge,
+                                                containerColor = if (decision.included) Color(0x2610B981) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                contentColor = if (decision.included) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                         if (isOnGCal) {
                                             StatusCapsule(
                                                 text = "On GCal",
@@ -1074,7 +1147,11 @@ fun ClinicCommuteScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        if (isEligible) "Car: +${shift.roundTripMiles} mi · Reimb: $reimbMi mi (-$deductionMiles)" else "Car: +${shift.roundTripMiles} mi · Local cluster ($0.00)",
+                                        when {
+                                            decision.included -> "Car: +${shift.roundTripMiles} mi · Reimb: ${decision.reimbursableMiles} mi (-$deductionMiles)"
+                                            decision.isEligibleClinic -> "Car: +${shift.roundTripMiles} mi · ${decision.statusBadge} (tap badge to claim)"
+                                            else -> "Car: +${shift.roundTripMiles} mi · Local cluster ($0.00)"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold,

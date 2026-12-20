@@ -807,6 +807,7 @@ fun HopInCommuteModalSheet(
                                     ?: CommuteMath.DEFAULT_DEDUCTION_MILES,
                                 ratePerMile = state.settings["reimbRatePerMile"]?.toDoubleOrNull()
                                     ?: CommuteMath.DEFAULT_RATE_PER_MILE,
+                                settings = state.settings,
                             )
                         }
                         GeistPdfExporter.sharePdfFile(context, pdfFile, "Share Travel CCMA Mileage & Payroll PDF")

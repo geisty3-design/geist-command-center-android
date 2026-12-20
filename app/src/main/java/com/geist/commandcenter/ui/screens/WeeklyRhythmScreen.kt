@@ -1683,6 +1683,39 @@ fun WeeklyRhythmScreen(
             }
         }
 
+        // Wave 7.3 & 7.5: Scouter QR Pass + Clinic-to-Evening Handoff Radar
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Roundtable & Camporee Pass",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                FrontierScouterQrPassPill(state = state)
+            }
+        }
+
+        item {
+            EveningClinicToSidelineHandoffCard(state = state)
+        }
+
+        // Wave 7.4: Interactive Tabletop Counseling Visual Aids
+        item {
+            TabletopCounselingVisualAidsCard()
+        }
+
+        // Wave 7.1: Scout Med-Form (A/B/C), YPT Rings & Campout Loadout Deck
+        item {
+            ScoutMedComplianceAndCampoutCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Wave 6: Frontier District Unit Health Pulse Radar (Commissioner Tools Upgrade)
         item {
             FrontierUnitHealthRadarCard(

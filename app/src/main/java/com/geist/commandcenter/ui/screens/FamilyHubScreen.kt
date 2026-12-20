@@ -209,6 +209,19 @@ fun FamilyHubScreen(
             CourtOfHonorPhotographicWall(state = state)
         }
 
+        // Wave 7.5: Evening Clinic-to-Sideline Handoff Radar (with 1-Tap Alyssa SMS)
+        item {
+            EveningClinicToSidelineHandoffCard(state = state)
+        }
+
+        // Wave 7.1: Scout Med-Form (A/B/C), YPT Renewal Rings & Campout Loadout Deck
+        item {
+            ScoutMedComplianceAndCampoutCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Smooth Capsule Lane Filter Pills right at top so Family Lanes shine without scrolling
         item {
             Row(

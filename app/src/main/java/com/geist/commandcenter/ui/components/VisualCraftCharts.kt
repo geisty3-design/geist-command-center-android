@@ -223,6 +223,8 @@ fun VehicleAndMileageCraftCard(
     shifts: List<ShiftEntity>,
     deductionMiles: Double,
     ratePerMile: Double,
+    settings: Map<String, String> = emptyMap(),
+    datePredicate: (String) -> Boolean = { true },
 ) {
     val milesSinceOil = (vehicle.odometer - vehicle.lastOilOdometer).coerceAtLeast(0)
     val oilRemaining = (vehicle.oilIntervalMiles - milesSinceOil).coerceAtLeast(0)
@@ -236,14 +238,15 @@ fun VehicleAndMileageCraftCard(
         (tireRemaining.toFloat() / vehicle.tireIntervalMiles.toFloat()).coerceIn(0f, 1f)
     } else 1f
 
-    val reimbMiles = shifts.sumOf {
-        CommuteMath.reimbursableMiles(it.roundTripMiles, deductionMiles, it.clinicId)
-    }
+    val summary = com.geist.commandcenter.data.ReimbursementLedgerEngine.summarizeScope(
+        shifts = shifts,
+        settings = settings,
+        datePredicate = datePredicate,
+    )
+    val reimbMiles = summary.totalReimbMiles
     val totalMiles = shifts.sumOf { it.roundTripMiles }
     val localNonReimbMiles = (totalMiles - reimbMiles).coerceAtLeast(0.0)
-    val totalPayout = shifts.sumOf {
-        CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, ratePerMile, it.clinicId)
-    }
+    val totalPayout = summary.totalPayoutUsd
     val reimbShare = if (totalMiles > 0.1) (reimbMiles / totalMiles).toFloat().coerceIn(0.08f, 0.92f) else 0.5f
 
     BentoCard {

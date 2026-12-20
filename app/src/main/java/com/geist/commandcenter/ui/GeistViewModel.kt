@@ -226,6 +226,32 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     .forEach { dao.deleteGoogleAccount(it.email) }
                 dao.upsertSetting(SettingEntity("purgedDemoUnknownNames_v180", "true"))
             }
+            if (bootSettings["reimbV3CutoverDone"] != "true") {
+                val preExistingIds = dao.observeShifts().first().map { it.id }.toSet()
+                dao.upsertSetting(
+                    SettingEntity(
+                        "reimbLegacyPreV3IdsPipe",
+                        com.geist.commandcenter.data.ReimbursementLedgerEngine.encodePipeIds(preExistingIds),
+                    )
+                )
+                if (bootSettings["reimbStartDateIso"].isNullOrBlank()) {
+                    dao.upsertSetting(
+                        SettingEntity(
+                            "reimbStartDateIso",
+                            com.geist.commandcenter.data.ReimbursementLedgerEngine.DEFAULT_CUTOVER_DATE_ISO,
+                        )
+                    )
+                }
+                if (bootSettings["reimbAutoMode"].isNullOrBlank()) {
+                    dao.upsertSetting(
+                        SettingEntity(
+                            "reimbAutoMode",
+                            com.geist.commandcenter.data.ReimbursementLedgerEngine.MODE_AUTO_FROM_HERE,
+                        )
+                    )
+                }
+                dao.upsertSetting(SettingEntity("reimbV3CutoverDone", "true"))
+            }
             if (bootSettings["seededDefaultGeisty3_v191"] != "true") {
                 val existingAccs = dao.getAllGoogleAccounts()
                 if (existingAccs.none { it.email.equals(DEFAULT_GOOGLE_ACCOUNT_EMAIL, ignoreCase = true) }) {
@@ -1741,6 +1767,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch(Dispatchers.IO) {
             dao.upsertShift(created)
+            markShiftCreatedFromHereInternal(created.id)
             if (applyImmediately) {
                 val veh = dao.getVehicleById(vehicleId)
                 if (veh != null) {
@@ -1759,6 +1786,32 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 settings = dao.observeSettings().first().associate { it.key to it.value },
             )
             scheduleAutoDriveBackup()
+        }
+    }
+
+    private suspend fun markShiftCreatedFromHereInternal(shiftId: String) {
+        val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+        val existing = com.geist.commandcenter.data.ReimbursementLedgerEngine
+            .parsePipeIds(settingsMap["reimbCreatedFromHereIdsPipe"])
+            .toMutableSet()
+        existing.add(shiftId)
+        dao.upsertSetting(
+            SettingEntity(
+                "reimbCreatedFromHereIdsPipe",
+                com.geist.commandcenter.data.ReimbursementLedgerEngine.encodePipeIds(existing),
+            )
+        )
+        // Also ensure it is removed from legacy pre-v3 snapshot if editing an existing date
+        val legacy = com.geist.commandcenter.data.ReimbursementLedgerEngine
+            .parsePipeIds(settingsMap["reimbLegacyPreV3IdsPipe"])
+            .toMutableSet()
+        if (legacy.remove(shiftId)) {
+            dao.upsertSetting(
+                SettingEntity(
+                    "reimbLegacyPreV3IdsPipe",
+                    com.geist.commandcenter.data.ReimbursementLedgerEngine.encodePipeIds(legacy),
+                )
+            )
         }
     }
 
@@ -1795,6 +1848,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     notes = prev?.notes ?: "Batch week schedule",
                 )
                 dao.upsertShift(shift)
+                markShiftCreatedFromHereInternal(shift.id)
                 if (autoSync) {
                     syncShiftToGoogleCalendar(appCtx, shift, openFallback = false)
                 }
@@ -2092,9 +2146,10 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     if (veh != null) {
                         dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(rt).toInt()))
                     }
+                    val autoId = UUID.randomUUID().toString()
                     dao.upsertShift(
                         ShiftEntity(
-                            id = UUID.randomUUID().toString(),
+                            id = autoId,
                             dateIso = completed.dateIso,
                             clinicId = clinic.id,
                             startTime = completed.clockInTime,
@@ -2107,6 +2162,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                             notes = "Auto-logged from Time Clock",
                         )
                     )
+                    markShiftCreatedFromHereInternal(autoId)
                 }
             }
             scheduleAutoDriveBackup()

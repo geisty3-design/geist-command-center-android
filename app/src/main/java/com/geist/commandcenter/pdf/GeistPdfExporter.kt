@@ -254,26 +254,28 @@ object GeistPdfExporter {
         serviceLogs: List<ServiceLogEntity>,
         deductionMiles: Double = CommuteMath.DEFAULT_DEDUCTION_MILES,
         ratePerMile: Double = CommuteMath.DEFAULT_RATE_PER_MILE,
+        settings: Map<String, String> = emptyMap(),
+        datePredicate: (String) -> Boolean = { true },
     ): File {
         val clinicMap = clinics.associateBy { it.id }
         val sortedShifts = shifts.sortedByDescending { it.dateIso }
 
-        var reimbShiftsCount = 0
+        val reimbSummary = com.geist.commandcenter.data.ReimbursementLedgerEngine.summarizeScope(
+            shifts = sortedShifts,
+            settings = settings,
+            datePredicate = datePredicate,
+        )
+
+        var reimbShiftsCount = reimbSummary.countedShiftCount + reimbSummary.manualEntryCount
         var localShiftsCount = 0
         var totalCarMiles = 0.0
-        var totalReimbMiles = 0.0
+        var totalReimbMiles = reimbSummary.totalReimbMiles
         var totalLocalNonReimbMiles = 0.0
-        var totalReimbDollars = 0.0
+        var totalReimbDollars = reimbSummary.totalPayoutUsd
 
         sortedShifts.forEach { s ->
             totalCarMiles += s.roundTripMiles
-            if (CommuteMath.isClinicReimbursable(s.clinicId)) {
-                reimbShiftsCount++
-                val rMi = CommuteMath.reimbursableMiles(s.roundTripMiles, deductionMiles, s.clinicId)
-                val rUsd = CommuteMath.reimbursementDollars(s.roundTripMiles, deductionMiles, ratePerMile, s.clinicId)
-                totalReimbMiles += rMi
-                totalReimbDollars += rUsd
-            } else {
+            if (!CommuteMath.isClinicReimbursable(s.clinicId)) {
                 localShiftsCount++
                 totalLocalNonReimbMiles += s.roundTripMiles
             }
