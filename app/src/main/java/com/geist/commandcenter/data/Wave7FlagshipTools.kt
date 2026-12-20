@@ -400,7 +400,9 @@ object BiweeklyPayAuditEngine {
         val startIso = start.toString()
         val endIso = end.toString()
         val periodKey = "${startIso}_${endIso}"
-        val rate = settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        val rate = (settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.takeIf { it > 0.0 }
+            ?: settings["hourlyPayRate"]?.toDoubleOrNull()?.takeIf { it > 0.0 })
+            ?: CommuteMath.DEFAULT_HOURLY_RATE_USD
 
         val wk1End = start.plusDays(6)
         val wk1Sec = timeEntries.filter { it.dateIso in startIso..wk1End.toString() }

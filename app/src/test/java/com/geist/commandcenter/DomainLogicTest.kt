@@ -784,5 +784,16 @@ class DomainLogicTest {
         )
         assertEquals(1, alerts.size)
         assertTrue(alerts.first().severity in setOf("TIGHT", "OVERLAP"))
+
+        // 5. Verified User Rates: $21.96/hr (1.5x OT = $32.94/hr) and $0.76/mile (69.1 mi * $0.76 = $52.516 -> $52.52)
+        assertEquals(21.96, com.geist.commandcenter.data.CommuteMath.DEFAULT_HOURLY_RATE_USD, 0.001)
+        assertEquals(0.76, com.geist.commandcenter.data.CommuteMath.DEFAULT_RATE_PER_MILE, 0.001)
+        assertEquals(52.52, summary.totalPayoutUsd, 0.01)
+        val biweekly = com.geist.commandcenter.data.BiweeklyPayAuditEngine.evaluateCurrentAndPreviousPeriod(
+            timeEntries = emptyList(),
+            shifts = emptyList(),
+            settings = emptyMap(),
+        )
+        assertEquals(21.96, biweekly.first().hourlyRate, 0.001)
     }
 }

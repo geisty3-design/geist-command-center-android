@@ -317,6 +317,12 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 dao.upsertSetting(SettingEntity("cleanSlateManualFirst_v310", "true"))
                 purgeAllGeistEventsFromGoogleCalendarsInternal(getApplication())
             }
+            if (bootSettings["ratesLocked_v311"] != "true") {
+                dao.upsertSetting(SettingEntity("ccmaHourlyRateUsd", "21.96"))
+                dao.upsertSetting(SettingEntity("hourlyPayRate", "21.96"))
+                dao.upsertSetting(SettingEntity("reimbRatePerMile", "0.76"))
+                dao.upsertSetting(SettingEntity("ratesLocked_v311", "true"))
+            }
             if (bootSettings["seededDefaultGeisty3_v191"] != "true") {
                 val existingAccs = dao.getAllGoogleAccounts()
                 if (existingAccs.none { it.email.equals(DEFAULT_GOOGLE_ACCOUNT_EMAIL, ignoreCase = true) }) {

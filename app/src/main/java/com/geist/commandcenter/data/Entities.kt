@@ -247,6 +247,7 @@ object WeeklyGuardrails {
 object CommuteMath {
     const val DEFAULT_DEDUCTION_MILES = 6.9
     const val DEFAULT_RATE_PER_MILE = 0.76
+    const val DEFAULT_HOURLY_RATE_USD = 21.96
 
     val NON_REIMBURSABLE_CLINIC_IDS: Set<String> = setOf(
         "pottstown",

@@ -109,14 +109,13 @@ fun FloatShiftWhatIfModalSheet(
     }
 
     val savedRate = (state.settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.takeIf { it > 0.0 }
-        ?: state.settings["hourlyPayRate"]?.toDoubleOrNull()?.takeIf { it > 0.0 }) ?: 0.0
+        ?: state.settings["hourlyPayRate"]?.toDoubleOrNull()?.takeIf { it > 0.0 })
+        ?: CommuteMath.DEFAULT_HOURLY_RATE_USD
     val savedOtMult = state.settings["overtimeMultiplier"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.5
     val savedMpg = state.settings["kiaSoulMpg"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 31.0
     val savedGas = state.settings["paGasPricePerGal"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 3.29
 
-    var rateText by remember(savedRate) {
-        mutableStateOf(if (savedRate > 0.0) String.format(Locale.US, "%.2f", savedRate) else "")
-    }
+    var rateText by remember(savedRate) { mutableStateOf(String.format(Locale.US, "%.2f", savedRate)) }
     var mpgText by remember(savedMpg) { mutableStateOf(String.format(Locale.US, "%.1f", savedMpg)) }
     var gasText by remember(savedGas) { mutableStateOf(String.format(Locale.US, "%.2f", savedGas)) }
 
@@ -360,7 +359,10 @@ fun FloatShiftWhatIfModalSheet(
                         value = rateText,
                         onValueChange = {
                             rateText = it
-                            it.toDoubleOrNull()?.let { r -> viewModel.saveSetting("hourlyPayRate", r.toString()) }
+                            it.toDoubleOrNull()?.let { r ->
+                                viewModel.saveSetting("ccmaHourlyRateUsd", r.toString())
+                                viewModel.saveSetting("hourlyPayRate", r.toString())
+                            }
                         },
                         label = "Rate ($/hr)",
                         modifier = Modifier.weight(1f),

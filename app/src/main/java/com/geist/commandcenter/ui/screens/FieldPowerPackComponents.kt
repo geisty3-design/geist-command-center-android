@@ -986,24 +986,23 @@ fun PaycheckAndCsvExportBentoCard(
     val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
     fun clinicLabel(cid: String) = if (cid == "admin") "Admin / Training" else clinicMap[cid]?.name ?: cid
 
-    val savedRate = state.settings["hourlyPayRate"]?.toDoubleOrNull() ?: 0.0
+    val savedRate = (state.settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.takeIf { it > 0.0 }
+        ?: state.settings["hourlyPayRate"]?.toDoubleOrNull()?.takeIf { it > 0.0 })
+        ?: CommuteMath.DEFAULT_HOURLY_RATE_USD
     val savedOtMult = state.settings["overtimeMultiplier"]?.toDoubleOrNull() ?: 1.5
     var showRateEditor by remember { mutableStateOf(false) }
-    var rateDraft by remember(savedRate) { mutableStateOf(if (savedRate > 0) savedRate.toString() else "") }
+    var rateDraft by remember(savedRate) { mutableStateOf(String.format(Locale.US, "%.2f", savedRate)) }
     var multDraft by remember(savedOtMult) { mutableStateOf(savedOtMult.toString()) }
 
-    val deductionMiles = state.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
-    val mileageRate = state.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
-
-    val matchingShifts = remember(state.shifts, scopeStartIso, scopeEndIso) {
-        state.shifts.filter { s ->
-            val afterStart = scopeStartIso == null || s.dateIso >= scopeStartIso
-            val beforeEnd = scopeEndIso == null || s.dateIso <= scopeEndIso
-            afterStart && beforeEnd
-        }
-    }
-    val reimbPayout = remember(matchingShifts, deductionMiles, mileageRate) {
-        matchingShifts.sumOf { CommuteMath.reimbursementDollars(it.roundTripMiles, deductionMiles, mileageRate, it.clinicId) }
+    val reimbPayout = remember(state.shifts, state.settings, scopeStartIso, scopeEndIso) {
+        com.geist.commandcenter.data.ReimbursementLedgerEngine.summarizeScope(
+            shifts = state.shifts,
+            settings = state.settings,
+            datePredicate = { d ->
+                (scopeStartIso == null || d >= scopeStartIso) &&
+                    (scopeEndIso == null || d <= scopeEndIso)
+            },
+        ).totalPayoutUsd
     }
 
     val (regPay, otPay, grossPay) = PayrollExportFormatter.estimateGrossPay(
@@ -1024,15 +1023,20 @@ fun PaycheckAndCsvExportBentoCard(
         }
     }
 
+    val deductionMiles = state.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
+    val mileageRate = state.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+    val matchingShifts = remember(state.shifts, scopeStartIso, scopeEndIso) {
+        state.shifts.filter { s ->
+            (scopeStartIso == null || s.dateIso >= scopeStartIso) &&
+                (scopeEndIso == null || s.dateIso <= scopeEndIso)
+        }
+    }
+
     CollapsibleBentoCard(
         title = "Paycheck Audit & CSV Exports",
-        subtitle = if (savedRate > 0) {
-            "Rate: ${CommuteMath.formatUsd(savedRate)}/hr · OT ${savedOtMult}x + Tax-Free Mileage"
-        } else {
-            "Optional hourly rate estimator & spreadsheet CSV exports"
-        },
+        subtitle = "Rate: ${CommuteMath.formatUsd(savedRate)}/hr · OT ${savedOtMult}x + ${CommuteMath.formatUsd(mileageRate)}/mi Reimb",
         icon = Icons.Default.Share,
-        badgeText = CommuteMath.formatUsd(if (savedRate > 0.0) grossPay + reimbPayout else reimbPayout),
+        badgeText = CommuteMath.formatUsd(grossPay + reimbPayout),
         initiallyExpanded = false,
     ) {
         Row(
@@ -1046,7 +1050,7 @@ fun PaycheckAndCsvExportBentoCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = { showRateEditor = !showRateEditor }) {
-                Text(if (savedRate > 0) "Edit Rate" else "Set $/hr", fontWeight = FontWeight.Bold)
+                Text("Edit Rate", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -1060,7 +1064,9 @@ fun PaycheckAndCsvExportBentoCard(
                 ModernTextField(multDraft, { multDraft = it }, "OT Mult (1.5)", Modifier.weight(0.8f))
                 Button(
                     onClick = {
-                        viewModel.saveSetting("hourlyPayRate", (rateDraft.toDoubleOrNull() ?: 0.0).toString())
+                        val nextRate = (rateDraft.toDoubleOrNull() ?: CommuteMath.DEFAULT_HOURLY_RATE_USD).toString()
+                        viewModel.saveSetting("ccmaHourlyRateUsd", nextRate)
+                        viewModel.saveSetting("hourlyPayRate", nextRate)
                         viewModel.saveSetting("overtimeMultiplier", (multDraft.toDoubleOrNull() ?: 1.5).toString())
                         showRateEditor = false
                     },
