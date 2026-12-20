@@ -266,23 +266,27 @@ data class ScouterComplianceRing(
     val expiresIso: String,
     val validityDays: Int,
 ) {
+    val isSet: Boolean get() = expiresIso.length >= 10
+
     fun daysRemaining(today: LocalDate = LocalDate.now()): Int =
-        runCatching { ChronoUnit.DAYS.between(today, LocalDate.parse(expiresIso)).toInt() }
-            .getOrDefault(180)
+        if (!isSet) 0
+        else runCatching { ChronoUnit.DAYS.between(today, LocalDate.parse(expiresIso)).toInt() }
+            .getOrDefault(0)
 
     fun healthFraction(today: LocalDate = LocalDate.now()): Float =
-        (daysRemaining(today).toFloat() / validityDays.coerceAtLeast(30).toFloat()).coerceIn(0.04f, 1f)
+        if (!isSet) 0f
+        else (daysRemaining(today).toFloat() / validityDays.coerceAtLeast(30).toFloat()).coerceIn(0.04f, 1f)
 }
 
 object ScoutMedAndCampoutEngine {
 
     fun defaultComplianceRings(): List<ScouterComplianceRing> = listOf(
-        ScouterComplianceRing("ypt-chad", "Youth Protection (YPT)", "Chad", "2028-04-15", 730),
-        ScouterComplianceRing("med-chad", "BSA Med Form A/B/C", "Chad", "2027-06-15", 365),
-        ScouterComplianceRing("med-aubree", "BSA Med Form A/B/C", "Aubree", "2027-06-15", 365),
-        ScouterComplianceRing("med-chase", "BSA Med Form A/B/C", "Chase", "2027-06-15", 365),
-        ScouterComplianceRing("med-alyssa", "BSA Med Form A/B", "Alyssa", "2027-06-15", 365),
-        ScouterComplianceRing("haz-wx", "Hazardous Weather", "Chad", "2028-03-10", 730),
+        ScouterComplianceRing("ypt-chad", "Youth Protection (YPT)", "Chad", "", 730),
+        ScouterComplianceRing("med-chad", "BSA Med Form A/B/C", "Chad", "", 365),
+        ScouterComplianceRing("med-aubree", "BSA Med Form A/B/C", "Aubree", "", 365),
+        ScouterComplianceRing("med-chase", "BSA Med Form A/B/C", "Chase", "", 365),
+        ScouterComplianceRing("med-alyssa", "BSA Med Form A/B", "Alyssa", "", 365),
+        ScouterComplianceRing("haz-wx", "Hazardous Weather", "Chad", "", 730),
     )
 
     fun parseRings(rawJson: String?): List<ScouterComplianceRing> {
@@ -296,18 +300,23 @@ object ScoutMedAndCampoutEngine {
         }.getOrDefault(defaultComplianceRings())
     }
 
-    fun renewRingFromToday(
+    fun setRingExpiration(
         rawJson: String?,
-        ring: ScouterComplianceRing,
-        today: LocalDate = LocalDate.now(),
+        ringId: String,
+        expiresIso: String,
     ): String {
         val obj = runCatching {
             if (rawJson.isNullOrBlank()) JSONObject() else JSONObject(rawJson)
         }.getOrDefault(JSONObject())
-        val nextExp = today.plusDays(ring.validityDays.toLong()).toString()
-        obj.put(ring.id, nextExp)
+        if (expiresIso.isBlank()) obj.remove(ringId) else obj.put(ringId, expiresIso.trim())
         return obj.toString()
     }
+
+    fun renewRingFromToday(
+        rawJson: String?,
+        ring: ScouterComplianceRing,
+        today: LocalDate = LocalDate.now(),
+    ): String = setRingExpiration(rawJson, ring.id, today.plusDays(ring.validityDays.toLong()).toString())
 
     val SEASONAL_LOADOUTS: Map<String, List<String>> = mapOf(
         "winter" to listOf(
@@ -391,7 +400,7 @@ object BiweeklyPayAuditEngine {
         val startIso = start.toString()
         val endIso = end.toString()
         val periodKey = "${startIso}_${endIso}"
-        val rate = settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 24.0
+        val rate = settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
         val wk1End = start.plusDays(6)
         val wk1Sec = timeEntries.filter { it.dateIso in startIso..wk1End.toString() }

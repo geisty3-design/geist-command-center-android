@@ -97,47 +97,33 @@ object SeedData {
     suspend fun populateIfEmpty(dao: GeistDao) {
         if (dao.countMeritBadges() > 0) return
 
-        val today = LocalDate.now()
-        val nextWed = nextDay(today, DayOfWeek.WEDNESDAY)
-
         dao.insertSettings(
             listOf(
                 SettingEntity("theme", "system"),
                 SettingEntity("frontierFilterMode", "dim"),
                 SettingEntity("activeVehicleId", "kia-2023"),
                 SettingEntity("updateRepoSlug", "geisty3-design/geist-command-center-android"),
-                SettingEntity("onlyOwnedCalendars", "true"),
+                SettingEntity("onlyOwnedCalendars", "false"),
+                SettingEntity("autoSyncToGoogleCalendar", "false"),
+                SettingEntity("autopilotImportEnabled", "false"),
+                SettingEntity("autopilotMileageEnabled", "false"),
+                SettingEntity("autopilotRoutinesEnabled", "false"),
                 SettingEntity("purgedDemoUnknownNames_v180", "true"),
-                SettingEntity("dannyLastContact", today.minusDays(6).toString()),
+                SettingEntity("cleanSlateManualFirst_v310", "true"),
+                SettingEntity("dannyLastContact", ""),
                 SettingEntity("dannyCadenceDays", "7"),
-                SettingEntity("dannyNotes", "Catch up with Danny in South Carolina — check how work and the weekend went."),
+                SettingEntity("dannyNotes", ""),
             )
         )
 
         dao.insertMeritBadges(meritBadges())
 
-        // Keep only real Frontier District Roundtable guardrail anchor — zero made-up Scouts or unknown names
-        dao.insertCouncilEvents(
-            listOf(
-                CouncilEventEntity(
-                    "ce-1",
-                    "Frontier District Roundtable",
-                    nextWed.toString(),
-                    "19:00",
-                    "Frontier District",
-                    "Frontier",
-                    "Roundtable",
-                    "Monthly Frontier District Roundtable.",
-                ),
-            )
-        )
-
         dao.insertClinics(clinics())
 
         dao.insertVehicles(
             listOf(
-                VehicleEntity("kia-2023", "My 2023 Kia Soul", "Me", 2023, 38420, 34800, 5000, 33500, 7500, "2027-04", "Primary Travel CCMA commuter — full synthetic 0W-20 every 5,000 mi."),
-                VehicleEntity("kia-2016", "Alyssa's 2016 Kia Soul", "Alyssa", 2016, 94150, 90200, 5000, 88000, 7500, "2027-06", "Check wiper blades & cabin air filter at next oil service."),
+                VehicleEntity("kia-2023", "My 2023 Kia Soul", "Me", 2023, 0, 0, 5000, 0, 7500, "", "Tap Odometer to enter your current dashboard mileage."),
+                VehicleEntity("kia-2016", "Alyssa's 2016 Kia Soul", "Alyssa", 2016, 0, 0, 5000, 0, 7500, "", "Tap Odometer to enter current dashboard mileage."),
             )
         )
 

@@ -108,12 +108,15 @@ fun FloatShiftWhatIfModalSheet(
         mutableStateOf(String.format(Locale.US, "%.1f", realWeekHours))
     }
 
-    val savedRate = state.settings["hourlyPayRate"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 24.0
+    val savedRate = (state.settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.takeIf { it > 0.0 }
+        ?: state.settings["hourlyPayRate"]?.toDoubleOrNull()?.takeIf { it > 0.0 }) ?: 0.0
     val savedOtMult = state.settings["overtimeMultiplier"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.5
     val savedMpg = state.settings["kiaSoulMpg"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 31.0
     val savedGas = state.settings["paGasPricePerGal"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 3.29
 
-    var rateText by remember(savedRate) { mutableStateOf(String.format(Locale.US, "%.2f", savedRate)) }
+    var rateText by remember(savedRate) {
+        mutableStateOf(if (savedRate > 0.0) String.format(Locale.US, "%.2f", savedRate) else "")
+    }
     var mpgText by remember(savedMpg) { mutableStateOf(String.format(Locale.US, "%.1f", savedMpg)) }
     var gasText by remember(savedGas) { mutableStateOf(String.format(Locale.US, "%.2f", savedGas)) }
 

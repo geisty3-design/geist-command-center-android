@@ -92,9 +92,10 @@ class GeistVisualRingsWidgetProvider : AppWidgetProvider() {
             val weekHours = TimeClockMath.decimalHours(weekSeconds)
 
             val kia = vehicles.firstOrNull { it.id == "kia-2023" } ?: vehicles.firstOrNull()
-            val oilLeft = kia?.let { (it.oilIntervalMiles - (it.odometer - it.lastOilOdometer)).coerceAtLeast(0) } ?: 3500
+            val hasOdo = kia != null && kia.odometer > 0
+            val oilLeft = if (hasOdo) (kia!!.oilIntervalMiles - (kia.odometer - kia.lastOilOdometer)).coerceAtLeast(0) else 0
             val oilInterval = (kia?.oilIntervalMiles ?: 5000).coerceAtLeast(1)
-            val oilFrac = (oilLeft.toFloat() / oilInterval.toFloat()).coerceIn(0f, 1f)
+            val oilFrac = if (hasOdo) (oilLeft.toFloat() / oilInterval.toFloat()).coerceIn(0f, 1f) else 0f
             val openFamily = familyItems.count { !it.completed }
 
             val headline = when {
@@ -133,6 +134,7 @@ class GeistVisualRingsWidgetProvider : AppWidgetProvider() {
                 weekHours = weekHours,
                 oilMilesLeft = oilLeft,
                 oilFraction = oilFrac,
+                hasOdometerSet = hasOdo,
                 todayDowIndex = today.dayOfWeek.value - 1, // 0 Mon .. 6 Sun
                 shiftDayIndices = (0..6).filter { monday.plusDays(it.toLong()).toString() in shiftDatesThisWeek }.toSet(),
             )
@@ -172,6 +174,7 @@ class GeistVisualRingsWidgetProvider : AppWidgetProvider() {
             weekHours: Double,
             oilMilesLeft: Int,
             oilFraction: Float,
+            hasOdometerSet: Boolean,
             todayDowIndex: Int,
             shiftDayIndices: Set<Int>,
         ): Bitmap {
@@ -265,9 +268,9 @@ class GeistVisualRingsWidgetProvider : AppWidgetProvider() {
                 cy = 228f,
                 radius = 96f,
                 fraction = oilFraction,
-                arcColor = if (oilMilesLeft < 600) 0xFFF87171.toInt() else 0xFFE3B65B.toInt(),
-                primary = String.format(Locale.US, "%,d", oilMilesLeft),
-                secondary = "KIA OIL MI",
+                arcColor = if (hasOdometerSet && oilMilesLeft < 600) 0xFFF87171.toInt() else 0xFFE3B65B.toInt(),
+                primary = if (hasOdometerSet) String.format(Locale.US, "%,d", oilMilesLeft) else "Set",
+                secondary = if (hasOdometerSet) "KIA OIL MI" else "KIA ODO",
             )
 
             return bmp

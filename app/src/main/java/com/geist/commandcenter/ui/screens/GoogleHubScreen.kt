@@ -481,7 +481,7 @@ fun GoogleHubScreen(
         // Sub-Tab 1: Two-Way Calendar Sync
         if (subTab == "calendar") {
             item {
-                val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] != "false"
+                val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] == "true"
                 val onlyOwnedOn = state.settings["onlyOwnedCalendars"] == "true"
                 BentoCard {
                     Row(
@@ -489,16 +489,24 @@ fun GoogleHubScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Two-Way Calendar Sync", style = MaterialTheme.typography.titleLarge)
+                        Text("Google Calendar Read & Manual Push", style = MaterialTheme.typography.titleLarge)
                         TextButton(onClick = { viewModel.purgeSampleDataAndResync(context) }) {
-                            Text("Scrub Demo Data", style = MaterialTheme.typography.labelMedium)
+                            Text("Reset Demo Data", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Text(
-                        "Shows every event from every visible calendar in your Google Calendar app across your whole schedule.",
+                        "Reads every event from your Google Calendar without automatically adding app items unless you choose.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    Button(
+                        onClick = { viewModel.purgeAllGeistEventsFromGoogleCalendars(context) },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Remove All App-Added Events from Google Calendar")
+                    }
 
                     Surface(
                         shape = CircleShape,
@@ -540,7 +548,7 @@ fun GoogleHubScreen(
                         ) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Text(
-                                if (autoSyncOn) "Auto-Add New MBs & Shifts to Google Calendar: ON" else "Auto-Add New MBs & Shifts to Google Calendar: OFF",
+                                if (autoSyncOn) "Auto-Add App Items to Google Calendar: ON" else "Manual-Only Mode (Never Auto-Push to Google Calendar)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                             )

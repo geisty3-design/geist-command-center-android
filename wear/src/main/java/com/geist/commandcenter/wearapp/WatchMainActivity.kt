@@ -199,7 +199,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v3.0.0)",
+                    text = "Geist Watch Companion (v3.1.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1544,13 +1544,13 @@ private fun WatchScoutCampDeck(
     }
     var scoutKey by remember { mutableStateOf("aubree") }
     var tentNights by remember(scoutKey) {
-        mutableStateOf(prefs.getInt("${scoutKey}_tent", if (scoutKey == "aubree") 16 else 7))
+        mutableStateOf(prefs.getInt("${scoutKey}_tent", 0))
     }
     var trailMiles by remember(scoutKey) {
-        mutableStateOf(prefs.getFloat("${scoutKey}_miles", if (scoutKey == "aubree") 42f else 18.5f))
+        mutableStateOf(prefs.getFloat("${scoutKey}_miles", 0f))
     }
     var serviceHours by remember(scoutKey) {
-        mutableStateOf(prefs.getFloat("${scoutKey}_svc", if (scoutKey == "aubree") 24.5f else 9f))
+        mutableStateOf(prefs.getFloat("${scoutKey}_svc", 0f))
     }
 
     RotaryWatchLazyColumn(isActivePage = isActivePage) {

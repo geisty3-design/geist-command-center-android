@@ -740,14 +740,11 @@ data class EagleSlotSpec(
 )
 
 data class EagleBinderState(
-    val earnedSlotIds: Set<String> = setOf(
-        "first-aid", "cit-community", "communication", "cooking",
-        "camping", "swimming-hike-cycle", "elec-1", "elec-2", "elec-3", "elec-4"
-    ),
-    val porMonthsCompleted: Int = 4, // out of 6 months for Life -> Eagle
-    val projectPhaseIndex: Int = 1, // 0..4
-    val projectHoursLogged: Double = 14.5,
-    val projectTitle: String = "Birdsboro Trailhead Kiosk & Native Pollinator Beds",
+    val earnedSlotIds: Set<String> = emptySet(),
+    val porMonthsCompleted: Int = 0, // out of 6 months for Life -> Eagle
+    val projectPhaseIndex: Int = 0, // 0..4
+    val projectHoursLogged: Double = 0.0,
+    val projectTitle: String = "",
 )
 
 object EagleBinderEngine {
@@ -767,10 +764,10 @@ object EagleBinderEngine {
         EagleSlotSpec(12, "swimming-hike-cycle", "Swim/Hike/Cyc", true),
         EagleSlotSpec(13, "camping", "Camping", true),
         EagleSlotSpec(14, "family-life", "Family Life", true),
-        EagleSlotSpec(15, "elec-1", "Music", false),
-        EagleSlotSpec(16, "elec-2", "Athletics", false),
-        EagleSlotSpec(17, "elec-3", "Healthcare", false),
-        EagleSlotSpec(18, "elec-4", "Astronomy", false),
+        EagleSlotSpec(15, "elec-1", "Elective 1", false),
+        EagleSlotSpec(16, "elec-2", "Elective 2", false),
+        EagleSlotSpec(17, "elec-3", "Elective 3", false),
+        EagleSlotSpec(18, "elec-4", "Elective 4", false),
         EagleSlotSpec(19, "elec-5", "Elective 5", false),
         EagleSlotSpec(20, "elec-6", "Elective 6", false),
         EagleSlotSpec(21, "elec-7", "Elective 7", false),
@@ -794,14 +791,14 @@ object EagleBinderEngine {
                     for (i in 0 until arr.length()) add(arr.getString(i))
                 }
             } else {
-                EagleBinderState().earnedSlotIds
+                emptySet()
             }
             EagleBinderState(
                 earnedSlotIds = earned,
-                porMonthsCompleted = o.optInt("porMonthsCompleted", 4).coerceIn(0, 6),
-                projectPhaseIndex = o.optInt("projectPhaseIndex", 1).coerceIn(0, PROJECT_PHASES.lastIndex),
-                projectHoursLogged = o.optDouble("projectHoursLogged", 14.5).coerceAtLeast(0.0),
-                projectTitle = o.optString("projectTitle", EagleBinderState().projectTitle),
+                porMonthsCompleted = o.optInt("porMonthsCompleted", 0).coerceIn(0, 6),
+                projectPhaseIndex = o.optInt("projectPhaseIndex", 0).coerceIn(0, PROJECT_PHASES.lastIndex),
+                projectHoursLogged = o.optDouble("projectHoursLogged", 0.0).coerceAtLeast(0.0),
+                projectTitle = o.optString("projectTitle", ""),
             )
         }.getOrDefault(EagleBinderState())
     }
@@ -838,34 +835,15 @@ data class ScoutOutdoorLogState(
 
 object OutdoorActivityLockerEngine {
 
-    fun defaultFor(scoutKey: String): ScoutOutdoorLogState =
-        if (scoutKey == "chase") {
-            ScoutOutdoorLogState(
-                tentNights = 7,
-                cabinNights = 2,
-                hikingMiles = 18.5,
-                serviceHours = 9.0,
-                conservationHours = 3.0,
-                recentEntries = listOf(
-                    "Hawk Mountain Patrol Campout (+2 Tent Nights)",
-                    "French Creek Ridge Loop (+5.0 Trail Mi)",
-                    "Birdsboro Veterans Park Clean-Up (+2.0 Service Hrs)",
-                ),
-            )
-        } else {
-            ScoutOutdoorLogState(
-                tentNights = 16,
-                cabinNights = 4,
-                hikingMiles = 42.0,
-                serviceHours = 24.5,
-                conservationHours = 7.5,
-                recentEntries = listOf(
-                    "HMSR Backcountry Weekend (+2 Tent Nights)",
-                    "Pinnacle Overlook Hike (+8.5 Trail Mi)",
-                    "Schuylkill River Trail Conservation (+3.0 Hrs)",
-                ),
-            )
-        }
+    fun defaultFor(@Suppress("UNUSED_PARAMETER") scoutKey: String): ScoutOutdoorLogState =
+        ScoutOutdoorLogState(
+            tentNights = 0,
+            cabinNights = 0,
+            hikingMiles = 0.0,
+            serviceHours = 0.0,
+            conservationHours = 0.0,
+            recentEntries = emptyList(),
+        )
 
     fun parse(rawJson: String?, scoutKey: String): ScoutOutdoorLogState {
         val fallback = defaultFor(scoutKey)
@@ -879,14 +857,14 @@ object OutdoorActivityLockerEngine {
                     for (i in 0 until arr.length()) add(arr.getString(i))
                 }
             } else {
-                fallback.recentEntries
+                emptyList()
             }
             ScoutOutdoorLogState(
-                tentNights = o.optInt("tentNights", fallback.tentNights).coerceAtLeast(0),
-                cabinNights = o.optInt("cabinNights", fallback.cabinNights).coerceAtLeast(0),
-                hikingMiles = o.optDouble("hikingMiles", fallback.hikingMiles).coerceAtLeast(0.0),
-                serviceHours = o.optDouble("serviceHours", fallback.serviceHours).coerceAtLeast(0.0),
-                conservationHours = o.optDouble("conservationHours", fallback.conservationHours).coerceAtLeast(0.0),
+                tentNights = o.optInt("tentNights", 0).coerceAtLeast(0),
+                cabinNights = o.optInt("cabinNights", 0).coerceAtLeast(0),
+                hikingMiles = o.optDouble("hikingMiles", 0.0).coerceAtLeast(0.0),
+                serviceHours = o.optDouble("serviceHours", 0.0).coerceAtLeast(0.0),
+                conservationHours = o.optDouble("conservationHours", 0.0).coerceAtLeast(0.0),
                 recentEntries = entries.take(6),
             )
         }.getOrDefault(fallback)
@@ -935,11 +913,11 @@ data class FrontierUnitPulse(
 ) {
     fun daysToCharter(today: LocalDate = LocalDate.now()): Int =
         runCatching { ChronoUnit.DAYS.between(today, LocalDate.parse(charterRenewalIso)).toInt() }
-            .getOrDefault(60)
+            .getOrDefault(0)
 
     fun daysSinceVisit(today: LocalDate = LocalDate.now()): Int =
         runCatching { ChronoUnit.DAYS.between(LocalDate.parse(lastVisitIso), today).toInt().coerceAtLeast(0) }
-            .getOrDefault(14)
+            .getOrDefault(0)
 
     fun pulseScoreFraction(): Float = when (healthStatus) {
         "GREEN" -> 0.92f
@@ -950,50 +928,13 @@ data class FrontierUnitPulse(
 
 object FrontierUnitHealthEngine {
 
-    fun defaultUnits(): List<FrontierUnitPulse> = listOf(
-        FrontierUnitPulse(
-            unitId = "troop-595",
-            unitName = "Troop 595 · Birdsboro",
-            healthStatus = "GREEN",
-            charterRenewalIso = "2027-02-28",
-            lastVisitIso = "2026-12-10",
-            unitLeaderName = "Scoutmaster",
-            unitLeaderPhone = "",
-            committeeChairName = "Committee Chair",
-            corName = "Chartered Org Rep",
-            focusNote = "Strong HMSR campout turnout & Webelos/AOL crossover bridge set.",
-        ),
-        FrontierUnitPulse(
-            unitId = "pack-595",
-            unitName = "Pack 595 · Birdsboro",
-            healthStatus = "GREEN",
-            charterRenewalIso = "2027-02-28",
-            lastVisitIso = "2026-12-03",
-            unitLeaderName = "Cubmaster",
-            unitLeaderPhone = "",
-            committeeChairName = "Pack CC",
-            corName = "Chartered Org Rep",
-            focusNote = "Pinewood Derby & Arrow of Light troop visits on schedule.",
-        ),
-        FrontierUnitPulse(
-            unitId = "troop-537",
-            unitName = "Troop 537 · Frontier",
-            healthStatus = "GOLD",
-            charterRenewalIso = "2027-01-31",
-            lastVisitIso = "2026-11-24",
-            unitLeaderName = "Scoutmaster",
-            unitLeaderPhone = "",
-            committeeChairName = "Committee Chair",
-            corName = "Chartered Org Rep",
-            focusNote = "Check YPT renewals before Jan charter window closes.",
-        ),
-    )
+    fun defaultUnits(): List<FrontierUnitPulse> = emptyList()
 
     fun parseUnits(rawJson: String?): List<FrontierUnitPulse> {
-        if (rawJson.isNullOrBlank()) return defaultUnits()
+        if (rawJson.isNullOrBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(rawJson)
-            if (arr.length() == 0) return defaultUnits()
+            if (arr.length() == 0) return emptyList()
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)

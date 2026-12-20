@@ -657,16 +657,42 @@ class DomainLogicTest {
         assertEquals(14, com.geist.commandcenter.data.EagleBinderEngine.TWENTY_ONE_SLOTS.count { it.isEagleRequired })
         assertEquals(7, com.geist.commandcenter.data.EagleBinderEngine.TWENTY_ONE_SLOTS.count { !it.isEagleRequired })
 
-        // 6. Offline Outdoor Logs & Frontier Unit Health Radar
+        // 6. Clean-Slate Zero Artificial Numbers: Eagle Binder, Outdoor Logs & Frontier Units start at 0 / empty until entered manually
+        val defaultBinder = com.geist.commandcenter.data.EagleBinderEngine.parse(null)
+        assertTrue(defaultBinder.earnedSlotIds.isEmpty())
+        assertEquals(0, defaultBinder.porMonthsCompleted)
+        assertEquals(0.0, defaultBinder.projectHoursLogged, 0.001)
+        assertEquals("", defaultBinder.projectTitle)
+
         val aubreeOutdoor = com.geist.commandcenter.data.OutdoorActivityLockerEngine.defaultFor("aubree")
-        assertTrue(aubreeOutdoor.oaCampingEligible)
+        assertEquals(0, aubreeOutdoor.tentNights)
+        assertEquals(0.0, aubreeOutdoor.hikingMiles, 0.001)
+        assertEquals(0.0, aubreeOutdoor.serviceHours, 0.001)
+        assertFalse(aubreeOutdoor.oaCampingEligible)
+
         val units = com.geist.commandcenter.data.FrontierUnitHealthEngine.defaultUnits()
-        assertEquals(3, units.size)
+        assertTrue(units.isEmpty())
+
+        val manualUnit = com.geist.commandcenter.data.FrontierUnitPulse(
+            unitId = "u1",
+            unitName = "Troop 595",
+            healthStatus = "GREEN",
+            charterRenewalIso = "2027-02-28",
+            lastVisitIso = "2026-12-20",
+            unitLeaderName = "Scoutmaster",
+            unitLeaderPhone = "",
+            committeeChairName = "Committee Chair",
+            corName = "COR",
+            focusNote = "Spring camporee prep",
+        )
         assertTrue(
             com.geist.commandcenter.data.FrontierUnitHealthEngine
-                .buildMyScoutingAssessmentSummary(units.first())
+                .buildMyScoutingAssessmentSummary(manualUnit)
                 .contains("my.Scouting Commissioner Tools")
         )
+
+        val defaultRings = com.geist.commandcenter.data.ScoutMedAndCampoutEngine.defaultComplianceRings()
+        assertTrue(defaultRings.all { !it.isSet && it.expiresIso.isEmpty() })
     }
 
     @Test

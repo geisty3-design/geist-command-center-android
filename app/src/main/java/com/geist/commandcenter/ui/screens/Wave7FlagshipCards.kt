@@ -84,6 +84,7 @@ import com.geist.commandcenter.data.KiaMarginVsCostEngine
 import com.geist.commandcenter.data.ManualReimbursementEntry
 import com.geist.commandcenter.data.ReimbursementLedgerEngine
 import com.geist.commandcenter.data.ScoutMedAndCampoutEngine
+import com.geist.commandcenter.data.ScouterComplianceRing
 import com.geist.commandcenter.data.ScopedReimbursementSummary
 import com.geist.commandcenter.data.TabletopVisualAidsCatalog
 import com.geist.commandcenter.ui.GeistUiState
@@ -352,6 +353,8 @@ fun ScoutMedComplianceAndCampoutCard(
     }
     val items = ScoutMedAndCampoutEngine.SEASONAL_LOADOUTS[seasonKey].orEmpty()
 
+    var editingRing by remember { mutableStateOf<ScouterComplianceRing?>(null) }
+
     BentoCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -365,13 +368,13 @@ fun ScoutMedComplianceAndCampoutCard(
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    "Tap any ring to stamp renewal · seasonal patrol & CCMA med loadout",
+                    "Tap any ring to enter or renew expiration · seasonal campout loadout",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             StatusCapsule(
-                text = "${rings.count { it.daysRemaining() > 30 }}/${rings.size} CURRENT",
+                text = "${rings.count { it.isSet && it.daysRemaining() > 30 }}/${rings.size} SET",
                 containerColor = FlagshipEmerald.copy(alpha = 0.16f),
                 contentColor = FlagshipEmerald,
             )
@@ -385,6 +388,7 @@ fun ScoutMedComplianceAndCampoutCard(
             rings.forEach { ring ->
                 val days = ring.daysRemaining()
                 val ringColor = when {
+                    !ring.isSet -> MaterialTheme.colorScheme.outline
                     days <= 30 -> FlagshipCoral
                     days <= 90 -> FlagshipGold
                     else -> FlagshipEmerald
@@ -394,19 +398,12 @@ fun ScoutMedComplianceAndCampoutCard(
                     modifier = Modifier
                         .width(88.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            val nextJson = ScoutMedAndCampoutEngine.renewRingFromToday(
-                                state.settings["scouterComplianceRingsJson"],
-                                ring,
-                            )
-                            viewModel.saveSetting("scouterComplianceRingsJson", nextJson)
-                            Toast.makeText(context, "Renewed ${ring.holder} ${ring.title}!", Toast.LENGTH_SHORT).show()
-                        }
+                        .clickable { editingRing = ring }
                         .padding(4.dp),
                 ) {
                     RadialArcGauge(
                         progress = ring.healthFraction(),
-                        centerPrimary = "${days}d",
+                        centerPrimary = if (ring.isSet) "${days}d" else "Set",
                         centerSecondary = ring.holder.uppercase(),
                         accentColor = ringColor,
                         diameter = 74.dp,
@@ -476,6 +473,55 @@ fun ScoutMedComplianceAndCampoutCard(
             }
         }
     }
+
+    editingRing?.let { ring ->
+        var expDraft by remember(ring) { mutableStateOf(ring.expiresIso) }
+        val yearsLabel = if (ring.validityDays >= 700) "+2 Yrs from Today" else "+1 Yr from Today"
+        AlertDialog(
+            onDismissRequest = { editingRing = null },
+            title = { Text("${ring.holder} · ${ring.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModernTextField(
+                        value = expDraft,
+                        onValueChange = { expDraft = it },
+                        label = "Expiration Date (YYYY-MM-DD)",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                expDraft = LocalDate.now().plusDays(ring.validityDays.toLong()).toString()
+                            },
+                            shape = CircleShape,
+                        ) {
+                            Text(yearsLabel, style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (expDraft.isNotBlank()) {
+                            TextButton(onClick = { expDraft = "" }) {
+                                Text("Clear", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val nextJson = ScoutMedAndCampoutEngine.setRingExpiration(
+                        state.settings["scouterComplianceRingsJson"],
+                        ring.id,
+                        expDraft,
+                    )
+                    viewModel.saveSetting("scouterComplianceRingsJson", nextJson)
+                    Toast.makeText(context, "Saved ${ring.holder} ${ring.title}", Toast.LENGTH_SHORT).show()
+                    editingRing = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingRing = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 // ============================================================================
@@ -520,7 +566,10 @@ fun BiweeklyPayAndMileageAuditCard(
             TextButton(onClick = { showRateDialog = true }) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(3.dp))
-                Text("${CommuteMath.formatUsd(active.hourlyRate)}/hr", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    if (active.hourlyRate > 0.0) "${CommuteMath.formatUsd(active.hourlyRate)}/hr" else "Set $/hr",
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         }
 
@@ -536,7 +585,7 @@ fun BiweeklyPayAndMileageAuditCard(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             RadialArcGauge(
-                progress = ((active.regularHours + active.overtimeHours) / 80.0).toFloat().coerceIn(0.05f, 1f),
+                progress = ((active.regularHours + active.overtimeHours) / 80.0).toFloat().coerceIn(0f, 1f),
                 centerPrimary = CommuteMath.formatUsd(active.expectedTotalCombinedUsd),
                 centerSecondary = if (active.isMarkedPaid) "PAID ✓" else "EXPECTED",
                 accentColor = if (active.isMarkedPaid) FlagshipEmerald else Gold500,
@@ -586,7 +635,9 @@ fun BiweeklyPayAndMileageAuditCard(
     }
 
     if (showRateDialog) {
-        var rateDraft by remember { mutableStateOf(String.format(Locale.US, "%.2f", active.hourlyRate)) }
+        var rateDraft by remember {
+            mutableStateOf(if (active.hourlyRate > 0.0) String.format(Locale.US, "%.2f", active.hourlyRate) else "")
+        }
         AlertDialog(
             onDismissRequest = { showRateDialog = false },
             title = { Text("CCMA Base Hourly Rate") },
@@ -595,7 +646,9 @@ fun BiweeklyPayAndMileageAuditCard(
             },
             confirmButton = {
                 Button(onClick = {
-                    rateDraft.toDoubleOrNull()?.let { viewModel.saveSetting("ccmaHourlyRateUsd", it.toString()) }
+                    val parsed = rateDraft.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    viewModel.saveSetting("ccmaHourlyRateUsd", parsed.toString())
+                    viewModel.saveSetting("hourlyPayRate", parsed.toString())
                     showRateDialog = false
                 }) { Text("Save Rate") }
             },

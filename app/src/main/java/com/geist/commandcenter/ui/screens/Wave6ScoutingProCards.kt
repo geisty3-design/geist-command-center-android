@@ -781,7 +781,7 @@ fun AubreeEagleBinderVisualCard(
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            binder.projectTitle,
+                            binder.projectTitle.ifBlank { "Not set yet — tap Edit to add Eagle Project" },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -1129,6 +1129,20 @@ fun FrontierUnitHealthRadarCard(
                         Text("Unit", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = Color(0xFF10251A))
                     }
                 }
+            }
+        }
+
+        if (units.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Text(
+                    "No units added yet — tap + Unit above to add your assigned Frontier District units.",
+                    modifier = Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

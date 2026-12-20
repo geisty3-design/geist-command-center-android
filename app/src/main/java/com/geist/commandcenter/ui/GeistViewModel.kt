@@ -252,6 +252,71 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 dao.upsertSetting(SettingEntity("reimbV3CutoverDone", "true"))
             }
+            if (bootSettings["cleanSlateManualFirst_v310"] != "true") {
+                // 1. Lock outbound Google Calendar push & Autopilot auto-creation OFF by default
+                dao.upsertSetting(SettingEntity("autoSyncToGoogleCalendar", "false"))
+                dao.upsertSetting(SettingEntity("autopilotImportEnabled", "false"))
+                dao.upsertSetting(SettingEntity("autopilotMileageEnabled", "false"))
+                dao.upsertSetting(SettingEntity("autopilotRoutinesEnabled", "false"))
+
+                // 2. Remove synthetic Autopilot / pre-seeded items not created manually by user
+                dao.observeShifts().first().forEach { s ->
+                    if (s.notes.contains("Auto-imported from Google Calendar", ignoreCase = true) ||
+                        s.notes.contains("Auto-detected from Gmail", ignoreCase = true)
+                    ) {
+                        dao.deleteShift(s.id)
+                    }
+                }
+                dao.observeMbSessions().first().forEach { m ->
+                    if (m.notes.contains("Auto-imported from Google Calendar", ignoreCase = true)) {
+                        dao.deleteMbSession(m.id)
+                    }
+                }
+                dao.observeCouncilEvents().first().forEach { c ->
+                    if (c.id == "ce-1" ||
+                        c.id.startsWith("auto-rt-") ||
+                        c.notes.contains("Auto-imported from Google Calendar", ignoreCase = true) ||
+                        c.notes.contains("Auto-scheduled", ignoreCase = true)
+                    ) {
+                        dao.deleteCouncilEvent(c.id)
+                    }
+                }
+                dao.observeFamilyItems().first().forEach { f ->
+                    if (f.id.startsWith("auto-danny-") ||
+                        f.subtag == "Auto-Routine" ||
+                        f.notes.contains("Auto-imported from Google Calendar", ignoreCase = true)
+                    ) {
+                        dao.deleteFamilyItem(f.id)
+                    }
+                }
+
+                // 3. Reset artificial starter Kia Soul odometers (38,420 / 94,150) to 0 if user hasn't logged a real service entry
+                val sLogs = dao.observeServiceLogs().first()
+                dao.observeVehicles().first().forEach { v ->
+                    val hasUserService = sLogs.any { it.vehicleId == v.id }
+                    val isSeed2023 = v.id == "kia-2023" && v.lastOilOdometer == 34800 && v.lastTireOdometer == 33500
+                    val isSeed2016 = v.id == "kia-2016" && v.lastOilOdometer == 90200 && v.lastTireOdometer == 88000
+                    if (!hasUserService && (isSeed2023 || isSeed2016)) {
+                        dao.updateVehicle(
+                            v.copy(
+                                odometer = 0,
+                                lastOilOdometer = 0,
+                                lastTireOdometer = 0,
+                                inspectionDue = "",
+                            )
+                        )
+                    }
+                }
+
+                // 4. Clear pre-seeded 6-days-ago Danny placeholder if untouched
+                if (bootSettings["dannyNotes"]?.startsWith("Catch up with Danny in South Carolina") == true) {
+                    dao.upsertSetting(SettingEntity("dannyLastContact", ""))
+                    dao.upsertSetting(SettingEntity("dannyNotes", ""))
+                }
+
+                dao.upsertSetting(SettingEntity("cleanSlateManualFirst_v310", "true"))
+                purgeAllGeistEventsFromGoogleCalendarsInternal(getApplication())
+            }
             if (bootSettings["seededDefaultGeisty3_v191"] != "true") {
                 val existingAccs = dao.getAllGoogleAccounts()
                 if (existingAccs.none { it.email.equals(DEFAULT_GOOGLE_ACCOUNT_EMAIL, ignoreCase = true) }) {
@@ -772,6 +837,45 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun purgeAllGeistEventsFromGoogleCalendars(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _googleHubState.value = _googleHubState.value.copy(
+                syncing = true,
+                statusMessage = "Removing all app-added events from your Google Calendars...",
+            )
+            val removed = purgeAllGeistEventsFromGoogleCalendarsInternal(context)
+            _googleHubState.value = _googleHubState.value.copy(syncing = false)
+            refreshAllGoogleServices(context, silent = true)
+            _googleHubState.value = _googleHubState.value.copy(
+                statusMessage = if (removed > 0) {
+                    "Removed $removed app-added event(s) from Google Calendar · Manual-Only mode active."
+                } else {
+                    "Google Calendar is clean (0 app-added events remaining) · Manual-Only mode active."
+                }
+            )
+        }
+    }
+
+    private suspend fun purgeAllGeistEventsFromGoogleCalendarsInternal(context: Context): Int {
+        var totalRemoved = 0
+        if (GoogleDeviceBridge.hasCalendarReadPermission(context) && GoogleDeviceBridge.hasCalendarWritePermission(context)) {
+            totalRemoved += GoogleDeviceBridge.purgeAllGeistAddedEventsFromPixelCalendar(context)
+            dao.upsertSetting(SettingEntity("purgedAllGeistGCalEvents_v310", "true"))
+        }
+        val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+        val clientId = settingsMap["googleOAuthClientId"].orEmpty()
+        for (acc in dao.getAllGoogleAccounts()) {
+            if (acc.source == "oauth" && acc.accessToken.isNotBlank()) {
+                val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, acc, context)
+                if (fresh != null) {
+                    totalRemoved += GoogleWorkspaceRestClient.purgeAllGeistAddedEventsFromOAuthCalendar(fresh.accessToken)
+                    dao.upsertSetting(SettingEntity("purgedAllGeistGCalEvents_v310", "true"))
+                }
+            }
+        }
+        return totalRemoved
+    }
+
     fun refreshAllGoogleServices(context: Context, silent: Boolean = false) {
         if (_googleHubState.value.syncing) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -779,6 +883,13 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 syncing = true,
                 statusMessage = if (silent) _googleHubState.value.statusMessage else "Syncing your linked Calendar, Drive & Gmail accounts...",
             )
+
+            val preSettings = dao.observeSettings().first().associate { it.key to it.value }
+            if (preSettings["purgedAllGeistGCalEvents_v310"] != "true" &&
+                (GoogleDeviceBridge.hasCalendarWritePermission(context) || dao.getAllGoogleAccounts().any { it.source == "oauth" && it.accessToken.isNotBlank() })
+            ) {
+                purgeAllGeistEventsFromGoogleCalendarsInternal(context)
+            }
 
             // Strictly sync ONLY accounts explicitly linked by the user (never auto-scrape unknown device accounts)
             val allAccounts = dao.getAllGoogleAccounts()
@@ -1592,7 +1703,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun isAutoCalendarSyncEnabled(): Boolean =
-        uiState.value.settings["autoSyncToGoogleCalendar"] != "false"
+        uiState.value.settings["autoSyncToGoogleCalendar"] == "true"
 
     // Module 1: Weekly Rhythm & Merit Badges — Hard Guardrail Enforcement + Auto Google Calendar Sync
     fun attemptBookMbSession(

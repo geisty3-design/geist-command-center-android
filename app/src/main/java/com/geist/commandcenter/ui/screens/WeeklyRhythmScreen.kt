@@ -159,7 +159,7 @@ fun WeeklyRhythmScreen(
         viewModel.refreshAllGoogleServices(context, silent = false)
     }
 
-    val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] != "false"
+    val autoSyncOn = state.settings["autoSyncToGoogleCalendar"] == "true"
 
     val syncedGeistKeys = remember(hubState.unifiedEvents) {
         hubState.unifiedEvents.mapNotNull { it.geistSyncKey.takeIf(String::isNotBlank) }.toSet()
@@ -644,7 +644,7 @@ fun WeeklyRhythmScreen(
                                 },
                         ) {
                             Text(
-                                text = if (autoSyncOn) "✓ Auto-Sync GCal" else "Auto-Sync Off",
+                                text = if (autoSyncOn) "✓ Auto-Push GCal" else "Manual GCal Only",
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (autoSyncOn) Color(0xFF14221B) else Color.White,
@@ -652,10 +652,23 @@ fun WeeklyRhythmScreen(
                             )
                         }
                         FrostedGlassPill(
-                            text = "Sync Now",
+                            text = "Refresh GCal",
+                            onClick = {
+                                if (GoogleDeviceBridge.hasCalendarReadPermission(context)) {
+                                    viewModel.refreshAllGoogleServices(context, silent = false)
+                                } else {
+                                    calendarConnectLauncher.launch(
+                                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                    )
+                                }
+                            },
+                        )
+                        FrostedGlassPill(
+                            text = "Clean App Events",
+                            accentColor = Gold400,
                             onClick = {
                                 if (GoogleDeviceBridge.hasCalendarWritePermission(context)) {
-                                    viewModel.pushAllSchedulesToPixelCalendar(context, null)
+                                    viewModel.purgeAllGeistEventsFromGoogleCalendars(context)
                                 } else {
                                     calendarConnectLauncher.launch(
                                         arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)

@@ -336,6 +336,37 @@ object GoogleDeviceBridge {
     }
 
     /**
+     * Removes ALL events ever added to the user's Pixel Google Calendars by Geist Command Center
+     * (identified by `[GEIST_ID:...]` or `Synced from Geist Command Center` in description),
+     * leaving 100% of the user's own native Google Calendar events untouched.
+     */
+    fun purgeAllGeistAddedEventsFromPixelCalendar(context: Context): Int {
+        if (!hasCalendarReadPermission(context) || !hasCalendarWritePermission(context)) return 0
+        var deleted = 0
+        runCatching {
+            val idsToDelete = mutableListOf<Long>()
+            context.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(CalendarContract.Events._ID),
+                "(${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?) AND ${CalendarContract.Events.DELETED} = 0",
+                arrayOf("%[GEIST_ID:%", "%Synced from Geist Command Center%"),
+                null,
+            )?.use { cur ->
+                while (cur.moveToNext()) {
+                    idsToDelete.add(cur.getLong(0))
+                }
+            }
+            idsToDelete.forEach { eventId ->
+                val delUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+                if (context.contentResolver.delete(delUri, null, null) > 0) {
+                    deleted++
+                }
+            }
+        }
+        return deleted
+    }
+
+    /**
      * Cleans up any redundant [GEIST_ID:...] duplicate events where either:
      * (a) multiple [GEIST_ID:...] events share the same syncKey or normalized (date, title), OR
      * (b) a [GEIST_ID:...] event duplicates an already-existing native non-Geist event on that same date.

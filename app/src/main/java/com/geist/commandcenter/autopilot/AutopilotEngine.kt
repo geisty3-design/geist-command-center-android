@@ -185,9 +185,9 @@ object AutopilotEngine {
         nowTime: LocalTime = LocalTime.now(),
     ): AutopilotRunSummary {
         val settings = dao.observeSettings().first().associate { it.key to it.value }
-        val importEnabled = settings["autopilotImportEnabled"] != "false"
-        val mileageEnabled = settings["autopilotMileageEnabled"] != "false"
-        val routinesEnabled = settings["autopilotRoutinesEnabled"] != "false"
+        val importEnabled = settings["autopilotImportEnabled"] == "true"
+        val mileageEnabled = settings["autopilotMileageEnabled"] == "true"
+        val routinesEnabled = settings["autopilotRoutinesEnabled"] == "true"
         val activeVehicleId = settings["activeVehicleId"] ?: "kia-2023"
 
         val clinics = dao.observeClinics().first()

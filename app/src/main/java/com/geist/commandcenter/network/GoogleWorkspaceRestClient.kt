@@ -405,6 +405,59 @@ object GoogleWorkspaceRestClient {
         true
     }
 
+    fun purgeAllGeistAddedEventsFromOAuthCalendar(accessToken: String): Int {
+        var deleted = 0
+        runCatching {
+            val listJson = JSONObject(
+                httpApiRequest(
+                    "GET",
+                    "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=50",
+                    accessToken,
+                )
+            )
+            val cals = listJson.optJSONArray("items") ?: JSONArray()
+            val calIds = mutableListOf("primary")
+            for (i in 0 until cals.length()) {
+                val c = cals.optJSONObject(i) ?: continue
+                val role = c.optString("accessRole", "")
+                val id = c.optString("id", "")
+                if (id.isNotBlank() && (role == "owner" || role == "writer") && id !in calIds) {
+                    calIds.add(id)
+                }
+            }
+            for (calId in calIds) {
+                val encCal = java.net.URLEncoder.encode(calId, "UTF-8")
+                val evJson = runCatching {
+                    JSONObject(
+                        httpApiRequest(
+                            "GET",
+                            "https://www.googleapis.com/calendar/v3/calendars/$encCal/events?q=%5BGEIST_ID%3A&maxResults=250",
+                            accessToken,
+                        )
+                    )
+                }.getOrNull() ?: continue
+                val items = evJson.optJSONArray("items") ?: continue
+                for (j in 0 until items.length()) {
+                    val ev = items.optJSONObject(j) ?: continue
+                    val evId = ev.optString("id", "")
+                    val desc = ev.optString("description", "")
+                    if (evId.isNotBlank() && (desc.contains("[GEIST_ID:") || desc.contains("Synced from Geist Command Center"))) {
+                        val encEv = java.net.URLEncoder.encode(evId, "UTF-8")
+                        runCatching {
+                            httpApiRequest(
+                                "DELETE",
+                                "https://www.googleapis.com/calendar/v3/calendars/$encCal/events/$encEv",
+                                accessToken,
+                            )
+                            deleted++
+                        }
+                    }
+                }
+            }
+        }
+        return deleted
+    }
+
     // 2. Google Tasks v1
     fun fetchOpenTasks(account: GoogleAccountEntity, accessToken: String): List<GoogleTaskSummary> =
         runCatching {

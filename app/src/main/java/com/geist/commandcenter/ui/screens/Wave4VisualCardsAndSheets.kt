@@ -479,9 +479,10 @@ fun CorridorAndDannyVisualDeck(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                val hasDannyDate = !rawDannyDate.isNullOrBlank()
                 RadialArcGauge(
-                    progress = 1f - (dannyRing.ringFraction * 0.85f),
-                    centerPrimary = "${dannyRing.daysSinceLastCatchUp}d",
+                    progress = if (hasDannyDate) 1f - (dannyRing.ringFraction * 0.85f) else 0f,
+                    centerPrimary = if (hasDannyDate) "${dannyRing.daysSinceLastCatchUp}d" else "Set",
                     centerSecondary = "DANNY SC",
                     accentColor = if (dannyRing.isDue) Gold500 else Color(0xFF10B981),
                     diameter = 76.dp,
@@ -493,7 +494,7 @@ fun CorridorAndDannyVisualDeck(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = if (dannyRing.isDue) "Danny Catch-Up Due" else "Danny · South Carolina",
+                        text = if (!hasDannyDate) "Danny · South Carolina" else if (dannyRing.isDue) "Danny Catch-Up Due" else "Danny · South Carolina",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                     )
