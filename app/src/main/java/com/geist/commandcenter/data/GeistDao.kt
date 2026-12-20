@@ -79,6 +79,9 @@ interface GeistDao {
     @Query("SELECT * FROM shifts ORDER BY dateIso DESC, startTime ASC")
     fun observeShifts(): Flow<List<ShiftEntity>>
 
+    @Query("SELECT * FROM shifts WHERE id = :id LIMIT 1")
+    suspend fun getShiftById(id: String): ShiftEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertShift(shift: ShiftEntity)
 

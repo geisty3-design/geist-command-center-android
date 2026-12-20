@@ -1994,8 +1994,186 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateShift(
+        shiftId: String,
+        dateIso: String,
+        clinicId: String,
+        startTime: String,
+        endTime: String,
+        bufferMinutes: Int,
+        vehicleId: String,
+        customRoundTripMiles: Double? = null,
+        mileageApplied: Boolean,
+        notes: String,
+        claimReimbursementOverride: Boolean? = null,
+        alsoSyncTimeClockHours: Boolean = false,
+        unpaidBreakMinutes: Int = 30,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val oldShift = dao.getShiftById(shiftId) ?: return@launch
+            val clinics = dao.observeClinics().first()
+            val clinic = clinics.firstOrNull { it.id == clinicId }
+            val cleanDate = dateIso.trim().ifBlank { oldShift.dateIso }
+            val cleanStart = startTime.trim().ifBlank { "08:00" }
+            val cleanEnd = endTime.trim().ifBlank { "16:30" }
+            val cleanBuf = bufferMinutes.coerceIn(0, 120)
+            val cleanVehId = vehicleId.ifBlank { oldShift.vehicleId.ifBlank { "kia-2023" } }
+            val defaultRt = clinic?.let { CommuteMath.roundTripMiles(it.oneWayMiles) } ?: oldShift.roundTripMiles
+            val finalRt = customRoundTripMiles?.takeIf { it >= 0.0 }?.let {
+                Math.round(it * 10.0) / 10.0
+            } ?: defaultRt
+            val leaveBy = clinic?.let {
+                CommuteMath.computeLeaveBy24(cleanStart, it.estDriveMinutes, cleanBuf)
+            } ?: oldShift.leaveBy
+
+            val updated = ShiftEntity(
+                id = shiftId,
+                dateIso = cleanDate,
+                clinicId = clinic?.id ?: clinicId,
+                startTime = cleanStart,
+                endTime = cleanEnd,
+                bufferMinutes = cleanBuf,
+                vehicleId = cleanVehId,
+                roundTripMiles = finalRt,
+                leaveBy = leaveBy,
+                mileageApplied = mileageApplied,
+                notes = notes.trim(),
+            )
+
+            // 1. Reconcile Kia Soul odometer deltas cleanly if vehicle, miles, or mileageApplied changed
+            val odoDeltas = com.geist.commandcenter.data.PastShiftAuditEngine.computeVehicleOdometerAdjustments(
+                oldShift = oldShift,
+                newShift = updated,
+            )
+            for ((vId, delta) in odoDeltas) {
+                val veh = dao.getVehicleById(vId)
+                if (veh != null && veh.odometer > 0) {
+                    dao.updateVehicle(veh.copy(odometer = (veh.odometer + delta).coerceAtLeast(0)))
+                } else if (veh != null && delta > 0) {
+                    dao.updateVehicle(veh.copy(odometer = delta))
+                }
+            }
+
+            // 2. Save updated shift
+            dao.upsertShift(updated)
+
+            // 3. Apply explicit reimbursement claim / skip override if specified
+            if (claimReimbursementOverride != null && CommuteMath.isClinicReimbursable(updated.clinicId)) {
+                val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+                val claims = com.geist.commandcenter.data.ReimbursementLedgerEngine
+                    .parsePipeIds(settingsMap["reimbManualClaimShiftIdsPipe"])
+                    .toMutableSet()
+                val skips = com.geist.commandcenter.data.ReimbursementLedgerEngine
+                    .parsePipeIds(settingsMap["reimbManualSkipShiftIdsPipe"])
+                    .toMutableSet()
+                if (claimReimbursementOverride) {
+                    skips.remove(updated.id)
+                    claims.add(updated.id)
+                } else {
+                    claims.remove(updated.id)
+                    skips.add(updated.id)
+                }
+                dao.upsertSetting(
+                    SettingEntity(
+                        "reimbManualClaimShiftIdsPipe",
+                        com.geist.commandcenter.data.ReimbursementLedgerEngine.encodePipeIds(claims),
+                    )
+                )
+                dao.upsertSetting(
+                    SettingEntity(
+                        "reimbManualSkipShiftIdsPipe",
+                        com.geist.commandcenter.data.ReimbursementLedgerEngine.encodePipeIds(skips),
+                    )
+                )
+            }
+
+            // 4. Optional 1-tap Time Clock punch sync so past hours ($21.96/hr) & mileage ($0.76/mi) match
+            if (alsoSyncTimeClockHours) {
+                val allPunches = dao.observeTimeEntries().first()
+                val existingPunch = allPunches.firstOrNull {
+                    it.dateIso == oldShift.dateIso && it.clinicId == oldShift.clinicId
+                } ?: allPunches.firstOrNull {
+                    it.dateIso == cleanDate && it.clinicId == updated.clinicId
+                }
+                val inEpoch = TimeClockMath.parseDateAndHhMmToEpochMs(cleanDate, cleanStart)
+                var outEpoch = TimeClockMath.parseDateAndHhMmToEpochMs(cleanDate, cleanEnd)
+                if (outEpoch > 0L && outEpoch < inEpoch) outEpoch += 24L * 3600_000L
+                dao.upsertTimeEntry(
+                    TimeEntryEntity(
+                        id = existingPunch?.id ?: UUID.randomUUID().toString(),
+                        dateIso = cleanDate,
+                        clinicId = updated.clinicId,
+                        clockInTime = cleanStart,
+                        clockOutTime = cleanEnd,
+                        clockInEpochMs = inEpoch,
+                        clockOutEpochMs = outEpoch,
+                        breakMinutes = existingPunch?.breakMinutes ?: unpaidBreakMinutes.coerceAtLeast(0),
+                        breakStartEpochMs = 0L,
+                        notes = updated.notes.ifBlank { existingPunch?.notes.orEmpty() },
+                    )
+                )
+            }
+
+            val appCtx = getApplication<Application>()
+            GeistNotificationScheduler.refreshSmartAlarms(
+                context = appCtx,
+                shifts = dao.observeShifts().first(),
+                clinics = clinics,
+                journalEntries = dao.observeJournalEntries().first(),
+                settings = dao.observeSettings().first().associate { it.key to it.value },
+            )
+            syncWidgetAndClockNotificationInternal(dao.getActiveTimeEntry())
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun syncTimePunchToClinicShift(entry: TimeEntryEntity) {
+        if (entry.clinicId == "admin" || entry.clinicId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val clinics = dao.observeClinics().first()
+            val clinic = clinics.firstOrNull { it.id == entry.clinicId } ?: return@launch
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val vehicleId = settingsMap["activeVehicleId"].orEmpty().ifBlank { "kia-2023" }
+            val existing = dao.observeShifts().first().firstOrNull {
+                it.dateIso == entry.dateIso && it.clinicId == entry.clinicId
+            }
+            val sTime = entry.clockInTime.ifBlank { "08:00" }
+            val eTime = entry.clockOutTime.ifBlank { "16:30" }
+            val rt = existing?.roundTripMiles ?: CommuteMath.roundTripMiles(clinic.oneWayMiles)
+            val leaveBy = CommuteMath.computeLeaveBy24(sTime, clinic.estDriveMinutes, existing?.bufferMinutes ?: 15)
+            val id = existing?.id ?: UUID.randomUUID().toString()
+            dao.upsertShift(
+                ShiftEntity(
+                    id = id,
+                    dateIso = entry.dateIso,
+                    clinicId = clinic.id,
+                    startTime = sTime,
+                    endTime = eTime,
+                    bufferMinutes = existing?.bufferMinutes ?: 15,
+                    vehicleId = existing?.vehicleId ?: vehicleId,
+                    roundTripMiles = rt,
+                    leaveBy = leaveBy,
+                    mileageApplied = existing?.mileageApplied ?: false,
+                    notes = entry.notes.ifBlank { existing?.notes ?: "Synced from Time Clock" },
+                )
+            )
+            if (existing == null) {
+                markShiftCreatedFromHereInternal(id)
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
+
     fun deleteShift(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getShiftById(id)
+            if (existing != null && existing.mileageApplied) {
+                val veh = dao.getVehicleById(existing.vehicleId)
+                if (veh != null && veh.odometer > 0) {
+                    val backout = Math.round(existing.roundTripMiles).toInt()
+                    dao.updateVehicle(veh.copy(odometer = (veh.odometer - backout).coerceAtLeast(0)))
+                }
+            }
             dao.deleteShift(id)
             val appCtx = getApplication<Application>()
             if (GoogleDeviceBridge.deleteEventByGeistSyncKey(appCtx, "shift:$id") > 0) {

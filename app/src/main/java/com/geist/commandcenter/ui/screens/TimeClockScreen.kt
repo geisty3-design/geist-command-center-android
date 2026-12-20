@@ -804,22 +804,41 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
-        // 4. TIMESHEET LOG & MANUAL / EDIT PUNCHES (SWIPE LEFT TO REMOVE + UNDO)
+        // 4. TIMESHEET LOG & PAST SHIFT HOURS EDITOR (SEARCH + MILEAGE CROSS-CHECK)
         // =====================================================================
         item {
+            var punchSearch by remember { mutableStateOf("") }
+            val filteredPunches = remember(scopedEntries, punchSearch, clinicMap) {
+                val q = punchSearch.trim().lowercase(Locale.US)
+                if (q.isEmpty()) scopedEntries
+                else scopedEntries.filter { e ->
+                    clinicLabel(e.clinicId).lowercase(Locale.US).contains(q) ||
+                        e.dateIso.lowercase(Locale.US).contains(q) ||
+                        e.notes.lowercase(Locale.US).contains(q)
+                }
+            }
+
             CollapsibleBentoCard(
-                title = "Timesheet Log",
-                subtitle = "Tap any row to edit · swipe left to remove",
+                title = "Check & Edit Shift Hours Log",
+                subtitle = "Tap any row to edit times/break/clinic · swipe left to remove",
                 icon = Icons.Default.Schedule,
-                badgeText = "${scopedEntries.size} punches",
-                initiallyExpanded = scopedEntries.size <= 3,
+                badgeText = "${filteredPunches.size} punches",
+                initiallyExpanded = true,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    ModernTextField(
+                        value = punchSearch,
+                        onValueChange = { punchSearch = it },
+                        label = "Search past shifts (clinic, YYYY-MM, note)",
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        modifier = Modifier.weight(1f),
+                    )
                     ExpressivePrimaryButton(
-                        text = "+ Manual Entry",
+                        text = "+ Manual",
                         icon = Icons.Default.Add,
                         onClick = {
                             editingEntry = null
@@ -828,17 +847,21 @@ fun TimeClockScreen(
                     )
                 }
 
-                if (scopedEntries.isEmpty()) {
+                if (filteredPunches.isEmpty()) {
                     TonalListTile {
                         Text(
-                            text = "No punches in this window yet",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            text = if (punchSearch.isBlank()) {
+                                "No punches in this window yet — switch to All above to view older shifts, or tap + Manual"
+                            } else {
+                                "No punches matching \"$punchSearch\""
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        scopedEntries.forEach { entry ->
+                        filteredPunches.forEach { entry ->
                             val netSec = TimeClockMath.netWorkedSeconds(entry, nowEpochMs)
                             val netHrs = TimeClockMath.decimalHours(netSec)
                             val brkMin = TimeClockMath.totalBreakMinutes(entry, nowEpochMs)
@@ -848,6 +871,9 @@ fun TimeClockScreen(
                                 "${CommuteMath.formatTime12h(entry.clockInTime)} – ${CommuteMath.formatTime12h(entry.clockOutTime)}"
                             }
                             val cLabel = clinicLabel(entry.clinicId)
+                            val linkedMileageShift = if (entry.clinicId != "admin") {
+                                state.shifts.firstOrNull { it.dateIso == entry.dateIso && it.clinicId == entry.clinicId }
+                            } else null
 
                             SwipeActionTile(
                                 itemKey = entry.id,
@@ -871,7 +897,7 @@ fun TimeClockScreen(
                                     ) {
                                         Column(
                                             modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -895,6 +921,29 @@ fun TimeClockScreen(
                                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                            if (entry.clinicId != "admin" && !entry.isActive) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    if (linkedMileageShift != null) {
+                                                        StatusCapsule(
+                                                            text = "Mileage Shift Linked (${linkedMileageShift.roundTripMiles} mi)",
+                                                            containerColor = Color(0x2210B981),
+                                                            contentColor = Color(0xFF10B981),
+                                                        )
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .clickable { viewModel.syncTimePunchToClinicShift(entry) },
+                                                        ) {
+                                                            StatusCapsule(
+                                                                text = "+ Sync Commute Mileage",
+                                                                containerColor = Gold500.copy(alpha = 0.22f),
+                                                                contentColor = MaterialTheme.colorScheme.primary,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             if (entry.notes.isNotBlank()) {
                                                 Text(
                                                     text = entry.notes,

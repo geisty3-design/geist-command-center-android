@@ -796,4 +796,77 @@ class DomainLogicTest {
         )
         assertEquals(21.96, biweekly.first().hourlyRate, 0.001)
     }
+
+    @Test
+    fun pastShiftEditorOdometerReconciliationAndTimeClockCrossAuditWork() {
+        val oldShift = com.geist.commandcenter.data.ShiftEntity(
+            id = "sh-past-1",
+            dateIso = "2026-12-18",
+            clinicId = "lancaster",
+            startTime = "08:00",
+            endTime = "16:30",
+            bufferMinutes = 15,
+            vehicleId = "kia-2023",
+            roundTripMiles = 72.0,
+            leaveBy = "06:57",
+            mileageApplied = true,
+            notes = "",
+        )
+
+        // 1. Editing custom round-trip miles on same vehicle (72 -> 84 mi) adds only the +12 mi net delta
+        val editedMilesShift = oldShift.copy(roundTripMiles = 84.0)
+        val deltaSameCar = com.geist.commandcenter.data.PastShiftAuditEngine.computeVehicleOdometerAdjustments(
+            oldShift = oldShift,
+            newShift = editedMilesShift,
+        )
+        assertEquals(mapOf("kia-2023" to 12), deltaSameCar)
+
+        // 2. Switching vehicle on an already-applied shift backs out -72 from kia-2023 and adds +84 to kia-2016
+        val switchedCarShift = editedMilesShift.copy(vehicleId = "kia-2016")
+        val deltaSwitchedCar = com.geist.commandcenter.data.PastShiftAuditEngine.computeVehicleOdometerAdjustments(
+            oldShift = oldShift,
+            newShift = switchedCarShift,
+        )
+        assertEquals(mapOf("kia-2023" to -72, "kia-2016" to 84), deltaSwitchedCar)
+
+        // 3. Unchecking mileageApplied backs out -72 cleanly
+        val unappliedShift = oldShift.copy(mileageApplied = false)
+        val deltaUnapplied = com.geist.commandcenter.data.PastShiftAuditEngine.computeVehicleOdometerAdjustments(
+            oldShift = oldShift,
+            newShift = unappliedShift,
+        )
+        assertEquals(mapOf("kia-2023" to -72), deltaUnapplied)
+
+        // 4. Cross-audit flags past shifts missing a Time Clock punch and verifies matched punches at $21.96/hr
+        val inEpoch = com.geist.commandcenter.data.TimeClockMath.parseDateAndHhMmToEpochMs("2026-12-18", "08:00")
+        val outEpoch = com.geist.commandcenter.data.TimeClockMath.parseDateAndHhMmToEpochMs("2026-12-18", "16:30")
+        val punch = com.geist.commandcenter.data.TimeEntryEntity(
+            id = "te-1",
+            dateIso = "2026-12-18",
+            clinicId = "lancaster",
+            clockInTime = "08:00",
+            clockOutTime = "16:30",
+            clockInEpochMs = inEpoch,
+            clockOutEpochMs = outEpoch,
+            breakMinutes = 30, // 8.00 net hours -> 8 * $21.96 = $175.68
+            breakStartEpochMs = 0L,
+            notes = "",
+        )
+        val unpunchedPastShift = oldShift.copy(id = "sh-past-2", dateIso = "2026-12-17", mileageApplied = false)
+        val rows = com.geist.commandcenter.data.PastShiftAuditEngine.auditShifts(
+            shifts = listOf(oldShift, unpunchedPastShift),
+            timeEntries = listOf(punch),
+            settings = emptyMap(),
+            todayIso = "2026-12-20",
+        )
+        val row18 = rows.first { it.shift.id == "sh-past-1" }
+        assertEquals(8.0, row18.clockedHours, 0.01)
+        assertEquals(175.68, row18.estimatedWageUsd, 0.01)
+        assertFalse(row18.needsAudit)
+
+        val row17 = rows.first { it.shift.id == "sh-past-2" }
+        assertTrue(row17.missingTimePunch)
+        assertTrue(row17.missingOdometerApply)
+        assertTrue(row17.needsAudit)
+    }
 }

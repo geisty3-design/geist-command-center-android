@@ -660,3 +660,95 @@ object KiaMarginVsCostEngine {
 
     private fun round2(v: Double): Double = Math.round(v * 100.0) / 100.0
 }
+
+// ============================================================================
+// 7. PREVIOUS SHIFTS INSPECTOR, ODOMETER RECONCILIATION & TIME CLOCK CROSS-AUDIT
+// ============================================================================
+
+data class ShiftAuditRow(
+    val shift: ShiftEntity,
+    val reimbDecision: ShiftReimbDecision,
+    val matchingPunchIds: List<String>,
+    val clockedHours: Double,
+    val estimatedWageUsd: Double,
+    val isPastShift: Boolean,
+    val isTodayShift: Boolean,
+    val missingTimePunch: Boolean,
+    val missingOdometerApply: Boolean,
+    val needsAudit: Boolean,
+)
+
+object PastShiftAuditEngine {
+
+    /**
+     * Computes exact integer mile adjustments per vehicleId when editing a shift's
+     * clinic, custom round-trip miles, vehicle, or mileageApplied toggle so Kia Soul
+     * odometers never drift or double-count.
+     */
+    fun computeVehicleOdometerAdjustments(
+        oldShift: ShiftEntity?,
+        newShift: ShiftEntity,
+    ): Map<String, Int> {
+        val deltas = mutableMapOf<String, Int>()
+        if (oldShift != null && oldShift.mileageApplied && oldShift.vehicleId.isNotBlank()) {
+            val oldMi = Math.round(oldShift.roundTripMiles).toInt()
+            deltas[oldShift.vehicleId] = (deltas[oldShift.vehicleId] ?: 0) - oldMi
+        }
+        if (newShift.mileageApplied && newShift.vehicleId.isNotBlank()) {
+            val newMi = Math.round(newShift.roundTripMiles).toInt()
+            deltas[newShift.vehicleId] = (deltas[newShift.vehicleId] ?: 0) + newMi
+        }
+        return deltas.filterValues { it != 0 }
+    }
+
+    fun auditShifts(
+        shifts: List<ShiftEntity>,
+        timeEntries: List<TimeEntryEntity>,
+        settings: Map<String, String>,
+        todayIso: String = LocalDate.now().toString(),
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): List<ShiftAuditRow> {
+        val deduction = settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
+        val ratePerMile = settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+        val hourlyRate = (settings["ccmaHourlyRateUsd"]?.toDoubleOrNull()?.takeIf { it > 0.0 }
+            ?: settings["hourlyPayRate"]?.toDoubleOrNull()?.takeIf { it > 0.0 })
+            ?: CommuteMath.DEFAULT_HOURLY_RATE_USD
+
+        val entriesByDate = timeEntries.groupBy { it.dateIso }
+
+        return shifts
+            .sortedWith(compareByDescending<ShiftEntity> { it.dateIso }.thenByDescending { it.startTime })
+            .map { shift ->
+                val reimbDec = ReimbursementLedgerEngine.evaluateShift(
+                    shift = shift,
+                    settings = settings,
+                    deductionMiles = deduction,
+                    ratePerMile = ratePerMile,
+                )
+                val sameDayEntries = entriesByDate[shift.dateIso].orEmpty()
+                val sameClinicEntries = sameDayEntries.filter { it.clinicId == shift.clinicId }
+                val matched = sameClinicEntries.ifEmpty { sameDayEntries }
+                val workedSeconds = matched.sumOf { TimeClockMath.netWorkedSeconds(it, nowEpochMs) }
+                val hrs = TimeClockMath.decimalHours(workedSeconds)
+                val estWages = Math.round(hrs * hourlyRate * 100.0) / 100.0
+                val isPast = shift.dateIso < todayIso
+                val isToday = shift.dateIso == todayIso
+                val missingPunch = isPast && matched.isEmpty()
+                val missingOdo = isPast && !shift.mileageApplied
+
+                ShiftAuditRow(
+                    shift = shift,
+                    reimbDecision = reimbDec,
+                    matchingPunchIds = matched.map { it.id },
+                    clockedHours = hrs,
+                    estimatedWageUsd = estWages,
+                    isPastShift = isPast,
+                    isTodayShift = isToday,
+                    missingTimePunch = missingPunch,
+                    missingOdometerApply = missingOdo,
+                    needsAudit = missingPunch || missingOdo,
+                )
+            }
+    }
+}
+

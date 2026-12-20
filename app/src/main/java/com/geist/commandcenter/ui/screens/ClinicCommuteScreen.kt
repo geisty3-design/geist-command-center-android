@@ -1079,105 +1079,13 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Logged Rotating Shifts Collapsible Card (Swipe Right to Apply Odo, Swipe Left to Remove + Undo)
+        // Check & Edit Previous / Upcoming Shifts Inspector (with Odometer Delta Reconciliation & Time Clock Audit)
         item {
-            CollapsibleBentoCard(
-                title = "Logged Shift Schedule",
-                subtitle = String.format(Locale.US, "Car: %.1f mi · Payout: %s · swipe left to remove", totalCarMilesAll, CommuteMath.formatUsd(totalReimbDollarsAll)),
-                icon = Icons.Default.CalendarMonth,
-                badgeText = "${state.shifts.size} shifts",
-                initiallyExpanded = false,
-            ) {
-                state.shifts.forEach { shift ->
-                    val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
-                    val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
-                    val decision = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(
-                        shift = shift,
-                        settings = state.settings,
-                        deductionMiles = deductionMiles,
-                        ratePerMile = ratePerMile,
-                    )
-
-                    SwipeActionTile(
-                        itemKey = shift.id,
-                        onToggleComplete = if (!shift.mileageApplied) ({ viewModel.applyShiftMileage(shift) }) else null,
-                        completeLabel = "+Odometer",
-                        onDelete = { viewModel.deleteShiftWithUndo(shift, clinicName) },
-                    ) {
-                        TonalListTile {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("$clinicName · ${formatFriendlyDateLabel(shift.dateIso)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        Box(
-                                            modifier = if (decision.isEligibleClinic) {
-                                                Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        val (nextClaims, nextSkips) = com.geist.commandcenter.data.ReimbursementLedgerEngine
-                                                            .toggleShiftClaimOverride(shift, state.settings)
-                                                        viewModel.saveSetting("reimbManualClaimShiftIdsPipe", nextClaims)
-                                                        viewModel.saveSetting("reimbManualSkipShiftIdsPipe", nextSkips)
-                                                    }
-                                            } else {
-                                                Modifier
-                                            },
-                                        ) {
-                                            StatusCapsule(
-                                                text = decision.statusBadge,
-                                                containerColor = if (decision.included) Color(0x2610B981) else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                contentColor = if (decision.included) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        if (isOnGCal) {
-                                            StatusCapsule(
-                                                text = "On GCal",
-                                                containerColor = Forest800,
-                                                contentColor = Color.White,
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        "Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · ${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)}",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        when {
-                                            decision.included -> "Car: +${shift.roundTripMiles} mi · Reimb: ${decision.reimbursableMiles} mi (-$deductionMiles)"
-                                            decision.isEligibleClinic -> "Car: +${shift.roundTripMiles} mi · ${decision.statusBadge} (tap badge to claim)"
-                                            else -> "Car: +${shift.roundTripMiles} mi · Local cluster ($0.00)"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    if (shift.notes.isNotBlank()) Text(shift.notes, style = MaterialTheme.typography.bodySmall)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (shift.mileageApplied) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = "Odometer Logged", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                    } else {
-                                        TextButton(onClick = { viewModel.applyShiftMileage(shift) }) { Text("+Odo") }
-                                    }
-                                    IconButton(onClick = { viewModel.syncShiftToGoogleCalendar(context, shift, openFallback = true) }) {
-                                        Icon(
-                                            Icons.Default.CalendarMonth,
-                                            contentDescription = "Add shift to Google Calendar",
-                                            tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            PreviousAndUpcomingShiftsInspectorCard(
+                state = state,
+                viewModel = viewModel,
+                syncedGeistKeys = syncedGeistKeys,
+            )
         }
 
         // Complete 51-Office PA / DE / MD Directory Collapsible Card

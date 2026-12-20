@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -37,11 +39,14 @@ import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,20 +87,28 @@ import com.geist.commandcenter.data.EveningHandoffRadarEngine
 import com.geist.commandcenter.data.FrontierScouterPassBuilder
 import com.geist.commandcenter.data.KiaMarginVsCostEngine
 import com.geist.commandcenter.data.ManualReimbursementEntry
+import com.geist.commandcenter.data.PastShiftAuditEngine
 import com.geist.commandcenter.data.ReimbursementLedgerEngine
 import com.geist.commandcenter.data.ScoutMedAndCampoutEngine
 import com.geist.commandcenter.data.ScouterComplianceRing
 import com.geist.commandcenter.data.ScopedReimbursementSummary
+import com.geist.commandcenter.data.ShiftEntity
 import com.geist.commandcenter.data.TabletopVisualAidsCatalog
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.BentoCard
+import com.geist.commandcenter.ui.components.DatePickerPill
+import com.geist.commandcenter.ui.components.ExpressivePrimaryButton
 import com.geist.commandcenter.ui.components.FrostedGlassPill
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.PhotographicHeroCard
 import com.geist.commandcenter.ui.components.RadialArcGauge
 import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
+import com.geist.commandcenter.ui.components.SwipeActionTile
+import com.geist.commandcenter.ui.components.TimePickerPill
+import com.geist.commandcenter.ui.components.TonalListTile
+import com.geist.commandcenter.ui.components.formatFriendlyDateLabel
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
 import com.geist.commandcenter.ui.theme.Gold500
@@ -1173,3 +1186,615 @@ fun KiaMarginVsCostVisualCard(
         }
     }
 }
+
+// ============================================================================
+// 7. CHECK & EDIT PREVIOUS SHIFTS INSPECTOR + FULL SHIFT EDITOR BOTTOM SHEET
+// ============================================================================
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PreviousAndUpcomingShiftsInspectorCard(
+    state: GeistUiState,
+    viewModel: GeistViewModel,
+    syncedGeistKeys: Set<String>,
+) {
+    val context = LocalContext.current
+    val clinicMap = remember(state.clinics) { state.clinics.associateBy { it.id } }
+    val vehicleMap = remember(state.vehicles) { state.vehicles.associateBy { it.id } }
+    val deductionMiles = state.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
+
+    var filterTab by remember { mutableStateOf("past") } // past | upcoming | audit | all
+    var searchQuery by remember { mutableStateOf("") }
+    var editingShift by remember { mutableStateOf<ShiftEntity?>(null) }
+
+    val auditedRows = remember(state.shifts, state.timeEntries, state.settings) {
+        PastShiftAuditEngine.auditShifts(
+            shifts = state.shifts,
+            timeEntries = state.timeEntries,
+            settings = state.settings,
+        )
+    }
+
+    val pastCount = remember(auditedRows) { auditedRows.count { it.isPastShift || it.isTodayShift } }
+    val upcomingCount = remember(auditedRows) { auditedRows.count { !it.isPastShift && !it.isTodayShift } }
+    val auditCount = remember(auditedRows) { auditedRows.count { it.needsAudit } }
+
+    val visibleRows = remember(auditedRows, filterTab, searchQuery, clinicMap, vehicleMap) {
+        val q = searchQuery.trim().lowercase(Locale.US)
+        auditedRows.filter { row ->
+            val tabOk = when (filterTab) {
+                "past" -> row.isPastShift || row.isTodayShift
+                "upcoming" -> !row.isPastShift && !row.isTodayShift
+                "audit" -> row.needsAudit
+                else -> true
+            }
+            if (!tabOk) return@filter false
+            if (q.isEmpty()) return@filter true
+            val cName = clinicMap[row.shift.clinicId]?.name.orEmpty().lowercase(Locale.US)
+            val vName = vehicleMap[row.shift.vehicleId]?.name.orEmpty().lowercase(Locale.US)
+            cName.contains(q) ||
+                row.shift.dateIso.lowercase(Locale.US).contains(q) ||
+                row.shift.notes.lowercase(Locale.US).contains(q) ||
+                vName.contains(q)
+        }
+    }
+
+    val scopedCarMiles = remember(visibleRows) { visibleRows.sumOf { it.shift.roundTripMiles } }
+    val scopedReimbUsd = remember(visibleRows) { visibleRows.sumOf { it.reimbDecision.payoutUsd } }
+    val scopedClockHrs = remember(visibleRows) { visibleRows.sumOf { it.clockedHours } }
+
+    BentoCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Check & Edit Previous Shifts",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    "Tap any shift to edit clinic, date, times, custom miles, vehicle, odometer or hours",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            StatusCapsule(
+                text = "${visibleRows.size} shown",
+                containerColor = Forest800,
+                contentColor = Gold400,
+            )
+        }
+
+        SegmentedPillRow(
+            options = listOf(
+                "past" to "Previous ($pastCount)",
+                "upcoming" to "Upcoming ($upcomingCount)",
+                "audit" to "Needs Check ($auditCount)",
+                "all" to "All (${auditedRows.size})",
+            ),
+            selected = filterTab,
+            onSelect = { filterTab = it },
+        )
+
+        ModernTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            label = "Search past shifts (clinic, YYYY-MM, vehicle, notes)",
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (visibleRows.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatusCapsule(
+                    text = String.format(Locale.US, "Car: %.1f mi", scopedCarMiles),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+                StatusCapsule(
+                    text = "Reimb: ${CommuteMath.formatUsd(scopedReimbUsd)}",
+                    containerColor = FlagshipEmerald.copy(alpha = 0.16f),
+                    contentColor = FlagshipEmerald,
+                )
+                StatusCapsule(
+                    text = String.format(Locale.US, "Clocked: %.2fh", scopedClockHrs),
+                    containerColor = Gold500.copy(alpha = 0.2f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        if (visibleRows.isEmpty()) {
+            TonalListTile {
+                Text(
+                    text = when (filterTab) {
+                        "audit" -> "All past shifts are verified — no missing punches or unapplied odometers!"
+                        "past" -> "No previous shifts logged yet (or none matching your search)."
+                        "upcoming" -> "No upcoming shifts scheduled yet."
+                        else -> "No shifts logged yet — tap Log Shift above to add a past or upcoming shift."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                visibleRows.forEach { row ->
+                    val shift = row.shift
+                    val clinicName = clinicMap[shift.clinicId]?.name ?: shift.clinicId
+                    val vehicleName = vehicleMap[shift.vehicleId]?.name ?: shift.vehicleId
+                    val isOnGCal = "shift:${shift.id}" in syncedGeistKeys
+                    val decision = row.reimbDecision
+
+                    SwipeActionTile(
+                        itemKey = shift.id,
+                        onToggleComplete = if (!shift.mileageApplied) ({ viewModel.applyShiftMileage(shift) }) else null,
+                        completeLabel = "+Odometer",
+                        onDelete = { viewModel.deleteShiftWithUndo(shift, clinicName) },
+                    ) {
+                        TonalListTile(
+                            onClick = { editingShift = shift },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            "$clinicName · ${formatFriendlyDateLabel(shift.dateIso)}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                        if (row.isTodayShift) {
+                                            StatusCapsule(
+                                                text = "TODAY",
+                                                containerColor = Gold500,
+                                                contentColor = Color(0xFF14221B),
+                                            )
+                                        }
+                                        if (isOnGCal) {
+                                            StatusCapsule(
+                                                text = "On GCal",
+                                                containerColor = Forest800,
+                                                contentColor = Color.White,
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        "${CommuteMath.formatTime12h(shift.startTime)}–${CommuteMath.formatTime12h(shift.endTime)} · Leave ${CommuteMath.formatTime12h(shift.leaveBy)} · $vehicleName",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        // 1. Reimbursement status pill (tap to toggle claim/skip)
+                                        Box(
+                                            modifier = if (decision.isEligibleClinic) {
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        val (nextClaims, nextSkips) = ReimbursementLedgerEngine
+                                                            .toggleShiftClaimOverride(shift, state.settings)
+                                                        viewModel.saveSetting("reimbManualClaimShiftIdsPipe", nextClaims)
+                                                        viewModel.saveSetting("reimbManualSkipShiftIdsPipe", nextSkips)
+                                                    }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ) {
+                                            StatusCapsule(
+                                                text = if (decision.included) {
+                                                    "${decision.statusBadge} (${decision.reimbursableMiles} mi)"
+                                                } else {
+                                                    decision.statusBadge
+                                                },
+                                                containerColor = if (decision.included) FlagshipEmerald.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                contentColor = if (decision.included) FlagshipEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+
+                                        // 2. Odometer status pill
+                                        Box(
+                                            modifier = if (!shift.mileageApplied) {
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { viewModel.applyShiftMileage(shift) }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ) {
+                                            StatusCapsule(
+                                                text = if (shift.mileageApplied) {
+                                                    "Odo +${shift.roundTripMiles} mi ✓"
+                                                } else {
+                                                    "Car ${shift.roundTripMiles} mi (+Odo)"
+                                                },
+                                                containerColor = if (shift.mileageApplied) {
+                                                    Forest800.copy(alpha = 0.16f)
+                                                } else {
+                                                    FlagshipGold.copy(alpha = 0.18f)
+                                                },
+                                                contentColor = if (shift.mileageApplied) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    FlagshipGold
+                                                },
+                                            )
+                                        }
+
+                                        // 3. Cross-Checked Time Clock Hours Badge ($21.96/hr)
+                                        if (row.clockedHours > 0.0) {
+                                            StatusCapsule(
+                                                text = String.format(
+                                                    Locale.US,
+                                                    "%.2fh (%s)",
+                                                    row.clockedHours,
+                                                    CommuteMath.formatUsd(row.estimatedWageUsd),
+                                                ),
+                                                containerColor = FlagshipEmerald.copy(alpha = 0.15f),
+                                                contentColor = FlagshipEmerald,
+                                            )
+                                        } else if (row.missingTimePunch) {
+                                            StatusCapsule(
+                                                text = "No Time Punch · Tap to Sync",
+                                                containerColor = FlagshipCoral.copy(alpha = 0.16f),
+                                                contentColor = FlagshipCoral,
+                                            )
+                                        }
+                                    }
+
+                                    if (shift.notes.isNotBlank()) {
+                                        Text(
+                                            shift.notes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+
+                                Column(horizontalAlignment = Alignment.End) {
+                                    IconButton(onClick = { editingShift = shift }) {
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "Edit shift",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    IconButton(onClick = { viewModel.syncShiftToGoogleCalendar(context, shift, openFallback = true) }) {
+                                        Icon(
+                                            Icons.Default.CalendarMonth,
+                                            contentDescription = "Add shift to Google Calendar",
+                                            tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val targetShift = editingShift
+    if (targetShift != null) {
+        val currentDecision = remember(targetShift, state.settings) {
+            ReimbursementLedgerEngine.evaluateShift(targetShift, state.settings)
+        }
+        val hasMatchingPunch = remember(targetShift, state.timeEntries) {
+            state.timeEntries.any { it.dateIso == targetShift.dateIso && it.clinicId == targetShift.clinicId }
+        }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+        var dateDraft by remember(targetShift) { mutableStateOf(targetShift.dateIso) }
+        var clinicIdDraft by remember(targetShift) { mutableStateOf(targetShift.clinicId) }
+        var clinicPickerSearch by remember(targetShift) { mutableStateOf("") }
+        var showClinicSelector by remember(targetShift) { mutableStateOf(false) }
+        var startDraft by remember(targetShift) { mutableStateOf(targetShift.startTime) }
+        var endDraft by remember(targetShift) { mutableStateOf(targetShift.endTime.ifBlank { "16:30" }) }
+        var bufferDraft by remember(targetShift) { mutableStateOf(targetShift.bufferMinutes.toString()) }
+        var vehicleIdDraft by remember(targetShift) { mutableStateOf(targetShift.vehicleId) }
+        var milesDraft by remember(targetShift) { mutableStateOf(String.format(Locale.US, "%.1f", targetShift.roundTripMiles)) }
+        var mileageAppliedDraft by remember(targetShift) { mutableStateOf(targetShift.mileageApplied) }
+        var claimReimbDraft by remember(targetShift, currentDecision) { mutableStateOf(currentDecision.included) }
+        var syncTimeClockDraft by remember(targetShift) { mutableStateOf(false) }
+        var breakMinDraft by remember(targetShift) { mutableStateOf("30") }
+        var notesDraft by remember(targetShift) { mutableStateOf(targetShift.notes) }
+
+        val draftClinic = clinicMap[clinicIdDraft]
+        val draftEligible = CommuteMath.isClinicReimbursable(clinicIdDraft)
+        val parsedMiles = milesDraft.toDoubleOrNull()
+            ?: draftClinic?.let { CommuteMath.roundTripMiles(it.oneWayMiles) }
+            ?: targetShift.roundTripMiles
+        val ratePerMile = state.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+        val previewReimbMi = CommuteMath.reimbursableMiles(parsedMiles, deductionMiles, clinicIdDraft)
+        val previewPayout = CommuteMath.reimbursementDollars(parsedMiles, deductionMiles, ratePerMile, clinicIdDraft)
+
+        ModalBottomSheet(
+            onDismissRequest = { editingShift = null },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 22.dp, vertical = 12.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Edit Shift",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            "Adjusts Kia Soul odometer automatically if miles or vehicle changed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val cName = draftClinic?.name ?: clinicIdDraft
+                            viewModel.deleteShiftWithUndo(targetShift, cName)
+                            editingShift = null
+                        },
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete shift",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+
+                DatePickerPill(
+                    label = "Shift Date",
+                    dateIso = dateDraft,
+                    onDateSelected = { dateDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedButton(
+                    onClick = { showClinicSelector = !showClinicSelector },
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "Clinic: ${draftClinic?.name ?: clinicIdDraft} (${if (draftEligible) "Reimbursable" else "Local $0"})",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                if (showClinicSelector) {
+                    ModernTextField(
+                        value = clinicPickerSearch,
+                        onValueChange = { clinicPickerSearch = it },
+                        label = "Filter 51 PA / DE / MD Clinics",
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val matching = remember(state.clinics, clinicPickerSearch) {
+                        val q = clinicPickerSearch.trim().lowercase(Locale.US)
+                        state.clinics.filter {
+                            q.isEmpty() ||
+                                it.name.lowercase(Locale.US).contains(q) ||
+                                it.address.lowercase(Locale.US).contains(q) ||
+                                it.state.lowercase(Locale.US).contains(q)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        matching.forEach { c ->
+                            FilterChip(
+                                selected = clinicIdDraft == c.id,
+                                onClick = {
+                                    clinicIdDraft = c.id
+                                    milesDraft = String.format(Locale.US, "%.1f", CommuteMath.roundTripMiles(c.oneWayMiles))
+                                    claimReimbDraft = CommuteMath.isClinicReimbursable(c.id)
+                                    showClinicSelector = false
+                                },
+                                label = { Text("${c.name} (${CommuteMath.roundTripMiles(c.oneWayMiles)} mi)") },
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    TimePickerPill(
+                        label = "Start Time",
+                        time24 = startDraft,
+                        onTimeSelected = { startDraft = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TimePickerPill(
+                        label = "End Time",
+                        time24 = endDraft,
+                        onTimeSelected = { endDraft = it },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    ModernTextField(
+                        value = milesDraft,
+                        onValueChange = { milesDraft = it },
+                        label = "Round-Trip Car Miles",
+                        modifier = Modifier.weight(1.2f),
+                    )
+                    ModernTextField(
+                        value = bufferDraft,
+                        onValueChange = { bufferDraft = it },
+                        label = "Buffer (min)",
+                        modifier = Modifier.weight(0.8f),
+                    )
+                }
+
+                if (state.vehicles.size > 1) {
+                    SegmentedPillRow(
+                        options = state.vehicles.map { it.id to it.name },
+                        selected = vehicleIdDraft,
+                        onSelect = { vehicleIdDraft = it },
+                    )
+                }
+
+                TonalListTile {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { mileageAppliedDraft = !mileageAppliedDraft },
+                    ) {
+                        Checkbox(
+                            checked = mileageAppliedDraft,
+                            onCheckedChange = { mileageAppliedDraft = it },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Applied to ${vehicleMap[vehicleIdDraft]?.name ?: "Kia Soul"} Odometer",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "Automatically reconciles difference if miles or vehicle changed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    if (draftEligible) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { claimReimbDraft = !claimReimbDraft },
+                        ) {
+                            Checkbox(
+                                checked = claimReimbDraft,
+                                onCheckedChange = { claimReimbDraft = it },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Claim Mileage Reimbursement (${CommuteMath.formatUsd(previewPayout)})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    "$previewReimbMi reimb mi (-$deductionMiles base) @ ${CommuteMath.formatUsd(ratePerMile)}/mi",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FlagshipEmerald,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { syncTimeClockDraft = !syncTimeClockDraft },
+                    ) {
+                        Checkbox(
+                            checked = syncTimeClockDraft,
+                            onCheckedChange = { syncTimeClockDraft = it },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (hasMatchingPunch) {
+                                    "Also update matching Time Clock punch ($startDraft–$endDraft)"
+                                } else {
+                                    "Also create Time Clock hours punch ($startDraft–$endDraft)"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "Keeps your $21.96/hr pay audit synced with this shift",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (syncTimeClockDraft && !hasMatchingPunch) {
+                        ModernTextField(
+                            value = breakMinDraft,
+                            onValueChange = { breakMinDraft = it },
+                            label = "Unpaid Lunch / Break (minutes)",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                ModernTextField(
+                    value = notesDraft,
+                    onValueChange = { notesDraft = it },
+                    label = "Shift / Float / Provider Notes",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                ExpressivePrimaryButton(
+                    text = "Save Shift Changes",
+                    icon = Icons.Default.Check,
+                    onClick = {
+                        viewModel.updateShift(
+                            shiftId = targetShift.id,
+                            dateIso = dateDraft,
+                            clinicId = clinicIdDraft,
+                            startTime = startDraft,
+                            endTime = endDraft,
+                            bufferMinutes = bufferDraft.toIntOrNull() ?: 15,
+                            vehicleId = vehicleIdDraft,
+                            customRoundTripMiles = milesDraft.toDoubleOrNull(),
+                            mileageApplied = mileageAppliedDraft,
+                            notes = notesDraft,
+                            claimReimbursementOverride = if (draftEligible) claimReimbDraft else null,
+                            alsoSyncTimeClockHours = syncTimeClockDraft,
+                            unpaidBreakMinutes = breakMinDraft.toIntOrNull() ?: 30,
+                        )
+                        Toast.makeText(context, "Updated shift!", Toast.LENGTH_SHORT).show()
+                        editingShift = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
