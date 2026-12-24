@@ -843,6 +843,13 @@ fun WeeklyRhythmScreen(
             )
         }
 
+        // Wave 9 (v3.4.0): 1-Tap Dreambeans Morning Brew & Pixel Journal Quick Bar
+        item {
+            DreambeansAndPixelJournalQuickBar(
+                onJumpToJournalTab = { onNavigateTab(com.geist.commandcenter.ui.GeistTab.JOURNAL) },
+            )
+        }
+
         // =====================================================================
         // 1C. WAVE 8.4: TODAY VIEW "CLINIC PROVIDER & ROOMING QUICK-CARD"
         // =====================================================================

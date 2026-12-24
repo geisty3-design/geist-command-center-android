@@ -48,10 +48,30 @@ class MainActivity : ComponentActivity() {
         vm.handleOAuthRedirectUri(uri)
     }
 
+    private fun handleIncomingShareIfPresent(incoming: Intent?) {
+        if (incoming == null || incoming.action != Intent.ACTION_SEND) return
+        val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)
+            ?: incoming.getStringExtra(Intent.EXTRA_TITLE)
+        val plainText = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        val htmlText = incoming.getStringExtra(Intent.EXTRA_HTML_TEXT)
+        val refHost = runCatching { referrer?.host.orEmpty() }.getOrDefault("")
+        vm.receiveIncomingShare(
+            subject = subject,
+            rawText = plainText,
+            htmlText = htmlText,
+            referrerPackageOrHost = refHost,
+        )
+        incoming.action = null
+        incoming.removeExtra(Intent.EXTRA_TEXT)
+        incoming.removeExtra(Intent.EXTRA_HTML_TEXT)
+        incoming.removeExtra(Intent.EXTRA_SUBJECT)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleDeepLinkOrOAuth(intent?.data)
+        handleIncomingShareIfPresent(intent)
         if (intent?.data?.scheme == "com.geist.commandcenter" ||
             intent?.data?.scheme?.startsWith("com.googleusercontent.apps.") == true
         ) {
@@ -95,6 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLinkOrOAuth(intent.data)
+        handleIncomingShareIfPresent(intent)
         if (intent.data?.scheme == "com.geist.commandcenter" ||
             intent.data?.scheme?.startsWith("com.googleusercontent.apps.") == true
         ) {

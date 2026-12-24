@@ -126,6 +126,7 @@ fun GeistApp(
     val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
     val requestedWave2Sheet by viewModel.requestedWave2Sheet.collectAsStateWithLifecycle()
     val undoMessage by viewModel.undoMessage.collectAsStateWithLifecycle()
+    val incomingShareDraft by viewModel.incomingShareDraft.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1221,6 +1222,15 @@ fun GeistApp(
             viewModel = viewModel,
             initialBadgeId = counselorDeckBadgeId,
             onDismiss = { showCounselorDeckSheet = false },
+        )
+    }
+
+    val activeShareDraft = incomingShareDraft
+    if (activeShareDraft != null) {
+        com.geist.commandcenter.ui.screens.IncomingDreambeansJournalShareSheet(
+            draft = activeShareDraft,
+            viewModel = viewModel,
+            onDismiss = { viewModel.dismissIncomingShare() },
         )
     }
 }

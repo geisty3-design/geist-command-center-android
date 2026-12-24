@@ -1073,4 +1073,97 @@ class DomainLogicTest {
         assertTrue(csv.contains("TOTAL 2026"))
         assertTrue(csv.contains("12.88"))
     }
+
+    @Test
+    fun dreambeansShareClassifierShelfCodecAndPixelJournalZipImporterWork() {
+        // 1. Incoming Android Share Sheet Classifier detects Dreambeans (lotus) & Pixel Journal (aurelius)
+        val dbShare = com.geist.commandcenter.data.DreambeansPixelJournalBridge.classifyIncomingShare(
+            subject = "Winter Night Sky Over French Creek",
+            rawText = "Orion & Jupiter peak at 8:15 PM tonight — great Astronomy Merit Badge tie-in! https://labs.google/dreambeans/s/123",
+            referrerPackageOrHost = "com.google.android.apps.labs.lotus",
+        )
+        assertTrue(dbShare != null)
+        assertEquals("Dreambeans", dbShare!!.sourceLabel)
+        assertEquals("Winter Night Sky Over French Creek", dbShare.title)
+        assertTrue(dbShare.rawUrl.startsWith("https://labs.google/dreambeans"))
+
+        val pjShare = com.geist.commandcenter.data.DreambeansPixelJournalBridge.classifyIncomingShare(
+            subject = null,
+            rawText = "Quiet coffee before Exeter shift\nGrateful for a smooth morning commute.",
+            referrerPackageOrHost = "com.google.android.apps.pixel.aurelius",
+        )
+        assertTrue(pjShare != null)
+        assertEquals("Pixel Journal", pjShare!!.sourceLabel)
+        assertEquals("Quiet coffee before Exeter shift", pjShare.title)
+
+        // 2. Pure-Kotlin Dreambeans Shelf JSON round-trip preserves quotes, newlines, and flags
+        val sampleShelf = listOf(
+            com.geist.commandcenter.data.DreambeansIdeaItem(
+                id = "idea-1",
+                dateIso = "2026-12-23",
+                title = "Hawk Mountain \"Sunrise\" Hike",
+                body = "Pack thermoses & binoculars\nLeave Birdsboro by 6:45 AM",
+                source = "Dreambeans",
+                categoryTag = "Scouting",
+                promotedToAnchor = true,
+                promotedToFamily = false,
+            )
+        )
+        val json = com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(sampleShelf)
+        val decodedShelf = com.geist.commandcenter.data.DreambeansPixelJournalBridge.parseShelfJson(json)
+        assertEquals(1, decodedShelf.size)
+        assertEquals("Hawk Mountain \"Sunrise\" Hike", decodedShelf.first().title)
+        assertTrue(decodedShelf.first().body.contains("Leave Birdsboro by 6:45 AM"))
+        assertTrue(decodedShelf.first().promotedToAnchor)
+
+        // 3. Outbound Anchor -> Pixel Journal formatter & round-trip + real journals.zip HTML extraction
+        val (_, formattedEvening) = com.geist.commandcenter.data.DreambeansPixelJournalBridge.formatAnchorForPixelJournal(
+            dateIso = "2026-12-22",
+            mode = "evening",
+            p1 = "Finished Mohs clinic right on time",
+            p2 = "Busy afternoon schedule — stayed calm and prepped trays early",
+            p3 = "Traffic on 422",
+            p4 = "Family dinner with Alyssa, Aubree & Chase",
+            p5 = "Set scrubs out tonight",
+        )
+
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            // Pixel Journal exports an index.html TOC + individual entry HTML files
+            zos.putNextEntry(java.util.zip.ZipEntry("index.html"))
+            zos.write("<html><body><h1>Your Journal Archive</h1><ul><li>Entry 1</li></ul></body></html>".toByteArray())
+            zos.closeEntry()
+
+            zos.putNextEntry(java.util.zip.ZipEntry("entries/2026-12-21_morning.html"))
+            zos.write(
+                """
+                <html><head><title>Sunday Coffee Reflection</title></head>
+                <body>
+                  <time datetime="2026-12-21T08:15:00Z">Dec 21, 2026 8:15 AM</time>
+                  <h1>Sunday Coffee Reflection</h1>
+                  <p>Rested up before a busy Lancaster &amp; Exeter clinic week.</p>
+                  <p>Looking forward to Family Day this afternoon.</p>
+                </body></html>
+                """.trimIndent().toByteArray()
+            )
+            zos.closeEntry()
+
+            zos.putNextEntry(java.util.zip.ZipEntry("entries/2026-12-22_evening.txt"))
+            zos.write(formattedEvening.toByteArray())
+            zos.closeEntry()
+        }
+
+        val imported = com.geist.commandcenter.data.DreambeansPixelJournalBridge.parsePixelJournalZipBytes(baos.toByteArray())
+        // index.html TOC must be skipped automatically, yielding the 2 real entries!
+        assertEquals(2, imported.size)
+        val dec21 = imported.first { it.dateIso == "2026-12-21" }
+        assertEquals("morning", dec21.mode)
+        assertTrue(dec21.prompt1.contains("Rested up before a busy Lancaster & Exeter clinic week."))
+        assertEquals("Looking forward to Family Day this afternoon.", dec21.prompt2)
+
+        val dec22 = imported.first { it.dateIso == "2026-12-22" }
+        assertEquals("evening", dec22.mode)
+        assertEquals("Finished Mohs clinic right on time", dec22.prompt1)
+        assertEquals("Set scrubs out tonight", dec22.prompt5)
+    }
 }

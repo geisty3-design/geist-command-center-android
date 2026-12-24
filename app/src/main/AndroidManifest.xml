@@ -30,8 +30,10 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- Package visibility to detect and one-tap launch native Diamond Scorekeeper app & Google Maps -->
+    <!-- Package visibility to detect and one-tap launch Dreambeans, Pixel Journal, Diamond Scorekeeper & Google Maps -->
     <queries>
+        <package android:name="com.google.android.apps.labs.lotus" />
+        <package android:name="com.google.android.apps.pixel.aurelius" />
         <package android:name="com.chadgeist.diamondscorekeeper" />
         <package android:name="com.google.android.apps.maps" />
         <intent>
@@ -86,6 +88,14 @@
                 <data
                     android:scheme="com.geist.commandcenter"
                     android:host="hop-in" />
+            </intent-filter>
+
+            <!-- Android Share Sheet Target: Receive stories/ideas from Google Dreambeans & reflections from Pixel Journal -->
+            <intent-filter android:label="Save to Geist Command Center">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
             </intent-filter>
 
             <meta-data

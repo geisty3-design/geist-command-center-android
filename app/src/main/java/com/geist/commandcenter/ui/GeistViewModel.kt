@@ -157,6 +157,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingUndoAction: (suspend () -> Unit)? = null
     private var undoTimerJob: Job? = null
 
+    private val _incomingShareDraft = MutableStateFlow<com.geist.commandcenter.data.IncomingShareDraft?>(null)
+    val incomingShareDraft: StateFlow<com.geist.commandcenter.data.IncomingShareDraft?> = _incomingShareDraft.asStateFlow()
+
     private fun _phillyOrGoogleHubFlow(): StateFlow<GoogleHubUiState> = _googleHubState.asStateFlow()
 
     fun requestNavigateTab(tabName: String) {
@@ -3262,6 +3265,252 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
             scheduleAutoDriveBackup()
+        }
+    }
+
+    // =========================================================================
+    // Module 12: Wave 9 (v3.4.0) — Dreambeans by Google Labs & Pixel Journal Bridge
+    // =========================================================================
+
+    fun receiveIncomingShare(
+        subject: String?,
+        rawText: String?,
+        htmlText: String? = null,
+        referrerPackageOrHost: String? = null,
+    ) {
+        val draft = com.geist.commandcenter.data.DreambeansPixelJournalBridge.classifyIncomingShare(
+            subject = subject,
+            rawText = rawText,
+            htmlText = htmlText,
+            referrerPackageOrHost = referrerPackageOrHost,
+        ) ?: return
+        _incomingShareDraft.value = draft
+    }
+
+    fun dismissIncomingShare() {
+        _incomingShareDraft.value = null
+    }
+
+    fun saveDreambeansIdea(
+        title: String,
+        body: String,
+        source: String = "Dreambeans",
+        categoryTag: String = "Anchor",
+        dateIso: String = LocalDate.now().toString(),
+    ) {
+        val cleanTitle = title.trim()
+        val cleanBody = body.trim()
+        if (cleanTitle.isBlank() && cleanBody.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val existing = com.geist.commandcenter.data.DreambeansPixelJournalBridge
+                .parseShelfJson(settingsMap[com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON])
+            val created = com.geist.commandcenter.data.DreambeansIdeaItem(
+                id = UUID.randomUUID().toString(),
+                dateIso = dateIso.ifBlank { LocalDate.now().toString() },
+                title = cleanTitle.ifBlank { "$source Idea" },
+                body = cleanBody,
+                source = source.ifBlank { "Dreambeans" },
+                categoryTag = categoryTag.ifBlank { "Anchor" },
+            )
+            dao.upsertSetting(
+                SettingEntity(
+                    com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON,
+                    com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(listOf(created) + existing),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun deleteDreambeansIdea(ideaId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val existing = com.geist.commandcenter.data.DreambeansPixelJournalBridge
+                .parseShelfJson(settingsMap[com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON])
+            dao.upsertSetting(
+                SettingEntity(
+                    com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON,
+                    com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(
+                        existing.filterNot { it.id == ideaId }
+                    ),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun routeSharedOrShelfTextToAnchor(
+        title: String,
+        body: String,
+        source: String,
+        dateIso: String = LocalDate.now().toString(),
+        mode: String = "morning",
+        promptSlot: Int = 5, // Default: Morning Prompt 5 "What am I looking forward to today?"
+        markShelfItemId: String? = null,
+        alsoSaveToShelf: Boolean = false,
+        navigateToJournal: Boolean = true,
+    ) {
+        val snippet = buildString {
+            append("[$source")
+            if (title.isNotBlank() && !body.startsWith(title)) append(" · ${title.trim()}")
+            append("] ")
+            append(body.trim().ifBlank { title.trim() })
+        }.trim()
+        if (snippet.isBlank()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getJournalEntry(dateIso, mode)
+            fun appendClean(cur: String, add: String): String =
+                if (cur.isBlank()) add else if (cur.contains(add)) cur else "$cur\n\n$add"
+
+            val base = existing ?: JournalEntryEntity(
+                id = UUID.randomUUID().toString(),
+                entryDateIso = dateIso,
+                mode = mode,
+                prompt1 = "",
+                prompt2 = "",
+                prompt3 = "",
+                prompt4 = "",
+                prompt5 = "",
+                updatedAt = System.currentTimeMillis(),
+            )
+            val updated = when (promptSlot) {
+                1 -> base.copy(prompt1 = appendClean(base.prompt1, snippet), updatedAt = System.currentTimeMillis())
+                2 -> base.copy(prompt2 = appendClean(base.prompt2, snippet), updatedAt = System.currentTimeMillis())
+                3 -> base.copy(prompt3 = appendClean(base.prompt3, snippet), updatedAt = System.currentTimeMillis())
+                4 -> base.copy(prompt4 = appendClean(base.prompt4, snippet), updatedAt = System.currentTimeMillis())
+                else -> base.copy(prompt5 = appendClean(base.prompt5, snippet), updatedAt = System.currentTimeMillis())
+            }
+            dao.upsertJournalEntry(updated)
+
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val shelfList = com.geist.commandcenter.data.DreambeansPixelJournalBridge
+                .parseShelfJson(settingsMap[com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON])
+                .toMutableList()
+
+            if (markShelfItemId != null) {
+                val next = shelfList.map {
+                    if (it.id == markShelfItemId) it.copy(promotedToAnchor = true) else it
+                }
+                dao.upsertSetting(
+                    SettingEntity(
+                        com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON,
+                        com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(next),
+                    )
+                )
+            } else if (alsoSaveToShelf) {
+                val item = com.geist.commandcenter.data.DreambeansIdeaItem(
+                    id = UUID.randomUUID().toString(),
+                    dateIso = dateIso,
+                    title = title.trim().ifBlank { "$source Idea" },
+                    body = body.trim(),
+                    source = source,
+                    categoryTag = "Anchor",
+                    promotedToAnchor = true,
+                )
+                dao.upsertSetting(
+                    SettingEntity(
+                        com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON,
+                        com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(listOf(item) + shelfList),
+                    )
+                )
+            }
+
+            if (navigateToJournal) {
+                _requestedTab.value = "JOURNAL"
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun promoteDreambeansIdeaToFamilyHub(
+        idea: com.geist.commandcenter.data.DreambeansIdeaItem,
+        lane: String = "alyssa",
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertFamilyItem(
+                FamilyItemEntity(
+                    id = UUID.randomUUID().toString(),
+                    lane = lane.ifBlank { "alyssa" },
+                    title = idea.title.ifBlank { "${idea.source} Plan" },
+                    subtag = idea.source,
+                    dueDateIso = "",
+                    completed = false,
+                    notes = idea.body,
+                    createdAt = System.currentTimeMillis(),
+                )
+            )
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val updatedShelf = com.geist.commandcenter.data.DreambeansPixelJournalBridge
+                .parseShelfJson(settingsMap[com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON])
+                .map { if (it.id == idea.id) it.copy(promotedToFamily = true) else it }
+            dao.upsertSetting(
+                SettingEntity(
+                    com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON,
+                    com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(updatedShelf),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun importPixelJournalFromUri(
+        context: Context,
+        uri: Uri,
+        onMessage: (String) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase(java.util.Locale.US)
+                val uriStr = uri.toString().lowercase(java.util.Locale.US)
+                val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Could not read selected file.")
+
+                // ZIP magic header PK\x03\x04 (0x50, 0x4B)
+                val isZip = (rawBytes.size >= 4 && rawBytes[0] == 0x50.toByte() && rawBytes[1] == 0x4B.toByte()) ||
+                    mime.contains("zip") ||
+                    uriStr.endsWith(".zip")
+
+                val parsedEntries = if (isZip) {
+                    com.geist.commandcenter.data.DreambeansPixelJournalBridge.parsePixelJournalZipBytes(rawBytes)
+                } else {
+                    val single = com.geist.commandcenter.data.DreambeansPixelJournalBridge.parseSingleHtmlOrTextEntry(
+                        fileName = uri.lastPathSegment ?: "pixel-journal-entry.html",
+                        rawContent = rawBytes.toString(Charsets.UTF_8),
+                    )
+                    listOfNotNull(single)
+                }
+
+                if (parsedEntries.isEmpty()) {
+                    throw IllegalStateException("No readable Pixel Journal HTML/text entries found in that file.")
+                }
+
+                val nowMs = System.currentTimeMillis()
+                parsedEntries.forEach { imported ->
+                    val existing = dao.getJournalEntry(imported.dateIso, imported.mode)
+                    val merged = com.geist.commandcenter.data.DreambeansPixelJournalBridge.mergeImportedIntoExisting(
+                        existing = existing,
+                        imported = imported,
+                        newId = UUID.randomUUID().toString(),
+                        nowMs = nowMs,
+                    )
+                    dao.upsertJournalEntry(merged)
+                }
+                scheduleAutoDriveBackup()
+                parsedEntries.size
+            }.fold(
+                onSuccess = { count ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage("Imported $count Pixel Journal ${if (count == 1) "entry" else "entries"} into your Anchor Journal!")
+                    }
+                },
+                onFailure = { err ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(err.message ?: "Could not import Pixel Journal archive.")
+                    }
+                },
+            )
         }
     }
 }

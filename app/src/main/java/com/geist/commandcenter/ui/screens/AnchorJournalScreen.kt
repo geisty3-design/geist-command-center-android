@@ -360,6 +360,7 @@ fun AnchorJournalScreen(
                     }
                 }
 
+                val ctx = LocalContext.current
                 ExpressivePrimaryButton(
                     text = if (mode == "morning") "Save Morning Anchor" else "Save Evening Reflection",
                     icon = Icons.Default.Save,
@@ -370,7 +371,58 @@ fun AnchorJournalScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        viewModel.saveJournalEntry(dateIso, mode, p1, p2, p3, p4, p5)
+                        savedConfirm = true
+                        crossPostAnchorToPixelJournal(
+                            context = ctx,
+                            dateIso = dateIso,
+                            mode = mode,
+                            p1 = p1,
+                            p2 = p2,
+                            p3 = p3,
+                            p4 = p4,
+                            p5 = p5,
+                        )
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "📓 Save & Send to Pixel Journal",
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
             }
+        }
+
+        // Wave 9 (v3.4.0): Two-Way Dreambeans by Google Labs & Pixel Journal Bridge
+        item {
+            DreambeansAndPixelJournalBridgeCard(
+                state = state,
+                viewModel = viewModel,
+                activeDateIso = dateIso,
+                activeMode = mode,
+                p1 = p1,
+                p2 = p2,
+                p3 = p3,
+                p4 = p4,
+                p5 = p5,
+                onFillPromptSlot = { slot, text ->
+                    fun appendSlot(cur: String): String =
+                        if (cur.isBlank()) text else if (cur.contains(text)) cur else "$cur\n\n$text"
+                    when (slot) {
+                        1 -> p1 = appendSlot(p1)
+                        2 -> p2 = appendSlot(p2)
+                        3 -> p3 = appendSlot(p3)
+                        4 -> p4 = appendSlot(p4)
+                        else -> p5 = appendSlot(p5)
+                    }
+                },
+            )
         }
 
         // Past Reflections Collapsible Bento Archive with Swipe-to-Delete + Undo
