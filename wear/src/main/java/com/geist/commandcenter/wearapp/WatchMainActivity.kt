@@ -199,7 +199,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v3.6.0)",
+                    text = "Geist Watch Companion (v4.0.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -703,6 +703,101 @@ private fun WatchTimeClockDeck(
                     color = if (weekHours > 40f) WatchGold else WatchEmerald,
                     trackColor = Color(0xFF0C1A13),
                 )
+            }
+        }
+
+        // v4.0.0: Live Birdsboro 19508 Leave-By Countdown + 1-Tap Wrist Voice Brain-Dump
+        item {
+            var wristVoiceStatus by remember { mutableStateOf("") }
+            val voiceLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val matches = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+                val spoken = matches?.firstOrNull()?.trim().orEmpty()
+                if (spoken.isNotBlank()) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    WatchLocalStore.beamWristBrainDumpToPhone(context, spoken) { msg ->
+                        wristVoiceStatus = msg
+                    }
+                }
+            }
+
+            val leaveCountdownLabel = remember(snapshot.nextShiftDateIso, snapshot.nextShiftLeaveBy24, nowEpochMs / 30_000L) {
+                val todayIso = java.time.LocalDate.now().toString()
+                if (snapshot.nextShiftDateIso == todayIso && snapshot.nextShiftLeaveBy24.isNotBlank()) {
+                    runCatching {
+                        val leaveT = LocalTime.parse(snapshot.nextShiftLeaveBy24)
+                        val diffMin = java.time.Duration.between(LocalTime.now(), leaveT).toMinutes()
+                        when {
+                            diffMin > 60L -> "Leave 19508 in ${diffMin / 60}h ${diffMin % 60}m (${snapshot.nextShiftLeaveBy12h})"
+                            diffMin > 0L -> "Leave 19508 in ${diffMin}m (${snapshot.nextShiftLeaveBy12h})"
+                            diffMin >= -20L -> "Leave NOW for ${snapshot.nextShiftClinicName}!"
+                            else -> ""
+                        }
+                    }.getOrDefault("")
+                } else ""
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (leaveCountdownLabel.isNotBlank() && !snapshot.isClockedIn) {
+                    WatchCard(bgColor = WatchForestElevated) {
+                        Text(
+                            text = leaveCountdownLabel,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGoldSoft,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = WatchForestElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            val speechIntent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                )
+                                putExtra(
+                                    android.speech.RecognizerIntent.EXTRA_PROMPT,
+                                    "Clinic, Family, Scout or Journal note…",
+                                )
+                            }
+                            runCatching { voiceLauncher.launch(speechIntent) }
+                                .onFailure { wristVoiceStatus = "Voice input unavailable" }
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "🎙️ Wrist Brain Dump",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGold,
+                        )
+                    }
+                }
+
+                if (wristVoiceStatus.isNotBlank()) {
+                    Text(
+                        text = wristVoiceStatus,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WatchEmerald,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }

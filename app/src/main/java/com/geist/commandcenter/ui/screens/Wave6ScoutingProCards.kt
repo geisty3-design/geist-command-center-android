@@ -589,20 +589,38 @@ fun ScoutProRequirementMatrixAndYptStrip(
 fun AubreeEagleBinderVisualCard(
     state: GeistUiState,
     viewModel: GeistViewModel,
+    defaultScoutKey: String = "aubree",
 ) {
-    val binder = remember(state.settings["aubreeEagleBinderJson"]) {
-        EagleBinderEngine.parse(state.settings["aubreeEagleBinderJson"])
+    var selectedScout by remember(defaultScoutKey) { mutableStateOf(defaultScoutKey) }
+    val binderKey = remember(selectedScout) { com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.binderSettingKeyFor(selectedScout) }
+    val sbKey = remember(selectedScout) { com.geist.commandcenter.data.ScoutbookPlusYouthEngine.settingsKeyFor(selectedScout) }
+
+    val live = remember(state.settings[binderKey], state.settings[sbKey], selectedScout) {
+        com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveEagleReadiness(
+            scoutKey = selectedScout,
+            settings = state.settings,
+        )
     }
+    val rawBinder = remember(state.settings[binderKey]) {
+        com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.parseBinderPure(state.settings[binderKey])
+    }
+    val audit512 = remember(state.settings[binderKey], state.settings[sbKey], selectedScout) {
+        com.geist.commandcenter.data.CubAdventuresAndEagle512728Engine.auditEagleApplication512728(
+            scoutKey = selectedScout,
+            settings = state.settings,
+        )
+    }
+
     var showProjectEdit by remember { mutableStateOf(false) }
 
-    val earnedTotal = EagleBinderEngine.TWENTY_ONE_SLOTS.count { it.id in binder.earnedSlotIds }
-    val eagleReqEarned = EagleBinderEngine.TWENTY_ONE_SLOTS.count { it.isEagleRequired && it.id in binder.earnedSlotIds }
-    val electiveEarned = EagleBinderEngine.TWENTY_ONE_SLOTS.count { !it.isEagleRequired && it.id in binder.earnedSlotIds }
+    val earnedTotal = live.earnedTotal
+    val eagleReqEarned = live.eagleRequiredEarned
+    val electiveEarned = live.electiveEarned
 
     BentoCard {
         PhotographicHeroCard(
             photoRes = R.drawable.photo_hawk_mountain,
-            minHeight = 148.dp,
+            minHeight = 154.dp,
             scrimTopAlpha = 0.25f,
             scrimMidAlpha = 0.58f,
             scrimBottomAlpha = 0.90f,
@@ -612,10 +630,10 @@ fun AubreeEagleBinderVisualCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FrostedGlassPill(text = "AUBREE · EAGLE SCOUT BINDER")
-                FrostedGlassPill(text = "$earnedTotal / 21 BADGES", accentColor = Gold400)
+                FrostedGlassPill(text = "${live.scoutName.uppercase(Locale.US)} · EAGLE READINESS")
+                FrostedGlassPill(text = "$earnedTotal / 21 · 512-728 ${audit512.readyForEbOrPercent}%", accentColor = Gold400)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 "Path to Eagle Readiness",
                 style = MaterialTheme.typography.headlineSmall,
@@ -623,13 +641,22 @@ fun AubreeEagleBinderVisualCard(
                 fontWeight = FontWeight.ExtraBold,
             )
             Text(
-                "$eagleReqEarned/14 Silver Eagle-Required · $electiveEarned/7 Gold Electives",
+                "$eagleReqEarned/14 Silver Eagle-Required · $electiveEarned/7 Gold Electives · ⇄ Synced w/ Scoutbook Plus",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.88f),
+                color = Color.White.copy(alpha = 0.90f),
             )
         }
 
-        // Dual Radial Gauges: 21-Badge Ring + 6-Month Leadership Tenure Ring
+        SegmentedPillRow(
+            options = listOf(
+                "aubree" to "⚜️ Aubree (${com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveEagleReadiness("aubree", state.settings).earnedTotal}/21)",
+                "chase" to "⚜️ Chase (${com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveEagleReadiness("chase", state.settings).earnedTotal}/21)",
+            ),
+            selected = selectedScout,
+            onSelect = { selectedScout = it },
+        )
+
+        // Triple Radial Gauges: 21-Badge Ring + 6-Month Leadership Tenure Ring + Eagle Project Hours
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -651,17 +678,19 @@ fun AubreeEagleBinderVisualCard(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
                     .clickable {
-                        val nextMo = (binder.porMonthsCompleted + 1) % 7
+                        val nextMo = (live.porMonthsCompleted + 1) % 7
                         viewModel.saveSetting(
-                            "aubreeEagleBinderJson",
-                            EagleBinderEngine.encode(binder.copy(porMonthsCompleted = nextMo)),
+                            binderKey,
+                            com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.encodeBinderPure(
+                                rawBinder.copy(porMonthsCompleted = nextMo)
+                            ),
                         )
                     }
                     .padding(4.dp),
             ) {
                 RadialArcGauge(
-                    progress = binder.porMonthsCompleted / 6f,
-                    centerPrimary = "${binder.porMonthsCompleted}/6m",
+                    progress = live.porMonthsCompleted / 6f,
+                    centerPrimary = "${live.porMonthsCompleted}/6m",
                     centerSecondary = "LEADERSHIP",
                     accentColor = EmeraldPulse,
                     diameter = 96.dp,
@@ -673,15 +702,17 @@ fun AubreeEagleBinderVisualCard(
                     .clip(RoundedCornerShape(16.dp))
                     .clickable {
                         viewModel.saveSetting(
-                            "aubreeEagleBinderJson",
-                            EagleBinderEngine.encode(binder.copy(projectHoursLogged = binder.projectHoursLogged + 1.5)),
+                            binderKey,
+                            com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.encodeBinderPure(
+                                rawBinder.copy(projectHoursLogged = live.projectHoursLogged + 1.5)
+                            ),
                         )
                     }
                     .padding(4.dp),
             ) {
                 RadialArcGauge(
-                    progress = (binder.projectHoursLogged / 40.0).toFloat().coerceIn(0f, 1f),
-                    centerPrimary = String.format(Locale.US, "%.1fh", binder.projectHoursLogged),
+                    progress = (live.projectHoursLogged / 40.0).toFloat().coerceIn(0f, 1f),
+                    centerPrimary = String.format(Locale.US, "%.1fh", live.projectHoursLogged),
                     centerSecondary = "+1.5H PROJ",
                     accentColor = Color(0xFF38BDF8),
                     diameter = 96.dp,
@@ -689,14 +720,14 @@ fun AubreeEagleBinderVisualCard(
             }
         }
 
-        // 21-Slot Visual Medallion Board (14 Silver Eagle-Required + 7 Gold Electives)
+        // 21-Slot Visual Medallion Board (Live Two-Way Connected to Scoutbook Plus!)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            EagleBinderEngine.TWENTY_ONE_SLOTS.forEach { slot ->
-                val earned = slot.id in binder.earnedSlotIds
+            live.slots.forEach { slot ->
+                val earned = slot.isEarned
                 val ringBrush = if (slot.isEagleRequired) {
                     Brush.linearGradient(listOf(SilverRingLight, SilverRingMid))
                 } else {
@@ -713,12 +744,12 @@ fun AubreeEagleBinderVisualCard(
                         )
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
-                            val nextSet = binder.earnedSlotIds.toMutableSet()
-                            if (earned) nextSet.remove(slot.id) else nextSet.add(slot.id)
-                            viewModel.saveSetting(
-                                "aubreeEagleBinderJson",
-                                EagleBinderEngine.encode(binder.copy(earnedSlotIds = nextSet)),
+                            val patch = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.toggleMedallionTwoWay(
+                                scoutKey = selectedScout,
+                                slotId = slot.slotId,
+                                settings = state.settings,
                             )
+                            patch.forEach { (k, v) -> viewModel.saveSetting(k, v) }
                         },
                 ) {
                     Row(
@@ -747,7 +778,7 @@ fun AubreeEagleBinderVisualCard(
                             )
                         }
                         Text(
-                            slot.shortTitle,
+                            slot.displayTitle,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (earned) FontWeight.ExtraBold else FontWeight.Medium,
                             color = if (earned) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -757,7 +788,7 @@ fun AubreeEagleBinderVisualCard(
             }
         }
 
-        // Eagle Service Project 5-Phase Visual Stepper
+        // Eagle Service Project 5-Phase Visual Stepper (Synced Two-Way w/ Scoutbook Plus!)
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -781,7 +812,7 @@ fun AubreeEagleBinderVisualCard(
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            binder.projectTitle.ifBlank { "Not set yet — tap Edit to add Eagle Project" },
+                            live.projectTitle.ifBlank { "Not set yet — tap Edit or add in Scoutbook Plus" },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -800,7 +831,7 @@ fun AubreeEagleBinderVisualCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     EagleBinderEngine.PROJECT_PHASES.forEachIndexed { idx, phase ->
-                        val activeOrDone = idx <= binder.projectPhaseIndex
+                        val activeOrDone = idx <= live.projectPhaseIndex
                         Surface(
                             shape = CircleShape,
                             color = if (activeOrDone) Forest800 else MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -808,8 +839,10 @@ fun AubreeEagleBinderVisualCard(
                                 .clip(CircleShape)
                                 .clickable {
                                     viewModel.saveSetting(
-                                        "aubreeEagleBinderJson",
-                                        EagleBinderEngine.encode(binder.copy(projectPhaseIndex = idx)),
+                                        binderKey,
+                                        com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.encodeBinderPure(
+                                            rawBinder.copy(projectPhaseIndex = idx)
+                                        ),
                                     )
                                 },
                         ) {
@@ -828,11 +861,11 @@ fun AubreeEagleBinderVisualCard(
     }
 
     if (showProjectEdit) {
-        var titleDraft by remember { mutableStateOf(binder.projectTitle) }
-        var hoursDraft by remember { mutableStateOf(binder.projectHoursLogged.toString()) }
+        var titleDraft by remember(live.projectTitle) { mutableStateOf(live.projectTitle) }
+        var hoursDraft by remember(live.projectHoursLogged) { mutableStateOf(live.projectHoursLogged.toString()) }
         AlertDialog(
             onDismissRequest = { showProjectEdit = false },
-            title = { Text("Aubree's Eagle Service Project") },
+            title = { Text("${live.scoutName}'s Eagle Service Project") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ModernTextField(titleDraft, { titleDraft = it }, "Project Title / Beneficiary", Modifier.fillMaxWidth())
@@ -841,10 +874,23 @@ fun AubreeEagleBinderVisualCard(
             },
             confirmButton = {
                 Button(onClick = {
-                    val hrs = hoursDraft.toDoubleOrNull() ?: binder.projectHoursLogged
+                    val hrs = hoursDraft.toDoubleOrNull() ?: live.projectHoursLogged
                     viewModel.saveSetting(
-                        "aubreeEagleBinderJson",
-                        EagleBinderEngine.encode(binder.copy(projectTitle = titleDraft, projectHoursLogged = hrs)),
+                        binderKey,
+                        com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.encodeBinderPure(
+                            rawBinder.copy(projectTitle = titleDraft, projectHoursLogged = hrs)
+                        ),
+                    )
+                    // Also mirror Eagle Project title into Scoutbook Plus profile!
+                    val sbProfile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.parseProfileJson(
+                        state.settings[sbKey],
+                        selectedScout,
+                    )
+                    viewModel.saveSetting(
+                        sbKey,
+                        com.geist.commandcenter.data.ScoutbookPlusYouthEngine.encodeProfileJson(
+                            sbProfile.copy(eagleProjectTitle = titleDraft.trim())
+                        ),
                     )
                     showProjectEdit = false
                 }) { Text("Save") }
@@ -868,8 +914,9 @@ fun OutdoorActivityVisualCard(
 ) {
     var selectedScout by remember(defaultScoutKey) { mutableStateOf(defaultScoutKey) }
     val rawJson = state.settings["scoutOutdoorLogsJson"]
-    val log = remember(rawJson, selectedScout) {
-        OutdoorActivityLockerEngine.parse(rawJson, selectedScout)
+    val sbKey = remember(selectedScout) { com.geist.commandcenter.data.ScoutbookPlusYouthEngine.settingsKeyFor(selectedScout) }
+    val log = remember(rawJson, state.settings[sbKey], selectedScout) {
+        com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveOutdoorLog(selectedScout, state.settings)
     }
 
     BentoCard {
@@ -885,7 +932,7 @@ fun OutdoorActivityVisualCard(
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    "100% offline campout nights, trail miles & service hours",
+                    "⇄ Auto-synced with Scoutbook Plus Camping, Hiking & Service logs",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -899,8 +946,8 @@ fun OutdoorActivityVisualCard(
 
         SegmentedPillRow(
             options = listOf(
-                "aubree" to "Aubree (Star Scout)",
-                "chase" to "Chase (Trail to 1st Class)",
+                "aubree" to "Aubree",
+                "chase" to "Chase",
             ),
             selected = selectedScout,
             onSelect = { selectedScout = it },

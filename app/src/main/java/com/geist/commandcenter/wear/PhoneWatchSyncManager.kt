@@ -514,6 +514,122 @@ object PhoneWatchSyncManager {
                 }
             }
 
+            "WRIST_BRAIN_DUMP" -> {
+                val transcript = obj.optString("notes").trim().ifBlank { obj.optString("title").trim() }
+                if (transcript.isNotBlank()) {
+                    val activeEntry = dao.getActiveTimeEntry()
+                    val todayShift = dao.observeShifts().first().firstOrNull { it.dateIso == todayIso }
+                    val defaultCid = activeEntry?.clinicId ?: todayShift?.clinicId ?: "exeter"
+                    val allClinics = clinics.values.toList()
+                    val actions = com.geist.commandcenter.data.BrainDumpSmartRouterEngine.parseTranscript(
+                        rawTranscript = transcript,
+                        clinics = allClinics,
+                        defaultClinicId = defaultCid,
+                    )
+                    val playbooksMap = dao.observeClinicPlaybooks().first().associateBy { it.clinicId }.toMutableMap()
+                    val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+                    val shelfList = com.geist.commandcenter.data.DreambeansPixelJournalBridge
+                        .parseShelfJson(settingsMap[com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON])
+                        .toMutableList()
+                    var shelfDirty = false
+
+                    fun appendLineClean(cur: String, add: String): String {
+                        val t = add.trim()
+                        if (t.isBlank()) return cur
+                        return if (cur.isBlank()) t else if (cur.contains(t)) cur else "$cur\n$t"
+                    }
+
+                    for (act in actions) {
+                        when (act.kind) {
+                            com.geist.commandcenter.data.RoutedActionKind.CLINIC_PLAYBOOK -> {
+                                val cid = act.targetKey.ifBlank { defaultCid }
+                                val existingPb = playbooksMap[cid] ?: com.geist.commandcenter.data.ClinicPlaybookEntity(
+                                    clinicId = cid,
+                                    doorCodes = "",
+                                    parkingNote = "",
+                                    providerPrefs = "",
+                                    wifiInfo = "",
+                                    lunchSpot = "",
+                                    notes = "",
+                                    updatedAt = nowMs,
+                                )
+                                val updatedPb = when (act.secondaryField) {
+                                    "doorCodes" -> existingPb.copy(doorCodes = appendLineClean(existingPb.doorCodes, act.detailText), updatedAt = nowMs)
+                                    "parkingNote" -> existingPb.copy(parkingNote = appendLineClean(existingPb.parkingNote, act.detailText), updatedAt = nowMs)
+                                    "wifiInfo" -> existingPb.copy(wifiInfo = appendLineClean(existingPb.wifiInfo, act.detailText), updatedAt = nowMs)
+                                    "lunchSpot" -> existingPb.copy(lunchSpot = appendLineClean(existingPb.lunchSpot, act.detailText), updatedAt = nowMs)
+                                    "providerPrefs" -> existingPb.copy(providerPrefs = appendLineClean(existingPb.providerPrefs, act.detailText), updatedAt = nowMs)
+                                    else -> existingPb.copy(notes = appendLineClean(existingPb.notes, act.detailText), updatedAt = nowMs)
+                                }
+                                playbooksMap[cid] = updatedPb
+                                dao.upsertClinicPlaybook(updatedPb)
+                            }
+                            com.geist.commandcenter.data.RoutedActionKind.FAMILY_ITEM -> {
+                                dao.upsertFamilyItem(
+                                    FamilyItemEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        lane = act.targetKey.ifBlank { "alyssa" },
+                                        title = act.summaryTitle.ifBlank { act.detailText.take(72) },
+                                        subtag = "Watch Brain Dump",
+                                        dueDateIso = todayIso,
+                                        completed = false,
+                                        notes = if (act.detailText.length > act.summaryTitle.length) act.detailText else "",
+                                        createdAt = nowMs,
+                                    )
+                                )
+                            }
+                            com.geist.commandcenter.data.RoutedActionKind.ANCHOR_PROMPT -> {
+                                val parts = act.targetKey.split(":")
+                                val mode = parts.getOrNull(0)?.takeIf { it == "morning" || it == "evening" } ?: "evening"
+                                val slot = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 5) ?: 1
+                                val existing = dao.getJournalEntry(todayIso, mode)
+                                val base = existing ?: com.geist.commandcenter.data.JournalEntryEntity(
+                                    id = UUID.randomUUID().toString(),
+                                    entryDateIso = todayIso,
+                                    mode = mode,
+                                    prompt1 = "",
+                                    prompt2 = "",
+                                    prompt3 = "",
+                                    prompt4 = "",
+                                    prompt5 = "",
+                                    updatedAt = nowMs,
+                                )
+                                val nextEntry = when (slot) {
+                                    1 -> base.copy(prompt1 = appendLineClean(base.prompt1, act.detailText), updatedAt = nowMs)
+                                    2 -> base.copy(prompt2 = appendLineClean(base.prompt2, act.detailText), updatedAt = nowMs)
+                                    3 -> base.copy(prompt3 = appendLineClean(base.prompt3, act.detailText), updatedAt = nowMs)
+                                    4 -> base.copy(prompt4 = appendLineClean(base.prompt4, act.detailText), updatedAt = nowMs)
+                                    else -> base.copy(prompt5 = appendLineClean(base.prompt5, act.detailText), updatedAt = nowMs)
+                                }
+                                dao.upsertJournalEntry(nextEntry)
+                            }
+                            com.geist.commandcenter.data.RoutedActionKind.SCOUTING_NOTE -> {
+                                shelfList.add(
+                                    0,
+                                    com.geist.commandcenter.data.DreambeansIdeaItem(
+                                        id = UUID.randomUUID().toString(),
+                                        dateIso = todayIso,
+                                        title = act.summaryTitle.ifBlank { "Watch Scouting Note" },
+                                        body = act.detailText,
+                                        source = "Pixel Watch 4",
+                                        categoryTag = "Scouting",
+                                    )
+                                )
+                                shelfDirty = true
+                            }
+                        }
+                    }
+                    if (shelfDirty) {
+                        dao.upsertSetting(
+                            com.geist.commandcenter.data.SettingEntity(
+                                com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON,
+                                com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(shelfList),
+                            )
+                        )
+                    }
+                }
+            }
+
             "REQUEST_SNAPSHOT" -> {
                 // Handled immediately below by pushing authoritative snapshot back to Pixel Watch 4
             }

@@ -264,6 +264,24 @@ object WatchLocalStore {
         }
     }
 
+    fun beamWristBrainDumpToPhone(context: Context, transcript: String, onSaved: (String) -> Unit) {
+        ensureLoaded(context)
+        val cleaned = transcript.trim()
+        if (cleaned.isBlank()) return
+        val cmd = WatchActionCommand(
+            type = "WRIST_BRAIN_DUMP",
+            title = "Wrist Brain Dump",
+            subtag = "Pixel Watch 4 Voice",
+            notes = cleaned,
+        )
+        ioScope.launch {
+            val delivered = dispatchToPhone(context.applicationContext, cmd)
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onSaved(if (delivered) "Smart-Routed to Pixel Phone!" else "Queued on Watch for Phone Sync")
+            }
+        }
+    }
+
     private suspend fun dispatchToPhone(appCtx: Context, command: WatchActionCommand): Boolean {
         val lanResp = com.geist.commandcenter.wearapp.sync.WatchLanClient.sendCommandAuto(appCtx, command)
         if (!lanResp.isNullOrBlank()) {

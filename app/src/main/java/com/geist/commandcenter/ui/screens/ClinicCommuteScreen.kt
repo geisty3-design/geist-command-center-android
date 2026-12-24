@@ -1252,6 +1252,36 @@ fun ClinicCommuteScreen(
             }
         }
 
+        // Version 4.0 Flagship: 3-in-1 Camera OCR Scanner, Net Pay + Tolls Packet, Dual-Kia Glovebox & MPG, 51-Clinic Coverage Wall
+        item {
+            ThreeInOneCameraOcrScannerCard(
+                state = state,
+                viewModel = viewModel,
+                defaultMode = "SCHEDULE",
+                initiallyExpanded = false,
+            )
+        }
+
+        item {
+            NetPayForecasterAndExpensePacketCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
+            DualKiaGloveboxAndFuelMpgCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
+            Clinic51CoverageAnalyticsCard(
+                state = state,
+            )
+        }
+
         // Per-Clinic Site Playbook & CCMA Credentials Vault (Admin / Vault Owner Only)
         val isVaultOwner = com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"]).isVaultOwner
         if (isVaultOwner) {

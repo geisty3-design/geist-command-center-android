@@ -262,19 +262,35 @@ fun FamilyHubScreen(
             }
         }
 
-        // Wave 6: Aubree's Visual 21-Badge Eagle Binder & Service Project Tracker
-        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA ||
+        // Wave 6 + v4.0.0 Live Two-Way Scoutbook Sync: Kids' Visual 21-Badge Path to Eagle Readiness & Service Project Binder (Aubree & Chase)
+        if (laneFilter in setOf("all", "aubree", "chase") ||
             activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||
-            laneFilter == "all" || laneFilter == "aubree"
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
         ) {
-            if (laneFilter == "all" || laneFilter == "aubree" || activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE) {
-                item {
-                    AubreeEagleBinderVisualCard(
-                        state = state,
-                        viewModel = viewModel,
-                    )
-                }
+            item {
+                AubreeEagleBinderVisualCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
+                )
+            }
+
+            item {
+                CubScoutAdventuresAndEagle512728Card(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
+                )
+            }
+        }
+
+        // Version 4.0: Time-Machine Vault Snapshots & Selective Kids' Scouting Share Packet
+        if (laneFilter == "all") {
+            item {
+                TimeMachineSnapshotAndFamilyBeamCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
             }
         }
 

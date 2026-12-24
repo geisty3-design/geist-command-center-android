@@ -1371,4 +1371,205 @@ class DomainLogicTest {
         assertTrue(csv.contains("Merit Badge,Emergency Preparedness,Yes"))
         assertTrue(csv.contains("Youth Leadership Position"))
     }
+
+    @Test
+    fun version4ScoutbookEagleBridgeOcr512728NetPayKiaMpgAndAskWork() {
+        val clinics = SeedData.clinics()
+        val vehicles = emptyList<com.geist.commandcenter.data.VehicleEntity>()
+        val testToday = java.time.LocalDate.of(2026, 12, 24)
+
+        // 1. Live Two-Way Scoutbook Plus <-> Kids' Path to Eagle Readiness & Outdoor Locker (Both Aubree & Chase!)
+        var aubreeProfile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine
+            .parseProfileJson(null, "aubree")
+
+        // Mark off First Aid, Lifesaving, Emergency Preparedness (overflow alternative -> auto-fills Elective #1!),
+        // Environmental Science (alternative for Sustainability), and Art (Elective #2) in Scoutbook Plus:
+        aubreeProfile = aubreeProfile.copy(
+            ranks = listOf(
+                com.geist.commandcenter.data.YouthRankRecord("scout", "AWARDED", "2023-04-01", "2023-04-01", "2023-05-01"),
+                com.geist.commandcenter.data.YouthRankRecord("tenderfoot", "AWARDED", "2023-08-01", "2023-08-01", "2023-09-01"),
+                com.geist.commandcenter.data.YouthRankRecord("second-class", "AWARDED", "2024-01-10", "2024-01-10", "2024-02-01"),
+                com.geist.commandcenter.data.YouthRankRecord("first-class", "AWARDED", "2024-06-15", "2024-06-15", "2024-07-01"),
+                com.geist.commandcenter.data.YouthRankRecord("star", "AWARDED", "2025-01-15", "2025-01-15", "2025-02-01"),
+                com.geist.commandcenter.data.YouthRankRecord("life", "AWARDED", "2025-08-01", "2025-08-01", "2025-09-01"),
+            ),
+            meritBadges = listOf(
+                com.geist.commandcenter.data.YouthMeritBadgeRecord("mb-1", "first-aid", "First Aid", true, "COMPLETED", completedDateIso = "2024-03-01"),
+                com.geist.commandcenter.data.YouthMeritBadgeRecord("mb-2", "lifesaving", "Lifesaving", true, "COMPLETED", completedDateIso = "2024-07-20"),
+                com.geist.commandcenter.data.YouthMeritBadgeRecord("mb-3", "emergency-preparedness", "Emergency Preparedness", true, "AWARDED", completedDateIso = "2025-02-10"),
+                com.geist.commandcenter.data.YouthMeritBadgeRecord("mb-4", "environmental-science", "Environmental Science", true, "COMPLETED", completedDateIso = "2025-06-18"),
+                com.geist.commandcenter.data.YouthMeritBadgeRecord("mb-5", "art", "Art", false, "COMPLETED", completedDateIso = "2025-07-22"),
+            ),
+            positions = listOf(
+                com.geist.commandcenter.data.YouthLeadershipPositionRecord(
+                    id = "pos-1",
+                    positionTitle = "Senior Patrol Leader (SPL)",
+                    startDateIso = "2025-09-01",
+                    endDateIso = "2026-04-01",
+                    appliesToRank = "Eagle",
+                ),
+            ),
+            campingTrips = listOf(
+                com.geist.commandcenter.data.YouthCampingTripRecord("c-1", "Hawk Mountain Summer Camp", "HMSR", "2024-07-07", "", 6, 0, true),
+                com.geist.commandcenter.data.YouthCampingTripRecord("c-2", "Pinnacle Fall Weekend", "Hamburg", "2025-10-12", "", 2, 0, false),
+            ),
+            hikes = listOf(
+                com.geist.commandcenter.data.YouthHikingRecord("h-1", "Pinnacle Ridge", "Hamburg", "2025-10-13", 9.5, 1300),
+            ),
+            serviceProjects = listOf(
+                com.geist.commandcenter.data.YouthServiceRecord("s-1", "Birdsboro Park Trail", "Trail Org", "2025-11-04", 6.5, true, true),
+            ),
+            eagleProjectTitle = "Birdsboro Trailhead Kiosk Build",
+        )
+
+        val settings = mutableMapOf(
+            com.geist.commandcenter.data.ScoutbookPlusYouthEngine.settingsKeyFor("aubree") to
+                com.geist.commandcenter.data.ScoutbookPlusYouthEngine.encodeProfileJson(aubreeProfile),
+        )
+
+        val liveAubree = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveEagleReadiness("aubree", settings, testToday)
+        // 3 Eagle slots (First Aid, Lifesaving, Environmental Science) + 2 Elective slots (Emergency Preparedness overflow + Art) = 5 total!
+        assertEquals(3, liveAubree.eagleRequiredEarned)
+        assertEquals(2, liveAubree.electiveEarned)
+        assertEquals(5, liveAubree.earnedTotal)
+        assertEquals("Birdsboro Trailhead Kiosk Build", liveAubree.projectTitle)
+        assertEquals(6.5, liveAubree.projectHoursLogged, 0.01)
+        assertEquals("Life", liveAubree.currentRankName)
+        assertTrue(liveAubree.slots.first { it.slotId == "eprep-lifesaving" }.displayTitle.contains("Emergency"))
+        assertTrue(liveAubree.slots.first { it.slotId == "elec-1" }.isEarned)
+        assertTrue(liveAubree.slots.first { it.slotId == "elec-1" }.displayTitle.contains("Lifesaving"))
+
+        // Two-way toggle FROM Eagle Binder writes directly back into Scoutbook Plus JSON!
+        val patchMap = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.toggleMedallionTwoWay("aubree", "communication", settings, "2026-12-24")
+        settings.putAll(patchMap)
+        val liveAfterToggle = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveEagleReadiness("aubree", settings, testToday)
+        assertEquals(6, liveAfterToggle.earnedTotal)
+        assertEquals(4, liveAfterToggle.eagleRequiredEarned)
+
+        // Outdoor Locker auto-reflects Scoutbook camping/hiking/service/conservation!
+        val liveOutdoor = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveOutdoorLog("aubree", settings)
+        assertEquals(8, liveOutdoor.tentNights)
+        assertEquals(9.5, liveOutdoor.hikingMiles, 0.01)
+        assertEquals(6.5, liveOutdoor.serviceHours, 0.01)
+        assertEquals(6.5, liveOutdoor.conservationHours, 0.01)
+
+        // Chase Rank Board auto-lights up ranks & counters from Chase's Scoutbook Plus!
+        val chaseProfile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.parseProfileJson(null, "chase").copy(
+            ranks = listOf(
+                com.geist.commandcenter.data.YouthRankRecord("scout", "AWARDED", "2026-03-01", "2026-03-01", "2026-03-15"),
+                com.geist.commandcenter.data.YouthRankRecord("tenderfoot", "EARNED", "2026-09-10", "2026-09-10", ""),
+            ),
+            awards = listOf(
+                com.geist.commandcenter.data.YouthSpecialAwardRecord("aw-1", "Totin' Chip", "Woods Tools", "2026-04-12", "2026-05-01"),
+            ),
+        )
+        settings[com.geist.commandcenter.data.ScoutbookPlusYouthEngine.settingsKeyFor("chase")] =
+            com.geist.commandcenter.data.ScoutbookPlusYouthEngine.encodeProfileJson(chaseProfile)
+        val liveChaseBoard = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveChaseRankBoard(settings, testToday)
+        assertTrue(liveChaseBoard.completedKeys.contains("scout:smc"))
+        assertTrue(liveChaseBoard.completedKeys.contains("tf:smc-bor"))
+        assertTrue(liveChaseBoard.completedKeys.contains("tf:woods-tools"))
+
+        // 2. Official Eagle Application (Form 512-728) Chronological Verifier
+        val eagleAudit = com.geist.commandcenter.data.CubAdventuresAndEagle512728Engine.auditEagleApplication512728(
+            scoutKey = "aubree",
+            settings = settings,
+            today = testToday,
+        )
+        assertEquals(0, eagleAudit.warningCount)
+        assertEquals("VERIFIED", eagleAudit.checks.first { it.code == "REQ-1A" }.status)
+        assertEquals("VERIFIED", eagleAudit.checks.first { it.code == "REQ-1B" }.status)
+        assertEquals("VERIFIED", eagleAudit.checks.first { it.code == "REQ-4" }.status)
+        assertEquals("VERIFIED", eagleAudit.checks.first { it.code == "REQ-5" }.status)
+        assertEquals("IN_PROGRESS", eagleAudit.checks.first { it.code == "REQ-3" }.status) // 6/21 badges so far
+
+        // 3. 3-in-1 Camera & Screenshot OCR Parsers (Work Schedule + Gas/Toll Receipt)
+        val parsedShifts = com.geist.commandcenter.data.ThreeInOneOcrParserEngine.parseWorkScheduleOcr(
+            rawText = """
+                2026-12-28 Dermatology Partners Lancaster 8:00 AM - 4:30 PM
+                12/29/2026 Wyomissing 07:45 - 16:15
+            """.trimIndent(),
+            clinics = clinics,
+        )
+        assertEquals(2, parsedShifts.size)
+        assertEquals("lancaster", parsedShifts[0].clinicId)
+        assertEquals("08:00", parsedShifts[0].startTime24)
+        assertEquals("16:30", parsedShifts[0].endTime24)
+        assertEquals("wyomissing", parsedShifts[1].clinicId)
+
+        val gasReceipt = com.geist.commandcenter.data.ThreeInOneOcrParserEngine.parseReceiptOcr(
+            """
+                WAWA #8142 BIRDSBORO PA
+                2026-12-24
+                REGULAR UNL 10.450 GAL @ $3.199/GAL
+                TOTAL $33.43
+                ODOMETER: 41250
+            """.trimIndent()
+        )
+        assertEquals("FUEL", gasReceipt.kind)
+        assertEquals(33.43, gasReceipt.totalAmountUsd, 0.01)
+        assertEquals(10.45, gasReceipt.gallons, 0.01)
+        assertEquals(41250, gasReceipt.odometer)
+
+        // 4. Net Pay Forecaster + Tolls Add-On
+        settings[com.geist.commandcenter.data.NetPayAndExpensePacketEngine.SETTINGS_KEY_WITHHOLDING_PCT] = "20.0"
+        settings[com.geist.commandcenter.data.NetPayAndExpensePacketEngine.SETTINGS_KEY_TOLLS_JSON] =
+            com.geist.commandcenter.data.NetPayAndExpensePacketEngine.encodeTolls(
+                listOf(com.geist.commandcenter.data.TollOrParkingExpense("t1", "2026-12-22", "PA Turnpike / E-ZPass", "lancaster", 14.20, "PA Turnpike"))
+            )
+        val biweekly = com.geist.commandcenter.data.BiweeklyPayAuditEngine.evaluateCurrentAndPreviousPeriod(
+            timeEntries = listOf(
+                com.geist.commandcenter.data.TimeEntryEntity(
+                    id = "te-1", dateIso = "2026-12-22", clinicId = "lancaster",
+                    clockInTime = "08:00", clockOutTime = "16:00",
+                    clockInEpochMs = 1_000_000L, clockOutEpochMs = 1_000_000L + (8 * 3600_000L),
+                    breakMinutes = 0,
+                    breakStartEpochMs = 0L,
+                    notes = "",
+                )
+            ),
+            shifts = emptyList(),
+            settings = settings,
+            today = testToday,
+        ).first()
+        val forecast = com.geist.commandcenter.data.NetPayAndExpensePacketEngine.forecastPeriod(
+            biweekly = biweekly,
+            settings = settings,
+        )
+        assertEquals(175.68, forecast.expectedGrossWagesUsd, 0.01) // 8h * $21.96
+        assertEquals(140.54, forecast.estimatedNetTakeHomeWagesUsd, 0.01) // after 20% withholding
+        assertEquals(14.20, forecast.tollsAndParkingUsd, 0.01)
+        assertEquals(154.74, forecast.estimatedTotalCashInPocketUsd, 0.01)
+
+        // 5. Dual-Kia Fuel Fill-Up & Real MPG Profit Math
+        val mpgStats = com.geist.commandcenter.data.KiaGloveboxAndFuelEngine.computeMpgAnalytics(
+            entries = listOf(
+                com.geist.commandcenter.data.KiaFuelFillUpEntry("f1", "kia-2023", "2026-12-10", 40000, 10.0, 31.00),
+                com.geist.commandcenter.data.KiaFuelFillUpEntry("f2", "kia-2023", "2026-12-20", 40310, 10.0, 31.00),
+            ),
+            vehicleId = "kia-2023",
+        )
+        assertEquals(31.0, mpgStats.measuredMpg, 0.1) // 310 mi / 10.0 gal = 31.0 MPG
+        assertEquals(0.10, mpgStats.realFuelCostPerMileUsd, 0.01) // $3.10/gal / 31.0 MPG = $0.10/mi
+        assertEquals(0.66, mpgStats.netProfitPerReimbMileUsd, 0.01) // $0.76 - $0.10 = $0.66/mi net!
+
+        // 6. Selective Kids' Scouting Share Packet MUST strip private journal/pay/door-codes
+        settings["paystubDepositsJson"] = "PRIVATE_DO_NOT_LEAK"
+        val shareJson = com.geist.commandcenter.data.SnapshotAndSelectiveShareEngine.buildKidsScoutingSharePacketJson(settings)
+        assertTrue(shareJson.contains("GEIST_FAMILY_SCOUTING_V4"))
+        assertTrue(shareJson.contains("Birdsboro Trailhead Kiosk Build"))
+        assertFalse(shareJson.contains("PRIVATE_DO_NOT_LEAK"))
+
+        // 7. Ask Command Center Instant Natural-Language Query Engine
+        val askAubree = com.geist.commandcenter.data.AskCommandCenterAndAnalyticsEngine.answerQuery(
+            rawQuery = "How many badges until Aubree hits Eagle?",
+            clinics = clinics, shifts = emptyList(), timeEntries = emptyList(),
+            vehicles = vehicles, playbooks = emptyList(),
+            settings = settings,
+            today = testToday,
+        )
+        assertTrue(askAubree.isNotEmpty())
+        assertEquals("FAMILY", askAubree.first().targetTab)
+        assertTrue(askAubree.first().headline.contains("6/21"))
+    }
 }

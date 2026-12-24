@@ -823,6 +823,39 @@ fun WeeklyRhythmScreen(
         }
 
         // =====================================================================
+        // 1.0B. VERSION 4.0 FLAGSHIP: ADAPTIVE COMMAND DECK + ASK COMMAND CENTER
+        // =====================================================================
+        item {
+            V4AdaptiveCommandDeckAndAskCard(
+                state = state,
+                viewModel = viewModel,
+                onNavigateTab = onNavigateTab,
+            )
+        }
+
+        // =====================================================================
+        // 1.0C. VERSION 4.0 FLAGSHIP: 3-IN-1 ON-DEVICE CAMERA & SCREENSHOT OCR
+        // =====================================================================
+        item {
+            ThreeInOneCameraOcrScannerCard(
+                state = state,
+                viewModel = viewModel,
+                defaultMode = "SCHEDULE",
+                initiallyExpanded = false,
+            )
+        }
+
+        // =====================================================================
+        // 1.0D. VERSION 4.0 FLAGSHIP: TIME-MACHINE SNAPSHOTS & SELECTIVE SHARE
+        // =====================================================================
+        item {
+            TimeMachineSnapshotAndFamilyBeamCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // =====================================================================
         // 1A. WAVE 4.1: SUNDAY NIGHT "WEEK-AHEAD READINESS RITUAL" BANNER
         // =====================================================================
         item {

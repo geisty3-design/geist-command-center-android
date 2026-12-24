@@ -800,14 +800,17 @@ fun ChaseScoutingRankBoardCard(
     viewModel: GeistViewModel,
 ) {
     val view = LocalView.current
-    val boardState = remember(state.settings[ChaseRankBoardEngine.SETTINGS_KEY_JSON]) {
-        ChaseRankBoardEngine.parseState(state.settings[ChaseRankBoardEngine.SETTINGS_KEY_JSON])
+    val boardState = remember(
+        state.settings[ChaseRankBoardEngine.SETTINGS_KEY_JSON],
+        state.settings[com.geist.commandcenter.data.ScoutbookPlusYouthEngine.settingsKeyFor("chase")],
+    ) {
+        com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveChaseRankBoard(state.settings)
     }
     val (currentRank, workingToward) = remember(boardState) {
         ChaseRankBoardEngine.currentAndNextRank(boardState)
     }
 
-    var selectedRankId by remember {
+    var selectedRankId by remember(boardState.completedKeys.size) {
         val firstIncomplete = ChaseRankBoardEngine.RANKS.firstOrNull { r ->
             r.milestones.any { it.key !in boardState.completedKeys }
         }?.rankId ?: "scout"
@@ -831,7 +834,7 @@ fun ChaseScoutingRankBoardCard(
 
     CollapsibleBentoCard(
         title = "Chase's Trail-to-Eagle Rank Board",
-        subtitle = "Rank: $currentRank -> Working on $workingToward (${boardState.completedKeys.size}/$totalMilestonesAll milestones)",
+        subtitle = "⇄ Synced w/ Scoutbook Plus · Rank: $currentRank -> $workingToward (${boardState.completedKeys.size}/$totalMilestonesAll)",
         badgeText = "$doneInActiveRank/${activeRank.milestones.size} ${activeRank.rankName}",
         initiallyExpanded = false,
     ) {

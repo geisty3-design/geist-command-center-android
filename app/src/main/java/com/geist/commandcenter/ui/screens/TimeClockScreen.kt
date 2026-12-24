@@ -766,6 +766,14 @@ fun TimeClockScreen(
             )
         }
 
+        // Version 4.0 Flagship: Net Take-Home Paycheck Forecaster, Tolls/Parking Add-On & Expense Packet
+        item {
+            NetPayForecasterAndExpensePacketCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
         item {
             PaystubExpectedVsDepositedCard(
