@@ -247,6 +247,21 @@ fun FamilyHubScreen(
             }
         }
 
+        // Wave 11 (v3.6.0): Full Scoutbook Plus Youth Advancement, 135+ Merit Badges, Rank Dates, POR & Camping Trips
+        if (laneFilter in setOf("all", "aubree", "chase") ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
+        ) {
+            item {
+                ScoutbookPlusYouthBinderCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
+                    initiallyExpanded = true,
+                )
+            }
+        }
+
         // Wave 6: Aubree's Visual 21-Badge Eagle Binder & Service Project Tracker
         if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
             activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA ||

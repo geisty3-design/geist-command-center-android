@@ -1294,4 +1294,81 @@ class DomainLogicTest {
         assertEquals(2, dossier.seasonGamesLoggedCount)
         assertEquals(10750L, dossier.totalLoggedSteps)
     }
+
+    @Test
+    fun wave11ScoutbookPlusFullYouthAdvancementActivityAndImporterWork() {
+        // 1. Clean-slate zero starter numbers for both Aubree & Chase
+        val cleanAubree = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.parseProfileJson(null, "aubree")
+        assertEquals("Aubree", cleanAubree.displayName)
+        assertTrue(cleanAubree.ranks.isEmpty())
+        assertTrue(cleanAubree.meritBadges.isEmpty())
+        assertTrue(cleanAubree.positions.isEmpty())
+        assertTrue(cleanAubree.campingTrips.isEmpty())
+        assertTrue(com.geist.commandcenter.data.ScoutbookPlusYouthEngine.ALL_BSA_MERIT_BADGES.size >= 130)
+
+        // 2. Import pasted Scoutbook Plus / Individual History Report text (Ranks, dual Eagle-alt badges, POR, Campouts, Hikes, Service, Awards)
+        val pastedReport = """
+            BSA Member ID: 139876543
+            Scout - Awarded 2023-05-10
+            Tenderfoot - Awarded 2023-09-14
+            Second Class - Awarded 2024-03-20
+            First Class - Awarded 2024-10-16
+            Star - Earned 2025-04-15
+            First Aid - Awarded 07/18/2024
+            Emergency Preparedness - 2025-07-16
+            Lifesaving - 2025-07-18
+            Archery - 2025-07-19
+            Patrol Leader 2025-04-15 to 2025-10-15
+            Campout: Hawk Mountain Summer Camp - 6 nights - 2025-07-13
+            Campout: French Creek Fall Weekend - 2 nights - 2025-10-18
+            Hike: Pinnacle & Pulpit Rock Trail - 8.5 miles - 2025-11-02
+            Service: Blue Mountain Trail Conservation Cleanup - 4.0 hours - 2025-11-09
+            Totin' Chip - 2023-06-01
+        """.trimIndent()
+
+        val (importedProfile, importedCount) = com.geist.commandcenter.data.ScoutbookPlusYouthEngine
+            .importFromScoutbookCsvOrText(cleanAubree, pastedReport)
+        assertTrue(importedCount >= 12)
+        assertEquals("139876543", importedProfile.bsaMemberId)
+
+        // 3. Round-trip pure-Kotlin JSON codec (100% compatible with Web PWA Google Drive sync)
+        val encodedJson = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.encodeProfileJson(importedProfile)
+        val decoded = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.parseProfileJson(encodedJson, "aubree")
+        assertEquals("139876543", decoded.bsaMemberId)
+        assertEquals(5, decoded.ranks.size)
+        assertEquals(4, decoded.meritBadges.size)
+        assertEquals(1, decoded.positions.size)
+        assertEquals(2, decoded.campingTrips.size)
+        assertEquals(1, decoded.hikes.size)
+        assertEquals(1, decoded.serviceProjects.size)
+        assertEquals(1, decoded.awards.size)
+
+        // 4. Verify BSA Eagle 21-Slot allocation:
+        // First Aid (Eagle #1) + Emergency Preparedness (Eagle #2: eprep-life group) +
+        // Lifesaving (overflows eprep-life group -> automatically counts as Elective #1!) + Archery (Elective #2)
+        val audit = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.calculateAudit(
+            profile = decoded,
+            today = java.time.LocalDate.of(2026, 12, 24),
+        )
+        assertEquals("Star", audit.currentRankName)
+        assertEquals("Life", audit.nextRankName)
+        assertEquals(4, audit.completedBadgesCount)
+        assertEquals(2, audit.eagleRequiredSlotsFilled)
+        assertEquals(2, audit.electiveSlotsFilled)
+        assertEquals(4, audit.totalBadgesTowardEagle21)
+        assertEquals(8, audit.totalTentNights)
+        assertEquals(8, audit.campingMbQualifyingNights)
+        assertEquals(8.5, audit.totalHikingMiles, 0.01)
+        assertEquals(4.0, audit.totalServiceHours, 0.01)
+        assertEquals(4.0, audit.totalConservationHours, 0.01)
+        assertTrue(audit.totalLeadershipDays >= 180L)
+        // Star rank & non-awarded badges/awards appear in Needs Awarding at Next COH!
+        assertTrue(audit.needsAwardingAtNextCoh.any { it.contains("Star") })
+
+        // 5. Export CSV round-trip check
+        val csv = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.exportYouthScoutbookCsv(decoded)
+        assertTrue(csv.contains("Aubree,139876543,,Rank,Star"))
+        assertTrue(csv.contains("Merit Badge,Emergency Preparedness,Yes"))
+        assertTrue(csv.contains("Youth Leadership Position"))
+    }
 }

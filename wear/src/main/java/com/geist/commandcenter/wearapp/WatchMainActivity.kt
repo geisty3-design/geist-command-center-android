@@ -199,7 +199,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v3.5.0)",
+                    text = "Geist Watch Companion (v3.6.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1614,6 +1614,13 @@ private fun WatchScoutCampDeck(
     var serviceHours by remember(scoutKey) {
         mutableStateOf(prefs.getFloat("${scoutKey}_svc", 0f))
     }
+    var earnedMbCount by remember(scoutKey) {
+        mutableStateOf(prefs.getInt("${scoutKey}_mbs", 0))
+    }
+    val rankCycle = remember { listOf("Unranked", "Scout", "Tenderfoot", "2nd Class", "1st Class", "Star", "Life", "Eagle") }
+    var rankIdx by remember(scoutKey) {
+        mutableStateOf(prefs.getInt("${scoutKey}_rank_idx", 0).coerceIn(0, rankCycle.lastIndex))
+    }
 
     // Wave 10.7: 60-Second Personal Fitness & Athletics Benchmark Wrist Timer
     var fitRunning by remember { mutableStateOf(false) }
@@ -1653,7 +1660,7 @@ private fun WatchScoutCampDeck(
                     },
                 )
                 WatchMiniTabPill(
-                    label = "Chase (Scout)",
+                    label = "Chase",
                     selected = scoutKey == "chase",
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -1661,6 +1668,40 @@ private fun WatchScoutCampDeck(
                         scoutKey = "chase"
                     },
                 )
+            }
+        }
+
+        // Wave 11: Wrist Scoutbook Rank & Merit Badge Counter
+        item {
+            WatchCard(bgColor = WatchSlateSurface) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                rankIdx = (rankIdx + 1) % rankCycle.size
+                                prefs.edit().putInt("${scoutKey}_rank_idx", rankIdx).apply()
+                            }
+                    ) {
+                        Text("SCOUTBOOK RANK", fontSize = 8.sp, color = WatchGold, fontWeight = FontWeight.ExtraBold)
+                        Text(rankCycle[rankIdx], fontSize = 13.sp, color = WatchTextPrimary, fontWeight = FontWeight.ExtraBold)
+                    }
+                    WatchScoreChip(
+                        label = "$earnedMbCount/21 MB +1",
+                        bg = WatchForestElevated,
+                        textColor = WatchEmerald,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            earnedMbCount += 1
+                            prefs.edit().putInt("${scoutKey}_mbs", earnedMbCount).apply()
+                        },
+                    )
+                }
             }
         }
 

@@ -881,6 +881,16 @@ fun WeeklyRhythmScreen(
             AnnualCommandDossierCard(state = state)
         }
 
+        // Wave 11 (v3.6.0): Scoutbook Plus Youth Advancement & Activity Record (Aubree & Chase)
+        item {
+            ScoutbookPlusYouthBinderCard(
+                state = state,
+                viewModel = viewModel,
+                defaultScoutKey = "aubree",
+                initiallyExpanded = false,
+            )
+        }
+
         // =====================================================================
         // 2. ANDROID 18 VERTICAL DATE PILL CALENDAR + MERGED DAY AGENDA
         // =====================================================================

@@ -614,6 +614,223 @@ object GeistPdfExporter {
         return outFile
     }
 
+    /**
+     * 4. Wave 11 (v3.6.0): Scoutbook Plus Individual Advancement & Activity History Report PDF
+     * Multi-page 8.5x11" report covering Ranks (SMC / BOR Earned / COH Awarded), Eagle-Required & Elective
+     * Merit Badges, Youth Leadership Positions of Responsibility (POR), Camping Trips, Hikes, Service & Awards.
+     */
+    fun exportYouthIndividualHistoryPdf(
+        context: Context,
+        profile: com.geist.commandcenter.data.ScoutbookYouthProfile,
+        audit: com.geist.commandcenter.data.ScoutbookCalculatedAudit,
+    ): File {
+        val doc = PdfDocument()
+        var pageNum = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+        var c = page.canvas
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 17.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F3CE7A")
+            textSize = 9.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_FOREST
+            textSize = 12f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyBoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 9.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 9.4f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 8.6f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+            color = COLOR_BORDER
+        }
+
+        fun ensureSpace(neededHeight: Float, curY: Float): Float {
+            if (curY + neededHeight <= PAGE_H - 44f) return curY
+            c.drawText(
+                "Page $pageNum · ${profile.displayName} Individual History Report · Scouting America / Hawk Mountain Council",
+                MARGIN,
+                PAGE_H - 20f,
+                mutedPaint,
+            )
+            doc.finishPage(page)
+            pageNum++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+            c = page.canvas
+            return 40f
+        }
+
+        // Top Scouting America Banner
+        fillPaint.color = COLOR_FOREST
+        c.drawRoundRect(RectF(MARGIN, 30f, PAGE_W - MARGIN, 106f), 12f, 12f, fillPaint)
+        c.drawText("SCOUTING AMERICA · INDIVIDUAL ADVANCEMENT & ACTIVITY HISTORY", MARGIN + 16f, 51f, subHeaderPaint)
+        c.drawText("${profile.displayName}  ·  Rank: ${audit.currentRankName}", MARGIN + 16f, 73f, titlePaint)
+        val metaLine = buildString {
+            append("BSA ID: ${profile.bsaMemberId.ifBlank { "—" }}")
+            append("  ·  Unit: ${profile.unitLabel.ifBlank { "Troop" }}")
+            if (profile.patrolName.isNotBlank()) append(" (${profile.patrolName})")
+            if (profile.swimClassification.isNotBlank()) append("  ·  Swim: ${profile.swimClassification}")
+            if (profile.oaStatus.isNotBlank()) append("  ·  OA: ${profile.oaStatus}")
+        }
+        c.drawText(metaLine.take(86), MARGIN + 16f, 92f, subHeaderPaint)
+
+        // Summary KPI Strip
+        var y = 120f
+        fillPaint.color = COLOR_FOREST_SOFT
+        c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 48f), 8f, 8f, fillPaint)
+        c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 48f), 8f, 8f, strokePaint)
+        c.drawText(
+            "Eagle Slots: ${audit.totalBadgesTowardEagle21}/21 (${audit.eagleRequiredSlotsFilled}/14 Eagle + ${audit.electiveSlotsFilled} Elec)  ·  Completed Badges: ${audit.completedBadgesCount}",
+            MARGIN + 12f,
+            y + 19f,
+            bodyBoldPaint,
+        )
+        c.drawText(
+            "Camping: ${audit.totalTentNights} Tent / ${audit.totalCabinNights} Cabin (${audit.campingMbQualifyingNights}/20 Camping MB)  ·  Hikes: ${audit.totalHikingMiles} mi  ·  Service: ${audit.totalServiceHours}h (${audit.totalConservationHours}h Conserv.)  ·  POR: ${audit.totalLeadershipMonths} mo",
+            MARGIN + 12f,
+            y + 36f,
+            bodyPaint,
+        )
+        y += 64f
+
+        // 1. Ranks History Table
+        c.drawText("1. Rank Advancement History (SMC · BOR Earned · COH Awarded)", MARGIN, y, sectionPaint)
+        y += 10f
+        val rankMap = profile.ranks.associateBy { it.rankId }
+        com.geist.commandcenter.data.ScoutbookPlusYouthEngine.RANK_SPECS.forEach { spec ->
+            val rec = rankMap[spec.rankId]
+            if (spec.rankId.startsWith("palm-") && rec == null) return@forEach
+            y = ensureSpace(20f, y)
+            fillPaint.color = if (rec != null && (rec.status == "EARNED" || rec.status == "AWARDED")) COLOR_FOREST_SOFT else Color.parseColor("#F8F9F8")
+            c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 17f), 4f, 4f, fillPaint)
+            c.drawText(spec.rankName, MARGIN + 8f, y + 12f, bodyBoldPaint)
+            c.drawText(rec?.status ?: "NOT_STARTED", MARGIN + 150f, y + 12f, bodyPaint)
+            c.drawText("SMC: ${rec?.smcDateIso?.ifBlank { "—" } ?: "—"}", MARGIN + 245f, y + 12f, mutedPaint)
+            c.drawText("BOR Earned: ${rec?.earnedDateIso?.ifBlank { "—" } ?: "—"}", MARGIN + 335f, y + 12f, bodyBoldPaint)
+            c.drawText("COH: ${rec?.awardedDateIso?.ifBlank { "—" } ?: "—"}", MARGIN + 455f, y + 12f, mutedPaint)
+            y += 20f
+        }
+
+        // 2. Merit Badges
+        y = ensureSpace(36f, y + 10f)
+        c.drawText("2. Merit Badges (${audit.completedBadgesCount} Completed · ${audit.inProgressBadgesCount} In Progress)", MARGIN, y, sectionPaint)
+        y += 10f
+        if (profile.meritBadges.isEmpty()) {
+            c.drawText("• No Merit Badges recorded yet.", MARGIN + 8f, y + 12f, mutedPaint)
+            y += 20f
+        } else {
+            profile.meritBadges.forEach { mb ->
+                y = ensureSpace(19f, y)
+                fillPaint.color = if (mb.isEagleRequired) COLOR_GOLD_SOFT else COLOR_FOREST_SOFT
+                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 16f), 4f, 4f, fillPaint)
+                val tag = if (mb.isEagleRequired) "[Eagle]" else "[Elec]"
+                c.drawText("$tag ${mb.badgeName.take(26)}", MARGIN + 8f, y + 11.5f, bodyBoldPaint)
+                c.drawText(mb.status, MARGIN + 215f, y + 11.5f, bodyPaint)
+                c.drawText("Earned: ${mb.completedDateIso.ifBlank { "—" }}", MARGIN + 295f, y + 11.5f, bodyPaint)
+                c.drawText("COH: ${mb.awardedDateIso.ifBlank { "—" }}", MARGIN + 400f, y + 11.5f, mutedPaint)
+                if (mb.counselorName.isNotBlank()) {
+                    c.drawText(mb.counselorName.take(12), MARGIN + 472f, y + 11.5f, mutedPaint)
+                }
+                y += 18.5f
+            }
+        }
+
+        // 3. Youth Positions of Responsibility (POR)
+        y = ensureSpace(36f, y + 10f)
+        c.drawText("3. Youth Leadership Positions of Responsibility (${audit.totalLeadershipDays} days / ~${audit.totalLeadershipMonths} mo)", MARGIN, y, sectionPaint)
+        y += 10f
+        if (profile.positions.isEmpty()) {
+            c.drawText("• No leadership positions recorded yet.", MARGIN + 8f, y + 12f, mutedPaint)
+            y += 20f
+        } else {
+            profile.positions.forEach { pos ->
+                y = ensureSpace(19f, y)
+                fillPaint.color = COLOR_FOREST_SOFT
+                c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 16f), 4f, 4f, fillPaint)
+                c.drawText(pos.positionTitle.take(32), MARGIN + 8f, y + 11.5f, bodyBoldPaint)
+                val range = "${pos.startDateIso} -> ${pos.endDateIso.ifBlank { "Current" }}"
+                c.drawText(range, MARGIN + 230f, y + 11.5f, bodyPaint)
+                c.drawText("${pos.tenureDays()}d (~${pos.tenureMonthsApprox()} mo)", MARGIN + 390f, y + 11.5f, bodyBoldPaint)
+                if (pos.appliesToRank.isNotBlank()) {
+                    c.drawText("[${pos.appliesToRank}]", MARGIN + 485f, y + 11.5f, mutedPaint)
+                }
+                y += 18.5f
+            }
+        }
+
+        // 4. Camping Trips, Hikes, Service Projects & Special Awards
+        y = ensureSpace(36f, y + 10f)
+        c.drawText("4. Activity Logs — Camping (${profile.campingTrips.size}), Hikes (${profile.hikes.size}), Service (${profile.serviceProjects.size}) & Awards (${profile.awards.size})", MARGIN, y, sectionPaint)
+        y += 10f
+        profile.campingTrips.forEach { camp ->
+            y = ensureSpace(18f, y)
+            val kind = if (camp.isLongTermSummerCamp) "Long-Term" else "Short-Term"
+            c.drawText("• [Camp] ${camp.startDateIso} · ${camp.tripName.take(28)} (${camp.tentNights} tent / ${camp.cabinNights} cabin · $kind)", MARGIN + 8f, y + 11f, bodyPaint)
+            y += 16f
+        }
+        profile.hikes.forEach { h ->
+            y = ensureSpace(18f, y)
+            c.drawText("• [Hike] ${h.dateIso} · ${h.trailName.take(32)} — ${h.miles} miles", MARGIN + 8f, y + 11f, bodyPaint)
+            y += 16f
+        }
+        profile.serviceProjects.forEach { s ->
+            y = ensureSpace(18f, y)
+            val tag = if (s.isEagleProject) "Eagle Project" else if (s.isConservation) "Conservation" else "Service"
+            c.drawText("• [$tag] ${s.dateIso} · ${s.projectTitle.take(32)} — ${s.hours} hrs", MARGIN + 8f, y + 11f, bodyPaint)
+            y += 16f
+        }
+        profile.awards.forEach { aw ->
+            y = ensureSpace(18f, y)
+            c.drawText("• [Award] ${aw.awardName} — Earned: ${aw.earnedDateIso.ifBlank { "—" }} · COH: ${aw.awardedDateIso.ifBlank { "Pending" }}", MARGIN + 8f, y + 11f, bodyPaint)
+            y += 16f
+        }
+
+        if (audit.needsAwardingAtNextCoh.isNotEmpty()) {
+            y = ensureSpace(44f, y + 8f)
+            fillPaint.color = COLOR_GOLD_SOFT
+            val cohText = audit.needsAwardingAtNextCoh.take(6).joinToString("  ·  ")
+            c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 34f), 6f, 6f, fillPaint)
+            c.drawText("Needs Purchasing / Awarding at Next Court of Honor (${audit.needsAwardingAtNextCoh.size}):", MARGIN + 10f, y + 14f, bodyBoldPaint)
+            c.drawText(cohText.take(92), MARGIN + 10f, y + 27f, bodyPaint)
+        }
+
+        c.drawText(
+            "Page $pageNum · ${profile.displayName} Individual History Report · Generated ${LocalDate.now()} by Geist Command Center",
+            MARGIN,
+            PAGE_H - 20f,
+            mutedPaint,
+        )
+        doc.finishPage(page)
+
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val safeName = profile.displayName.replace(Regex("""[^A-Za-z0-9]+"""), "_")
+        val outFile = File(dir, "ScoutbookPlus_${safeName}_Individual_History.pdf")
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return outFile
+    }
+
     fun sharePdfFile(context: Context, pdfFile: File, chooserTitle: String) {
         runCatching {
             val uri = FileProvider.getUriForFile(
