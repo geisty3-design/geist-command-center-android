@@ -1572,4 +1572,109 @@ class DomainLogicTest {
         assertEquals("FAMILY", askAubree.first().targetTab)
         assertTrue(askAubree.first().headline.contains("6/21"))
     }
+
+    @Test
+    fun version41BluetoothGpsTripJitterFilterSnappingOncePerDayDeductionAndGpxWork() {
+        val clinics = SeedData.clinics()
+        val settings = mapOf(
+            "kiaBluetoothKeyword" to "Kia",
+            "kia2016BluetoothKeyword" to "Alyssa Soul,2016 Kia",
+        )
+
+        // 1. Dual-Kia Bluetooth name matching (ignores Pixel Buds / watches, distinguishes 2023 vs 2016 Soul)
+        assertEquals(
+            "kia-2023",
+            com.geist.commandcenter.data.BluetoothGpsTripEngine.resolveVehicleForBluetoothName("Kia Motors Multimedia", settings),
+        )
+        assertEquals(
+            "kia-2016",
+            com.geist.commandcenter.data.BluetoothGpsTripEngine.resolveVehicleForBluetoothName("Alyssa Soul HandsFree", settings),
+        )
+        assertEquals(
+            null,
+            com.geist.commandcenter.data.BluetoothGpsTripEngine.resolveVehicleForBluetoothName("Pixel Buds Pro", settings),
+        )
+
+        // 2. Morning Outbound Leg: Birdsboro 19508 (40.2637, -75.8041) -> Lancaster Clinic (40.0548, -76.3578)
+        // Includes a noisy red-light jitter crumb (+0.00001 deg ~ 3 ft) that MUST be filtered out!
+        val t0 = 1_766_580_000_000L
+        val morningCrumbs = listOf(
+            com.geist.commandcenter.data.GpsBreadcrumb(40.2637, -75.8041, t0, accuracyMeters = 6f, speedMph = 0.0),
+            com.geist.commandcenter.data.GpsBreadcrumb(40.26371, -75.80411, t0 + 15_000L, accuracyMeters = 6f, speedMph = 0.2), // red-light drift -> rejected!
+            com.geist.commandcenter.data.GpsBreadcrumb(40.2000, -75.9800, t0 + 900_000L, accuracyMeters = 8f, speedMph = 52.0),
+            com.geist.commandcenter.data.GpsBreadcrumb(40.1200, -76.1800, t0 + 1_800_000L, accuracyMeters = 8f, speedMph = 55.0),
+            com.geist.commandcenter.data.GpsBreadcrumb(40.0548, -76.3578, t0 + 2_700_000L, accuracyMeters = 7f, speedMph = 18.0),
+        )
+
+        val morningTrip = com.geist.commandcenter.data.BluetoothGpsTripEngine.finalizeTrip(
+            tripId = "trip-am",
+            vehicleId = "kia-2023",
+            triggerSource = "BLUETOOTH_AUTO",
+            bluetoothDeviceName = "Kia Motors",
+            breadcrumbs = morningCrumbs,
+            clinics = clinics,
+            existingTrips = emptyList(),
+            settings = settings,
+        )!!
+
+        assertEquals("Birdsboro Home (19508)", morningTrip.startPlaceLabel)
+        assertTrue(morningTrip.endPlaceLabel.contains("Lancaster"))
+        assertEquals("lancaster", morningTrip.matchedClinicId)
+        assertEquals("WORK_CLINIC", morningTrip.tripCategory)
+        assertTrue(morningTrip.gpsMiles > 28.0)
+        // Morning leg absorbs the -6.9 mi daily deduction:
+        assertEquals(morningTrip.gpsMiles - 6.9, morningTrip.reimbursableMiles, 0.05)
+
+        // 3. Afternoon Return Leg on SAME day: Lancaster -> Birdsboro 19508
+        // Because morningTrip ALREADY absorbed the -6.9 mi daily deduction today, return leg gets 100% of its GPS miles!
+        val afternoonCrumbs = morningCrumbs.reversed().mapIndexed { idx, c ->
+            c.copy(epochMs = t0 + 30_000_000L + idx * 700_000L)
+        }
+        val afternoonTrip = com.geist.commandcenter.data.BluetoothGpsTripEngine.finalizeTrip(
+            tripId = "trip-pm",
+            vehicleId = "kia-2023",
+            triggerSource = "BLUETOOTH_AUTO",
+            bluetoothDeviceName = "Kia Motors",
+            breadcrumbs = afternoonCrumbs,
+            clinics = clinics,
+            existingTrips = listOf(morningTrip),
+            settings = settings,
+        )!!
+        assertEquals("lancaster", afternoonTrip.matchedClinicId)
+        assertEquals(afternoonTrip.gpsMiles, afternoonTrip.reimbursableMiles, 0.02)
+
+        // 4. Local 5-Office Rule (Wyomissing = $0.00 reimb, but car odometer still gets GPS miles!)
+        val localCrumbs = listOf(
+            com.geist.commandcenter.data.GpsBreadcrumb(40.2637, -75.8041, t0, 6f, 0.0),
+            com.geist.commandcenter.data.GpsBreadcrumb(40.3304, -75.9660, t0 + 1_200_000L, 6f, 38.0),
+        )
+        val wyoTrip = com.geist.commandcenter.data.BluetoothGpsTripEngine.finalizeTrip(
+            tripId = "trip-wyo",
+            vehicleId = "kia-2023",
+            triggerSource = "BLUETOOTH_AUTO",
+            bluetoothDeviceName = "Kia Motors",
+            breadcrumbs = localCrumbs,
+            clinics = clinics,
+            existingTrips = emptyList(),
+            settings = settings,
+        )!!
+        assertEquals("wyomissing", wyoTrip.matchedClinicId)
+        assertEquals(0.0, wyoTrip.reimbursementUsd, 0.001)
+        assertTrue(wyoTrip.odometerAppliedMiles >= 8)
+
+        // 5. Reclassify to Scouting ($0.14/mi IRS charitable) + JSON & GPX round-trip
+        val scoutTrip = com.geist.commandcenter.data.BluetoothGpsTripEngine.reclassifyTrip(
+            trip = wyoTrip,
+            newCategory = "SCOUTING",
+            allTrips = listOf(wyoTrip),
+            settings = settings,
+        )
+        assertEquals(wyoTrip.gpsMiles * 0.14, scoutTrip.scoutingDeductibleUsd, 0.02)
+
+        val json = com.geist.commandcenter.data.BluetoothGpsTripEngine.encodeTripsJson(listOf(morningTrip, scoutTrip))
+        val parsed = com.geist.commandcenter.data.BluetoothGpsTripEngine.parseTripsJson(json)
+        assertEquals(2, parsed.size)
+        val gpx = com.geist.commandcenter.data.BluetoothGpsTripEngine.exportTripGpx(morningTrip)
+        assertTrue(gpx.contains("<trkpt lat=\"40.2637\""))
+    }
 }

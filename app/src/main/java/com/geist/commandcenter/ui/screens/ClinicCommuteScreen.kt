@@ -298,6 +298,14 @@ fun ClinicCommuteScreen(
             }
         }
 
+        // v4.1.0: Hands-Free Kia Bluetooth Car-Connect / Car-Stop + Live GPS Route & Mileage Intake
+        item {
+            BluetoothGpsAutoMileageCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Photographic 2023 Kia Soul Commute Cockpit Hero
         item {
             PhotographicHeroCard(

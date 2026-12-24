@@ -315,12 +315,20 @@ object HopInCommuteManager {
 }
 
 /**
- * BroadcastReceiver that automatically detects when your Pixel connects to your 2023 Kia Soul Bluetooth
- * and surfaces the 1-tap Hop-In Commute briefing & Google Maps route.
+ * BroadcastReceiver that automatically detects when your Pixel connects to OR disconnects from
+ * your 2023 Kia Soul (or Alyssa's 2016 Kia Soul) Bluetooth:
+ * - On ACL_CONNECTED: starts hands-free Foreground GPS Route & Mileage Intake + surfaces Hop-In briefing.
+ * - On ACL_DISCONNECTED (car ignition turned off): finalizes the GPS route, snaps start/end against
+ *   Birdsboro 19508 & all 51 Dermatology Partners offices, and adds GPS miles to that Kia's odometer!
  */
 class KiaBluetoothReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != BluetoothDevice.ACTION_ACL_CONNECTED) return
+        val action = intent?.action ?: return
+        if (action != BluetoothDevice.ACTION_ACL_CONNECTED &&
+            action != BluetoothDevice.ACTION_ACL_DISCONNECTED
+        ) {
+            return
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
@@ -343,21 +351,38 @@ class KiaBluetoothReceiver : BroadcastReceiver() {
             runCatching {
                 val dao = GeistDatabase.getInstance(context).dao()
                 val settings = dao.observeSettings().first().associate { it.key to it.value }
-                if (settings["kiaBluetoothTriggerEnabled"] == "false") return@runCatching
+                val matchedVehicleId = com.geist.commandcenter.data.BluetoothGpsTripEngine
+                    .resolveVehicleForBluetoothName(deviceName, settings)
+                    ?: return@runCatching
 
-                val keyword = (settings["kiaBluetoothKeyword"] ?: "Kia").trim()
-                if (keyword.isNotBlank() && !deviceName.contains(keyword, ignoreCase = true)) {
-                    return@runCatching
-                }
+                if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
+                    // 1. Start Hands-Free GPS Route & Mileage Intake
+                    if (settings[com.geist.commandcenter.data.BluetoothGpsTripEngine.SETTINGS_KEY_AUTO_BT_GPS_ENABLED] != "false") {
+                        KiaGpsTripTrackerService.startTrip(
+                            context = context,
+                            vehicleId = matchedVehicleId,
+                            triggerSource = "BLUETOOTH_AUTO",
+                            btName = deviceName,
+                        )
+                    }
 
-                val clinics = dao.observeClinics().first()
-                val shifts = dao.observeShifts().first()
-                val timeEntries = dao.observeTimeEntries().first()
-                val snapshot = HopInCommuteManager.buildSnapshot(clinics, shifts, timeEntries, settings)
-                HopInCommuteManager.postHopInHeadsUpNotification(context, deviceName, snapshot)
+                    // 2. Surface Hop-In Commute Briefing
+                    if (settings["kiaBluetoothTriggerEnabled"] != "false") {
+                        val clinics = dao.observeClinics().first()
+                        val shifts = dao.observeShifts().first()
+                        val timeEntries = dao.observeTimeEntries().first()
+                        val snapshot = HopInCommuteManager.buildSnapshot(clinics, shifts, timeEntries, settings)
+                        HopInCommuteManager.postHopInHeadsUpNotification(context, deviceName, snapshot)
 
-                if (settings["kiaBluetoothAutoSpeak"] == "true") {
-                    HopInCommuteManager.speakBriefing(context, snapshot.spokenScript)
+                        if (settings["kiaBluetoothAutoSpeak"] == "true") {
+                            HopInCommuteManager.speakBriefing(context, snapshot.spokenScript)
+                        }
+                    }
+                } else if (action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+                    // Car turned off -> auto-stop GPS route & apply mileage to Kia odometer!
+                    if (settings[com.geist.commandcenter.data.BluetoothGpsTripEngine.SETTINGS_KEY_AUTO_STOP_ON_BT_DISCONNECT] != "false") {
+                        KiaGpsTripTrackerService.stopTrip(context)
+                    }
                 }
             }
             pending.finish()

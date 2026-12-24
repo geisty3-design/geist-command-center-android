@@ -9,9 +9,12 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
-    <!-- Optional on-demand GPS check for 51-clinic arrival/departure Time Clock prompts -->
+    <!-- Optional on-demand & hands-free Kia Bluetooth-triggered GPS route & mileage intake -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Hands-Free Autopilot notifications, Android 16 Promoted Live-Update Shift Pill, & boot scheduler -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -112,6 +115,12 @@
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
 
+        <!-- v4.1.0: Hands-Free Kia Bluetooth-Triggered Live GPS Route & Mileage Service -->
+        <service
+            android:name=".commute.KiaGpsTripTrackerService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <receiver
             android:name=".autopilot.GeistAlarmReceiver"
             android:exported="true">
@@ -125,12 +134,13 @@
             </intent-filter>
         </receiver>
 
-        <!-- Kia Soul Bluetooth Connection Hop-In Commute Trigger -->
+        <!-- Kia Soul Bluetooth Connection & Disconnection Auto-GPS Mileage + Hop-In Commute Trigger -->
         <receiver
             android:name=".commute.KiaBluetoothReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
             </intent-filter>
         </receiver>
 
