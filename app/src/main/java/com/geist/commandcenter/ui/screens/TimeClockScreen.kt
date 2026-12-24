@@ -259,6 +259,15 @@ fun TimeClockScreen(
             )
         }
 
+        // Wave 8.2: "Forgot to Clock Out" 9.5-Hour Smart Guardrail & 1-Tap Backdate Fix
+        item {
+            ForgotClockOutGuardrailBanner(
+                state = state,
+                viewModel = viewModel,
+                nowEpochMs = nowEpochMs,
+            )
+        }
+
         // =====================================================================
         // 1. LIVE CLOCK IN / BREAK / CLOCK OUT PHOTOGRAPHIC HERO CARD
         // =====================================================================
@@ -744,6 +753,14 @@ fun TimeClockScreen(
         // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
         item {
             BiweeklyPayAndMileageAuditCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
+        item {
+            PaystubExpectedVsDepositedCard(
                 state = state,
                 viewModel = viewModel,
             )

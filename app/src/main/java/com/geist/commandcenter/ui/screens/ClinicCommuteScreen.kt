@@ -928,9 +928,33 @@ fun ClinicCommuteScreen(
             }
         }
 
+        // Wave 8.1: Multi-Stop "Split / Float Day" 3-Leg Triangle Route Calculator
+        item {
+            SplitFloatDayRouteCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
         item {
             BiweeklyPayAndMileageAuditCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
+        item {
+            PaystubExpectedVsDepositedCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 8.6: Scouting America Volunteer Tax-Deduction Mileage Ledger ($0.14/mi IRS Charitable)
+        item {
+            ScoutingVolunteerTaxMileageCard(
                 state = state,
                 viewModel = viewModel,
             )

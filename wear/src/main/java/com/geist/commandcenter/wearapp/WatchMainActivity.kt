@@ -199,7 +199,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v3.2.0)",
+                    text = "Geist Watch Companion (v3.3.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -577,6 +577,27 @@ private fun WatchTimeClockDeck(
                     color = WatchTextMuted,
                     textAlign = TextAlign.Center,
                 )
+                if (snapshot.isClockedIn && activeNetSec >= 34_200L) {
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF78350F),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WatchLocalStore.clockOut(context)
+                            },
+                    ) {
+                        Text(
+                            text = "⚠ 9.5h+ Active · Tap Out?",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGoldSoft,
+                        )
+                    }
+                }
             }
         }
 

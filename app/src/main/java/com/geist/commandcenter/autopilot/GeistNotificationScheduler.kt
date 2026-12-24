@@ -247,10 +247,10 @@ object GeistNotificationScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val title = if (activeEntry.isOnBreak) {
-            "⏸ On Break · $clinicName"
-        } else {
-            "● $clinicName · Live Shift"
+        val title = when {
+            activeEntry.isOnBreak -> "⏸ On Break · $clinicName"
+            shiftDecimalHrs >= 9.5 -> "⚠️ 9.5h+ Active · $clinicName (Still on shift?)"
+            else -> "● $clinicName · Live Shift"
         }
         val shortChip = if (activeEntry.isOnBreak) {
             "Break"

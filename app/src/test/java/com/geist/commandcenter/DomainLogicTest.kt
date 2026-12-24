@@ -869,4 +869,208 @@ class DomainLogicTest {
         assertTrue(row17.missingOdometerApply)
         assertTrue(row17.needsAudit)
     }
+
+    @Test
+    fun wave8SplitFloatGuardrailReconcilerBlueCardQueueAndScoutingTaxWork() {
+        val clinics = SeedData.clinics().associateBy { it.id }
+        val exeter = clinics.getValue("exeter") // local $0.00 office (7.0 mi 1-way)
+        val wyomissing = clinics.getValue("wyomissing") // local $0.00 office
+        val lancaster = clinics.getValue("lancaster") // reimbursable travel office
+
+        // 1. Wave 8.1: Local -> Local split (Exeter -> Wyomissing) keeps 100% 3-leg car miles, $0.00 payout
+        val localSplit = com.geist.commandcenter.data.SplitFloatDayCalculator.evaluate(
+            clinicA = exeter,
+            clinicB = wyomissing,
+            deductionMiles = 6.9,
+            ratePerMile = 0.76,
+        )
+        assertFalse(localSplit.isReimbursable)
+        assertTrue(localSplit.totalCarMiles > exeter.oneWayMiles + wyomissing.oneWayMiles)
+        assertEquals(0.0, localSplit.payoutUsd, 0.001)
+
+        // Local -> Travel split (Exeter -> Lancaster) IS reimbursable with single -6.9 mi deduction @ $0.76/mi
+        // AND tags [SPLIT_ELIGIBLE] so ReimbursementLedgerEngine honors it even though clinicId = "exeter"!
+        val travelSplit = com.geist.commandcenter.data.SplitFloatDayCalculator.evaluate(
+            clinicA = exeter,
+            clinicB = lancaster,
+            deductionMiles = 6.9,
+            ratePerMile = 0.76,
+            customLeg2Miles = 30.0,
+        )
+        assertTrue(travelSplit.isReimbursable)
+        val expectedCar = Math.round((exeter.oneWayMiles + 30.0 + lancaster.oneWayMiles) * 10.0) / 10.0
+        assertEquals(expectedCar, travelSplit.totalCarMiles, 0.01)
+        val expectedReimbMi = Math.round((expectedCar - 6.9) * 10.0) / 10.0
+        assertEquals(expectedReimbMi, travelSplit.reimbursableMiles, 0.01)
+        assertEquals(Math.round(expectedReimbMi * 0.76 * 100.0) / 100.0, travelSplit.payoutUsd, 0.01)
+
+        val splitShift = com.geist.commandcenter.data.ShiftEntity(
+            id = "sh-split-1",
+            dateIso = "2026-12-23",
+            clinicId = exeter.id,
+            startTime = "08:00",
+            endTime = "16:30",
+            bufferMinutes = 15,
+            vehicleId = "kia-2023",
+            roundTripMiles = travelSplit.totalCarMiles,
+            leaveBy = "07:30",
+            mileageApplied = true,
+            notes = com.geist.commandcenter.data.SplitFloatDayCalculator.buildShiftNotes(travelSplit),
+        )
+        assertTrue(splitShift.notes.contains("[SPLIT_ELIGIBLE]"))
+        val splitDec = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(
+            shift = splitShift,
+            settings = mapOf("reimbCreatedFromHereIdsPipe" to "sh-split-1"),
+        )
+        assertTrue(splitDec.included)
+        assertEquals(travelSplit.payoutUsd, splitDec.payoutUsd, 0.01)
+
+        // 2. Wave 8.2: 9.5-Hour Forgot-to-Clock-Out Guardrail & Snooze
+        val inMs = com.geist.commandcenter.data.TimeClockMath.parseDateAndHhMmToEpochMs("2026-12-23", "07:45")
+        val tenHoursLaterMs = inMs + (10L * 3600_000L)
+        val forgottenEntry = com.geist.commandcenter.data.TimeEntryEntity(
+            id = "te-forgot",
+            dateIso = "2026-12-23",
+            clinicId = "exeter",
+            clockInTime = "07:45",
+            clockOutTime = "",
+            clockInEpochMs = inMs,
+            clockOutEpochMs = 0L,
+            breakMinutes = 0,
+            breakStartEpochMs = 0L,
+            notes = "",
+        )
+        val guardAlert = com.geist.commandcenter.data.ForgotClockOutGuardrailEngine.evaluate(
+            activeEntry = forgottenEntry,
+            shifts = listOf(splitShift.copy(endTime = "16:15")),
+            snoozedEntryId = null,
+            nowEpochMs = tenHoursLaterMs,
+        )
+        assertTrue(guardAlert != null)
+        assertEquals("16:15", guardAlert!!.suggestedEndTime24)
+        assertEquals(30, guardAlert.suggestedBreakMinutes)
+        assertEquals(8.0, guardAlert.correctedNetHours, 0.01) // 07:45 -> 16:15 (8.5h) - 0.5h break = 8.0h
+
+        // Snoozing suppresses alert for that entry ID
+        val snoozedAlert = com.geist.commandcenter.data.ForgotClockOutGuardrailEngine.evaluate(
+            activeEntry = forgottenEntry,
+            shifts = listOf(splitShift),
+            snoozedEntryId = "te-forgot",
+            nowEpochMs = tenHoursLaterMs,
+        )
+        assertEquals(null, snoozedAlert)
+
+        // 3. Wave 8.3: Paystub & Mileage Check Reconciler
+        val period = com.geist.commandcenter.data.BiweeklyPayAuditSummary(
+            periodKey = "2026-12-21_2027-01-03",
+            periodLabel = "Current Biweekly",
+            startIso = "2026-12-21",
+            endIso = "2027-01-03",
+            regularHours = 80.0,
+            overtimeHours = 0.0,
+            hourlyRate = 21.96,
+            expectedGrossWagesUsd = 1756.80,
+            reimbursableMiles = 100.0,
+            expectedMileagePayoutUsd = 76.00,
+            expectedTotalCombinedUsd = 1832.80,
+            isMarkedPaid = false,
+        )
+        val depositRecord = com.geist.commandcenter.data.PaystubDepositRecord(
+            periodKey = period.periodKey,
+            wagesDepositedUsd = 1756.80,
+            mileageDepositedUsd = 52.00, // missing $24.00!
+            wagesEntered = true,
+            mileageEntered = true,
+            note = "Concur #104",
+        )
+        val recon = com.geist.commandcenter.data.PaystubReconcilerEngine.reconcile(
+            period = period,
+            depositsMap = mapOf(period.periodKey to depositRecord),
+        )
+        assertEquals("MATCHED", recon.wageStatus)
+        assertEquals("UNDERPAID", recon.mileageStatus)
+        assertEquals(-24.00, recon.mileageVarianceUsd, 0.01)
+
+        // 4. Wave 8.4: Today Clinic Provider Quick-Card Resolver
+        val focus = com.geist.commandcenter.data.TodayClinicQuickCardResolver.resolve(
+            clinics = SeedData.clinics(),
+            shifts = listOf(splitShift),
+            timeEntries = emptyList(),
+            playbooks = listOf(
+                com.geist.commandcenter.data.ClinicPlaybookEntity(
+                    clinicId = "exeter",
+                    doorCodes = "4512#",
+                    parkingNote = "Rear staff lot",
+                    providerPrefs = "Size 7.0 Biogel, 30g needle",
+                    wifiInfo = "DP-Staff",
+                    lunchSpot = "",
+                    notes = "",
+                    updatedAt = 1L,
+                )
+            ),
+            settings = emptyMap(),
+            today = java.time.LocalDate.of(2026, 12, 23),
+        )
+        assertTrue(focus != null)
+        assertEquals("exeter", focus!!.clinic.id)
+        assertEquals("4512#", focus.playbook?.doorCodes)
+        assertTrue(focus.isReimbursable) // because splitShift has [SPLIT_ELIGIBLE]
+
+        // 5. Wave 8.5: Partial Blue Cards Follow-Up Queue
+        val today = java.time.LocalDate.of(2026, 12, 23)
+        val thirtyDaysAgoMs = today.minusDays(30).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val partialScout = com.geist.commandcenter.data.ScoutProgressEntity(
+            id = "sp-partial-1",
+            badgeId = "personal-fitness",
+            scoutName = "Test Scout",
+            troop = "Troop 595",
+            status = "Prereqs In Progress",
+            prereqsDonePipe = "1a",
+            notes = "",
+            updatedAt = thirtyDaysAgoMs,
+        )
+        val completedScout = partialScout.copy(id = "sp-done", status = "Completed")
+        val queue = com.geist.commandcenter.data.BlueCardFollowUpQueueEngine.buildQueue(
+            scoutProgress = listOf(partialScout, completedScout),
+            meritBadges = SeedData.meritBadges(),
+            mbSessions = emptyList(),
+            settings = emptyMap(),
+            today = today,
+        )
+        assertEquals(1, queue.size)
+        assertEquals(30, queue.first().daysSinceTouch)
+        assertTrue(queue.first().isAging30Days)
+        assertEquals(12, queue.first().habitWeeksTotal) // Personal Fitness 12-week log!
+
+        // 6. Wave 8.6: Scouting Volunteer Tax Mileage ($0.14/mi IRS Charitable)
+        val trips = listOf(
+            com.geist.commandcenter.data.ScoutingTaxTrip(
+                id = "st-1",
+                dateIso = "2026-12-10",
+                purpose = "Frontier District Roundtable",
+                category = "Roundtable",
+                destination = "Frontier District",
+                roundTripMiles = 18.0,
+                vehicleId = "kia-2023",
+                odometerApplied = true,
+            ),
+            com.geist.commandcenter.data.ScoutingTaxTrip(
+                id = "st-2",
+                dateIso = "2026-12-19",
+                purpose = "Hawk Mountain Scout Reservation Campout",
+                category = "Campout",
+                destination = "HMSR Summit Station",
+                roundTripMiles = 74.0,
+                vehicleId = "kia-2023",
+                odometerApplied = true,
+            ),
+        )
+        val taxSummary = com.geist.commandcenter.data.ScoutingVolunteerTaxMileageEngine.summarizeYear(trips, 2026, 0.14)
+        assertEquals(2, taxSummary.tripCount)
+        assertEquals(92.0, taxSummary.totalVolunteerMiles, 0.01)
+        assertEquals(12.88, taxSummary.totalCharitableDeductionUsd, 0.01) // 92.0 * $0.14 = $12.88
+        val csv = com.geist.commandcenter.data.ScoutingVolunteerTaxMileageEngine.buildTaxCsv(trips, 2026, 0.14)
+        assertTrue(csv.contains("TOTAL 2026"))
+        assertTrue(csv.contains("12.88"))
+    }
 }

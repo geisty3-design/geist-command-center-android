@@ -115,7 +115,8 @@ object ReimbursementLedgerEngine {
         deductionMiles: Double = settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES,
         ratePerMile: Double = settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE,
     ): ShiftReimbDecision {
-        val eligibleClinic = CommuteMath.isClinicReimbursable(shift.clinicId)
+        val splitOverrideEligible = shift.notes.contains("[SPLIT_ELIGIBLE]")
+        val eligibleClinic = CommuteMath.isClinicReimbursable(shift.clinicId) || splitOverrideEligible
         if (!eligibleClinic) {
             return ShiftReimbDecision(
                 included = false,
@@ -127,8 +128,9 @@ object ReimbursementLedgerEngine {
             )
         }
 
-        val potentialMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deductionMiles, shift.clinicId)
-        val potentialUsd = CommuteMath.reimbursementDollars(shift.roundTripMiles, deductionMiles, ratePerMile, shift.clinicId)
+        val calcClinicId = if (splitOverrideEligible) null else shift.clinicId
+        val potentialMi = CommuteMath.reimbursableMiles(shift.roundTripMiles, deductionMiles, calcClinicId)
+        val potentialUsd = CommuteMath.reimbursementDollars(shift.roundTripMiles, deductionMiles, ratePerMile, calcClinicId)
 
         val mode = settings["reimbAutoMode"] ?: MODE_AUTO_FROM_HERE
         val startDateIso = settings["reimbStartDateIso"]?.takeIf { it.length >= 10 } ?: DEFAULT_CUTOVER_DATE_ISO

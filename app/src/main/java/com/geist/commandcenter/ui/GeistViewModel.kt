@@ -3035,6 +3035,235 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             dao.upsertJournalEntry(entry)
         }
     }
+
+    // =========================================================================
+    // Module 11: Wave 8 (v3.3.0) — Split/Float Shifts, 9.5h Clock Guardrail,
+    // Blue Card Follow-Up Touch & Scouting Volunteer Tax Mileage
+    // =========================================================================
+
+    fun logSplitFloatShift(
+        dateIso: String,
+        eval: com.geist.commandcenter.data.SplitFloatRouteEvaluation,
+        startTime: String,
+        endTime: String,
+        bufferMinutes: Int,
+        vehicleId: String,
+        applyImmediately: Boolean,
+        extraNotes: String = "",
+    ) {
+        val cleanStart = startTime.ifBlank { "08:00" }
+        val cleanEnd = endTime.ifBlank { "16:30" }
+        val cleanBuf = bufferMinutes.coerceIn(0, 120)
+        val leaveBy = CommuteMath.computeLeaveBy24(cleanStart, eval.clinicA.estDriveMinutes, cleanBuf)
+        val fullNotes = com.geist.commandcenter.data.SplitFloatDayCalculator.buildShiftNotes(eval, extraNotes)
+        val created = ShiftEntity(
+            id = UUID.randomUUID().toString(),
+            dateIso = dateIso,
+            clinicId = eval.clinicA.id,
+            startTime = cleanStart,
+            endTime = cleanEnd,
+            bufferMinutes = cleanBuf,
+            vehicleId = vehicleId.ifBlank { "kia-2023" },
+            roundTripMiles = eval.totalCarMiles,
+            leaveBy = leaveBy,
+            mileageApplied = applyImmediately,
+            notes = fullNotes,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertShift(created)
+            markShiftCreatedFromHereInternal(created.id)
+            if (applyImmediately) {
+                val veh = dao.getVehicleById(created.vehicleId)
+                if (veh != null) {
+                    dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(eval.totalCarMiles).toInt()))
+                }
+            }
+            val appCtx = getApplication<Application>()
+            if (isAutoCalendarSyncEnabled()) {
+                syncShiftToGoogleCalendar(appCtx, created, openFallback = false)
+            }
+            GeistNotificationScheduler.refreshSmartAlarms(
+                context = appCtx,
+                shifts = dao.observeShifts().first(),
+                clinics = dao.observeClinics().first(),
+                journalEntries = dao.observeJournalEntries().first(),
+                settings = dao.observeSettings().first().associate { it.key to it.value },
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun backdateActiveClockOut(
+        entryId: String,
+        endTime24: String,
+        breakMinutes: Int,
+        notesOverride: String? = null,
+        alsoApplyClinicMileage: Boolean = true,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entry = dao.getTimeEntryById(entryId) ?: return@launch
+            if (!entry.isActive) return@launch
+            val cleanIn = entry.clockInTime.ifBlank { "08:00" }
+            val cleanOut = endTime24.trim().ifBlank { "16:30" }
+            val inEpoch = if (entry.clockInEpochMs > 0L) {
+                entry.clockInEpochMs
+            } else {
+                TimeClockMath.parseDateAndHhMmToEpochMs(entry.dateIso, cleanIn)
+            }
+            var outEpoch = TimeClockMath.parseDateAndHhMmToEpochMs(entry.dateIso, cleanOut)
+            if (outEpoch <= inEpoch) {
+                outEpoch += 24L * 3600_000L
+            }
+            val completed = entry.copy(
+                clockOutTime = cleanOut,
+                clockOutEpochMs = outEpoch,
+                breakMinutes = breakMinutes.coerceAtLeast(0),
+                breakStartEpochMs = 0L,
+                notes = notesOverride?.trim()?.takeIf { it.isNotEmpty() } ?: entry.notes,
+            )
+            dao.upsertTimeEntry(completed)
+            syncWidgetAndClockNotificationInternal(null)
+
+            if (alsoApplyClinicMileage && completed.clinicId != "admin") {
+                val allShifts = dao.observeShifts().first()
+                val existingShift = allShifts.firstOrNull {
+                    it.dateIso == completed.dateIso && it.clinicId == completed.clinicId
+                }
+                val clinics = dao.observeClinics().first()
+                val clinic = clinics.firstOrNull { it.id == completed.clinicId }
+                val settings = dao.observeSettings().first().associate { it.key to it.value }
+                val vehicleId = settings["activeVehicleId"].orEmpty().ifBlank { "kia-2023" }
+
+                if (existingShift != null) {
+                    if (!existingShift.mileageApplied) {
+                        val veh = dao.getVehicleById(existingShift.vehicleId)
+                        if (veh != null) {
+                            dao.updateVehicle(
+                                veh.copy(odometer = veh.odometer + Math.round(existingShift.roundTripMiles).toInt())
+                            )
+                        }
+                        dao.upsertShift(existingShift.copy(mileageApplied = true))
+                    }
+                } else if (clinic != null) {
+                    val rt = CommuteMath.roundTripMiles(clinic.oneWayMiles)
+                    val leaveBy = CommuteMath.computeLeaveBy24(completed.clockInTime, clinic.estDriveMinutes, 15)
+                    val veh = dao.getVehicleById(vehicleId)
+                    if (veh != null) {
+                        dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(rt).toInt()))
+                    }
+                    val autoId = UUID.randomUUID().toString()
+                    dao.upsertShift(
+                        ShiftEntity(
+                            id = autoId,
+                            dateIso = completed.dateIso,
+                            clinicId = clinic.id,
+                            startTime = completed.clockInTime,
+                            endTime = completed.clockOutTime,
+                            bufferMinutes = 15,
+                            vehicleId = vehicleId,
+                            roundTripMiles = rt,
+                            leaveBy = leaveBy,
+                            mileageApplied = true,
+                            notes = "Backdated Clock-Out via 9.5h Guardrail",
+                        )
+                    )
+                    markShiftCreatedFromHereInternal(autoId)
+                }
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun snoozeForgotClockOutAlert(entryId: String) {
+        saveSetting("snoozedClockGuardrailEntryId", entryId)
+    }
+
+    fun touchScoutFollowUpToday(progress: ScoutProgressEntity, appendNote: String = "") {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updatedNotes = if (appendNote.isBlank()) {
+                progress.notes
+            } else if (progress.notes.isBlank()) {
+                appendNote.trim()
+            } else {
+                "${progress.notes} · ${appendNote.trim()}"
+            }
+            dao.upsertScoutProgress(
+                progress.copy(
+                    notes = updatedNotes,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun logScoutingTaxTrip(
+        dateIso: String,
+        purpose: String,
+        category: String,
+        destination: String,
+        roundTripMiles: Double,
+        vehicleId: String,
+        applyToOdometer: Boolean,
+        notes: String,
+    ) {
+        if (roundTripMiles <= 0.0 || purpose.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val existing = com.geist.commandcenter.data.ScoutingVolunteerTaxMileageEngine
+                .parseTrips(settingsMap["scoutingTaxTripsJson"])
+            val cleanVehId = vehicleId.ifBlank { "kia-2023" }
+            val created = com.geist.commandcenter.data.ScoutingTaxTrip(
+                id = UUID.randomUUID().toString(),
+                dateIso = dateIso.ifBlank { LocalDate.now().toString() },
+                purpose = purpose.trim(),
+                category = category.ifBlank { "Commissioner" },
+                destination = destination.trim(),
+                roundTripMiles = Math.round(roundTripMiles * 10.0) / 10.0,
+                vehicleId = cleanVehId,
+                odometerApplied = applyToOdometer,
+                notes = notes.trim(),
+            )
+            dao.upsertSetting(
+                SettingEntity(
+                    "scoutingTaxTripsJson",
+                    com.geist.commandcenter.data.ScoutingVolunteerTaxMileageEngine.encodeTrips(listOf(created) + existing),
+                )
+            )
+            if (applyToOdometer) {
+                val veh = dao.getVehicleById(cleanVehId)
+                if (veh != null) {
+                    dao.updateVehicle(veh.copy(odometer = veh.odometer + Math.round(created.roundTripMiles).toInt()))
+                }
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun deleteScoutingTaxTrip(tripId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val existing = com.geist.commandcenter.data.ScoutingVolunteerTaxMileageEngine
+                .parseTrips(settingsMap["scoutingTaxTripsJson"])
+            val target = existing.firstOrNull { it.id == tripId } ?: return@launch
+            if (target.odometerApplied && target.vehicleId.isNotBlank()) {
+                val veh = dao.getVehicleById(target.vehicleId)
+                if (veh != null && veh.odometer > 0) {
+                    val backout = Math.round(target.roundTripMiles).toInt()
+                    dao.updateVehicle(veh.copy(odometer = (veh.odometer - backout).coerceAtLeast(0)))
+                }
+            }
+            dao.upsertSetting(
+                SettingEntity(
+                    "scoutingTaxTripsJson",
+                    com.geist.commandcenter.data.ScoutingVolunteerTaxMileageEngine.encodeTrips(
+                        existing.filterNot { it.id == tripId }
+                    ),
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
 }
 
 private data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

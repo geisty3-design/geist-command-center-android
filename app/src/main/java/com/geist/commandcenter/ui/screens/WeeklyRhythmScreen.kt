@@ -844,6 +844,16 @@ fun WeeklyRhythmScreen(
         }
 
         // =====================================================================
+        // 1C. WAVE 8.4: TODAY VIEW "CLINIC PROVIDER & ROOMING QUICK-CARD"
+        // =====================================================================
+        item {
+            TodayClinicProviderQuickCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // =====================================================================
         // 2. ANDROID 18 VERTICAL DATE PILL CALENDAR + MERGED DAY AGENDA
         // =====================================================================
         item {
@@ -1696,6 +1706,15 @@ fun WeeklyRhythmScreen(
             }
         }
 
+        // Wave 8.5: "Partial Blue Cards Waiting on Scouts" Follow-Up Queue (YPT Two-Deep Ready)
+        item {
+            PartialBlueCardFollowUpQueueCard(
+                state = state,
+                viewModel = viewModel,
+                onJumpToBadge = { bid -> activeBadgeId = bid },
+            )
+        }
+
         // Wave 7.3 & 7.5: Scouter QR Pass + Clinic-to-Evening Handoff Radar
         item {
             Row(
@@ -1740,6 +1759,14 @@ fun WeeklyRhythmScreen(
         // Frontier District Unit Commissioner Touchpoint Log
         item {
             FrontierCommissionerBentoCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 8.6: Scouting America Volunteer Tax-Deduction Mileage Ledger ($0.14/mi IRS Charitable)
+        item {
+            ScoutingVolunteerTaxMileageCard(
                 state = state,
                 viewModel = viewModel,
             )
