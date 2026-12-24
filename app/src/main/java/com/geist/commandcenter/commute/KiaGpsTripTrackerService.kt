@@ -285,6 +285,19 @@ class KiaGpsTripTrackerService : Service(), LocationListener {
                         }
                     }
                     postSavedTripSummaryNotification(appCtx, finalized)
+                    if (settings["v42GpsAutoClockPromptEnabled"] != "false") {
+                        val activePunch = dao.getActiveTimeEntry()
+                        val arrivalPrompt = com.geist.commandcenter.data.ClinicArrivalClockLinkerEngine.evaluateParkArrivalPrompt(
+                            endLat = finalized.endLat,
+                            endLon = finalized.endLon,
+                            trip = finalized,
+                            clinics = clinics,
+                            hasActiveTimeEntry = activePunch != null && activePunch.isActive,
+                        )
+                        if (arrivalPrompt != null) {
+                            postClinicArrivalClockInNotification(appCtx, arrivalPrompt)
+                        }
+                    }
                     GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
                     PhoneWatchSyncManager.pushLatestFromDbAsync(appCtx)
                 }
@@ -469,6 +482,52 @@ class KiaGpsTripTrackerService : Service(), LocationListener {
                 .setContentIntent(pi)
                 .build()
             runCatching { NotificationManagerCompat.from(context).notify(NOTIF_ID_SAVED_SUMMARY, notif) }
+        }
+
+        private fun postClinicArrivalClockInNotification(
+            context: Context,
+            prompt: com.geist.commandcenter.data.ClinicParkClockPrompt,
+        ) {
+            if (!hasNotificationPermission(context)) return
+            com.geist.commandcenter.autopilot.GeistNotificationScheduler.ensureChannels(context)
+
+            val clockInIntent = Intent(context, com.geist.commandcenter.autopilot.GeistAlarmReceiver::class.java).apply {
+                action = com.geist.commandcenter.autopilot.GeistNotificationScheduler.ACTION_CLOCK_IN
+                putExtra("clinicId", prompt.clinicId)
+                putExtra("punchNote", "Auto-linked GPS arrival (${prompt.gpsMiles} mi)")
+            }
+            val clockInPi = PendingIntent.getBroadcast(
+                context,
+                9614,
+                clockInIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val openClockIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                data = android.net.Uri.parse("com.geist.commandcenter://tab/clock")
+            }
+            val openPi = PendingIntent.getActivity(
+                context,
+                9615,
+                openClockIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val notif = NotificationCompat.Builder(
+                context,
+                com.geist.commandcenter.autopilot.GeistNotificationScheduler.CHANNEL_COMMUTE,
+            )
+                .setSmallIcon(R.mipmap.ic_launcher_round)
+                .setContentTitle("🏥 ${prompt.headline}")
+                .setContentText(prompt.detail)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(prompt.detail))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(openPi)
+                .addAction(0, "Clock In Now", clockInPi)
+                .addAction(0, "Open Time Clock", openPi)
+                .build()
+            runCatching { NotificationManagerCompat.from(context).notify(19543, notif) }
         }
     }
 }

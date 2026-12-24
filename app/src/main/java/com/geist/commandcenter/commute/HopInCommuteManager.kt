@@ -306,6 +306,18 @@ object HopInCommuteManager {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             builder.addAction(0, "Clock In", clockPi)
+        } else if (snapshot.activeEntry != null && snapshot.activeEntry.isActive) {
+            val clockOutIntent = Intent(context, GeistAlarmReceiver::class.java).apply {
+                action = GeistNotificationScheduler.ACTION_CLOCK_OUT
+                putExtra("entryId", snapshot.activeEntry.id)
+            }
+            val clockOutPi = PendingIntent.getBroadcast(
+                context,
+                9504,
+                clockOutIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Clock Out & Link Miles", clockOutPi)
         }
 
         runCatching {

@@ -192,6 +192,28 @@ fun FamilyHubScreen(
             }
         }
 
+        // v4.2.0: Live Pixel <-> Alyssa's iPhone 15 Plus Two-Way Co-Captain Sync + Apple Shortcuts Kia Bridge
+        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
+        ) {
+            item {
+                CoCaptainIphoneSyncAndShortcutsCard(
+                    state = state,
+                    viewModel = viewModel,
+                    initiallyExpanded = activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA,
+                )
+            }
+            item {
+                DailyGamePlanSmsAndNightstandCard(state = state)
+            }
+            item {
+                CorridorOnTheWayHomeErrandRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+        }
+
         // Wave 4.2: Danny (South Carolina) Radial Ring + Mom (Donna) Route-422/222 Corridor Errand Pairing
         if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
             activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA

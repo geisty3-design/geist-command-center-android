@@ -306,6 +306,25 @@ fun ClinicCommuteScreen(
             )
         }
 
+        // v4.2.0: PA Road Weather Buffer + Learned Real-World "Leave Birdsboro By" & 1-Tap Nav
+        item {
+            PaWeatherLearnedLeaveByAndNavCard(
+                state = state,
+                viewModel = viewModel,
+                selectedClinic = selectedClinic,
+                shiftStartHhMm = startTime,
+                shiftBufferMinutes = bufferText.toIntOrNull() ?: 15,
+            )
+        }
+
+        // v4.2.0: Corridor-Smart "On the Way Home" Errand Radar (Mom / Donna & Family Pickups)
+        item {
+            CorridorOnTheWayHomeErrandRadarCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Photographic 2023 Kia Soul Commute Cockpit Hero
         item {
             PhotographicHeroCard(

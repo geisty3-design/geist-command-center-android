@@ -3639,6 +3639,133 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /**
+     * v4.2.0: Conflict-free Two-Way Co-Captain Merge between Chad's Pixel and Alyssa's iPhone 15 Plus.
+     * Merges Family Hub items, Corridor Errands, GPS Trips, Dual-Kia Odometers, shared Shifts,
+     * and safe Youth Scouting records while keeping Anchor Journal & DreamBeans 100% private.
+     */
+    fun applyCoCaptainDeltaMerge(
+        rawPayload: String,
+        onResult: ((Boolean, String) -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val packet = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.decodeFromShareInput(rawPayload)
+            if (packet == null) {
+                if (onResult != null) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onResult(false, "Could not parse Co-Captain Sync link or JSON packet.")
+                    }
+                }
+                return@launch
+            }
+
+            val curVehicles = dao.observeVehicles().first()
+            val curFamily = dao.observeFamilyItems().first()
+            val curShifts = dao.observeShifts().first()
+            val curSettings = dao.observeSettings().first().associate { it.key to it.value }
+
+            val report = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.mergePacket(
+                incoming = packet,
+                localVehicles = curVehicles,
+                localFamilyItems = curFamily,
+                localShifts = curShifts,
+                localSettings = curSettings,
+            )
+
+            report.mergedFamilyItems.forEach { dao.upsertFamilyItem(it) }
+            report.mergedShiftsToUpsert.forEach { dao.upsertShift(it) }
+
+            dao.getVehicleById("kia-2023")?.let { v ->
+                if (report.updatedKia2023Odometer > v.odometer) {
+                    dao.updateVehicle(v.copy(odometer = report.updatedKia2023Odometer))
+                }
+            }
+            dao.getVehicleById("kia-2016")?.let { v ->
+                if (report.updatedKia2016Odometer > v.odometer) {
+                    dao.updateVehicle(v.copy(odometer = report.updatedKia2016Odometer))
+                }
+            }
+
+            dao.upsertSetting(
+                SettingEntity(
+                    com.geist.commandcenter.data.CorridorErrandRadarEngine.SETTINGS_KEY_ERRANDS_JSON,
+                    com.geist.commandcenter.data.CorridorErrandRadarEngine.encodeErrandsJson(report.mergedCorridorErrands),
+                )
+            )
+            dao.upsertSetting(
+                SettingEntity(
+                    com.geist.commandcenter.data.BluetoothGpsTripEngine.SETTINGS_KEY_TRIPS_JSON,
+                    com.geist.commandcenter.data.BluetoothGpsTripEngine.encodeTripsJson(report.mergedGpsTrips),
+                )
+            )
+            for ((k, v) in report.mergedSafeSettings) {
+                dao.upsertSetting(SettingEntity(k, v))
+            }
+            val stamp = "${LocalDate.now()} ${LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))}"
+            dao.upsertSetting(
+                SettingEntity(
+                    com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SETTINGS_KEY_LAST_SYNC_STAMP,
+                    "$stamp · ${report.summaryLine}",
+                )
+            )
+
+            GeistCommandWidgetProvider.refreshAllWidgets(getApplication())
+            com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(getApplication())
+            scheduleAutoDriveBackup()
+
+            if (onResult != null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onResult(true, report.summaryLine)
+                }
+            }
+        }
+    }
+
+    /**
+     * v4.2.0: Syncs a completed or partial live Merit Badge counseling session straight into ScoutProgress.
+     */
+    fun recordRunnerSessionToScoutProgress(
+        record: com.geist.commandcenter.data.MbCounselingSessionRunRecord,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.observeScoutProgress().first()
+            val statusStr = if (record.outcomeStatus == "BLUE_CARD_COMPLETE") "Blue Card Ready" else "Counseling"
+            val nowMs = System.currentTimeMillis()
+            val scouts = record.scoutsList().ifEmpty { listOf("Scout Session (${record.dateIso})") }
+            for (rawEntry in scouts) {
+                val scoutName = rawEntry.substringBefore("(").trim().ifBlank { rawEntry.trim() }
+                val troop = if (rawEntry.contains("(")) {
+                    rawEntry.substringAfter("(").substringBefore(")").trim()
+                } else {
+                    "Frontier District"
+                }
+                val match = existing.firstOrNull {
+                    it.badgeId == record.badgeId && it.scoutName.equals(scoutName, ignoreCase = true)
+                }
+                val unionDone = ((match?.doneList().orEmpty()) + record.checkedList())
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .joinToString("||")
+                val upserted = ScoutProgressEntity(
+                    id = match?.id ?: UUID.randomUUID().toString(),
+                    badgeId = record.badgeId,
+                    scoutName = scoutName,
+                    troop = match?.troop?.ifBlank { troop } ?: troop,
+                    status = statusStr,
+                    prereqsDonePipe = unionDone,
+                    notes = listOfNotNull(
+                        record.counselorNotes.takeIf { it.isNotBlank() },
+                        "Session ${record.dateIso} (${record.format})",
+                    ).joinToString(" · "),
+                    updatedAt = nowMs,
+                )
+                dao.upsertScoutProgress(upserted)
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
 }
 
 private data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

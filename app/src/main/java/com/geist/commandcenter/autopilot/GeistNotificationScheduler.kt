@@ -489,6 +489,8 @@ class GeistAlarmReceiver : BroadcastReceiver() {
                         GeistNotificationScheduler.ACTION_CLOCK_IN -> {
                             if (dao.getActiveTimeEntry() == null) {
                                 val cid = intent?.getStringExtra("clinicId")?.ifBlank { "exeter" } ?: "exeter"
+                                val note = intent?.getStringExtra("punchNote")?.ifBlank { "Clocked in from Pixel Widget" }
+                                    ?: "Clocked in from Pixel Widget"
                                 val created = TimeEntryEntity(
                                     id = UUID.randomUUID().toString(),
                                     dateIso = LocalDate.now().toString(),
@@ -499,11 +501,15 @@ class GeistAlarmReceiver : BroadcastReceiver() {
                                     clockOutEpochMs = 0L,
                                     breakMinutes = 0,
                                     breakStartEpochMs = 0L,
-                                    notes = "Clocked in from Pixel Widget",
+                                    notes = note,
                                 )
                                 dao.upsertTimeEntry(created)
                                 val locName = if (cid == "admin") "Admin" else clinics[cid]?.name ?: cid
                                 GeistNotificationScheduler.syncActiveTimeClockNotification(context, created, locName)
+                            }
+                            runCatching {
+                                NotificationManagerCompat.from(context).cancel(19543)
+                                NotificationManagerCompat.from(context).cancel(19509)
                             }
                         }
                         GeistNotificationScheduler.ACTION_CLOCK_TOGGLE_BREAK -> {
@@ -539,6 +545,7 @@ class GeistAlarmReceiver : BroadcastReceiver() {
                                 dao.upsertTimeEntry(completed)
                                 GeistNotificationScheduler.syncActiveTimeClockNotification(context, null, "")
                             }
+                            runCatching { NotificationManagerCompat.from(context).cancel(19509) }
                         }
                     }
                     GeistCommandWidgetProvider.refreshAllWidgets(context)

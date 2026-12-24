@@ -535,6 +535,15 @@ fun TimeClockScreen(
             }
         }
 
+        // v4.2.0: GPS Clinic Arrival Auto-Clock-In / Clock-Out Prompt + Unified Shift-Mileage Linker
+        item {
+            GpsAutoClockInAndShiftMileageLinkerCard(
+                state = state,
+                viewModel = viewModel,
+                nowEpochMs = nowEpochMs,
+            )
+        }
+
         // =====================================================================
         // 2. WEEKLY / PAY-PERIOD HOURS & 40-HOUR OVERTIME TRACKER (PRIMARY)
         // =====================================================================

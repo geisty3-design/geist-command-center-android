@@ -1677,4 +1677,267 @@ class DomainLogicTest {
         val gpx = com.geist.commandcenter.data.BluetoothGpsTripEngine.exportTripGpx(morningTrip)
         assertTrue(gpx.contains("<trkpt lat=\"40.2637\""))
     }
+
+    @Test
+    fun version42CoCaptainSyncAutoClockWeatherCorridorMbRunnerAndGamePlanWork() {
+        val clinics = SeedData.clinics()
+        val badges = SeedData.meritBadges()
+        val vehicles = listOf(
+            com.geist.commandcenter.data.VehicleEntity(
+                id = "kia-2023",
+                name = "2023 Kia Soul",
+                owner = "Chad",
+                year = 2023,
+                odometer = 28500,
+                lastOilOdometer = 25000,
+                oilIntervalMiles = 5000,
+                lastTireOdometer = 25000,
+                tireIntervalMiles = 6000,
+                inspectionDue = "2027-05",
+                notes = "",
+            ),
+            com.geist.commandcenter.data.VehicleEntity(
+                id = "kia-2016",
+                name = "Alyssa's 2016 Kia Soul",
+                owner = "Alyssa",
+                year = 2016,
+                odometer = 94200,
+                lastOilOdometer = 91000,
+                oilIntervalMiles = 5000,
+                lastTireOdometer = 90000,
+                tireIntervalMiles = 6000,
+                inspectionDue = "2027-08",
+                notes = "",
+            ),
+        )
+
+        // 1. Co-Captain Two-Way Sync: privacy enforcement + conflict-free checkoff + max-odometer merge
+        val pixelFamily = listOf(
+            com.geist.commandcenter.data.FamilyItemEntity(
+                id = "fam-shared-1",
+                lane = "donna",
+                title = "Pick up Mom Rx in Pottstown",
+                subtag = "Errands",
+                dueDateIso = "2026-12-26",
+                completed = false,
+                notes = "",
+                createdAt = 1000L,
+            )
+        )
+        val alyssaIncomingFamily = listOf(
+            pixelFamily.first().copy(completed = true), // Alyssa checked it off on her iPhone 15 Plus!
+            com.geist.commandcenter.data.FamilyItemEntity(
+                id = "fam-alyssa-new",
+                lane = "aubree",
+                title = "Marching Band uniform dry cleaning",
+                subtag = "Band",
+                dueDateIso = "2026-12-27",
+                completed = false,
+                notes = "Ready after 3pm",
+                createdAt = 2000L,
+            ),
+        )
+        val alyssaErrand = com.geist.commandcenter.data.CorridorErrandItem(
+            id = "err-1",
+            forWho = "Mom (Donna)",
+            title = "Redner's grocery pickup",
+            storeOrStop = "Douglassville 422",
+            corridorId = com.geist.commandcenter.data.PaHighwayCorridor.US422_EAST.id,
+            completed = false,
+            createdAtMs = 3000L,
+        )
+        val alyssaSettings = mapOf(
+            com.geist.commandcenter.data.CorridorErrandRadarEngine.SETTINGS_KEY_ERRANDS_JSON to
+                com.geist.commandcenter.data.CorridorErrandRadarEngine.encodeErrandsJson(listOf(alyssaErrand)),
+            "aubreeAdvancementDonePipe" to "aubree-life-1||aubree-life-2",
+            "vaultPin" to "9999", // MUST BE STRIPPED FOR PRIVACY!
+            "dreambeansShelfJson" to "[{\"id\":\"secret\"}]", // MUST BE STRIPPED FOR PRIVACY!
+        )
+        val alyssaVehicles = vehicles.map {
+            if (it.id == "kia-2016") it.copy(odometer = it.odometer + 145) else it
+        }
+        val packet = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.buildPacket(
+            senderDevice = "alyssa-iphone15plus",
+            exportedAtIso = "2026-12-24T19:00:00Z",
+            vehicles = alyssaVehicles,
+            familyItems = alyssaIncomingFamily,
+            shifts = emptyList(),
+            settings = alyssaSettings,
+            compactForUrlLink = true,
+        )
+        assertFalse(packet.sharedSafeSettings.containsKey("vaultPin"))
+        assertFalse(packet.sharedSafeSettings.containsKey("dreambeansShelfJson"))
+
+        val deepUrl = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.buildAlyssaSyncDeepLinkUrl(packet)
+        assertTrue(deepUrl.contains("profile=alyssa&cocaptain_sync="))
+        val decoded = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.decodeFromShareInput(deepUrl)!!
+        val mergeReport = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.mergePacket(
+            incoming = decoded,
+            localVehicles = vehicles,
+            localFamilyItems = pixelFamily,
+            localShifts = emptyList(),
+            localSettings = mapOf("aubreeAdvancementDonePipe" to "aubree-life-1||aubree-life-3"),
+        )
+        assertEquals(2, mergeReport.mergedFamilyItems.size)
+        assertTrue(mergeReport.mergedFamilyItems.first { it.id == "fam-shared-1" }.completed)
+        assertEquals(1, mergeReport.mergedCorridorErrands.size)
+        val orig2016 = vehicles.first { it.id == "kia-2016" }.odometer
+        assertEquals(orig2016 + 145, mergeReport.updatedKia2016Odometer)
+        assertEquals(
+            setOf("aubree-life-1", "aubree-life-2", "aubree-life-3"),
+            mergeReport.mergedSafeSettings["aubreeAdvancementDonePipe"]!!.split("||").toSet(),
+        )
+
+        // 2. Apple Shortcuts iPhone 15 Plus Kia 2016 Bridge URLs
+        assertTrue(com.geist.commandcenter.data.AlyssaIphoneShortcutsBridge.AUTO_START_KIA_2016_URL.contains("autogps=start"))
+        assertTrue(com.geist.commandcenter.data.AlyssaIphoneShortcutsBridge.AUTO_STOP_KIA_2016_URL.contains("autogps=stop"))
+
+        // 3. GPS Clinic Arrival Auto-Clock-In Prompt (within 0.45 mi of Lancaster) + Shift-Mileage Linker
+        val lancCoords = com.geist.commandcenter.data.ClinicGeoRadar.coordForClinic("lancaster")
+        val sampleTrip = com.geist.commandcenter.data.GpsDriveTripRecord(
+            id = "gps-lanc-1",
+            dateIso = "2026-12-26",
+            vehicleId = "kia-2023",
+            triggerSource = "BLUETOOTH_AUTO",
+            bluetoothDeviceName = "2023 Kia Soul",
+            startEpochMs = 1_798_000_000_000L,
+            endEpochMs = 1_798_002_640_000L,
+            startLat = 40.2637,
+            startLon = -75.8041,
+            endLat = lancCoords.lat,
+            endLon = lancCoords.lon,
+            startPlaceLabel = "Birdsboro Home (19508)",
+            endPlaceLabel = "Derm Partners Lancaster",
+            matchedClinicId = "lancaster",
+            gpsMiles = 34.0,
+            durationMinutes = 44,
+            tripCategory = "WORK_CLINIC",
+            reimbursableMiles = 27.1,
+            reimbursementUsd = 20.60,
+            scoutingDeductibleUsd = 0.0,
+            odometerAppliedMiles = 34,
+            encodedPolyline = "40.2637,-75.8041;40.0548,-76.3578",
+        )
+        val prompt = com.geist.commandcenter.data.ClinicArrivalClockLinkerEngine.evaluateParkArrivalPrompt(
+            endLat = lancCoords.lat,
+            endLon = lancCoords.lon,
+            trip = sampleTrip,
+            clinics = clinics,
+            hasActiveTimeEntry = false,
+        )
+        assertTrue(prompt != null)
+        assertEquals("lancaster", prompt!!.clinicId)
+        assertTrue(prompt.headline.contains("21.96"))
+
+        // Suppressed when already clocked in!
+        val suppressed = com.geist.commandcenter.data.ClinicArrivalClockLinkerEngine.evaluateParkArrivalPrompt(
+            endLat = lancCoords.lat,
+            endLon = lancCoords.lon,
+            trip = sampleTrip,
+            clinics = clinics,
+            hasActiveTimeEntry = true,
+        )
+        assertEquals(null, suppressed)
+
+        val punch = com.geist.commandcenter.data.TimeEntryEntity(
+            id = "te-lanc-1",
+            dateIso = "2026-12-26",
+            clinicId = "lancaster",
+            clockInTime = "08:00",
+            clockOutTime = "16:30",
+            clockInEpochMs = 1_798_003_200_000L,
+            clockOutEpochMs = 1_798_003_200_000L + (8L * 3600_000L) + (30L * 60_000L),
+            breakMinutes = 30,
+            breakStartEpochMs = 0L,
+            notes = "Auto-linked GPS arrival",
+        )
+        val unified = com.geist.commandcenter.data.ClinicArrivalClockLinkerEngine.buildUnifiedShiftMileageSummaries(
+            timeEntries = listOf(punch),
+            gpsTrips = listOf(sampleTrip),
+            clinics = clinics,
+        )
+        assertEquals(1, unified.size)
+        assertEquals(8.0, unified.first().workedHours, 0.01)
+        assertEquals(8.0 * 21.96 + 20.60, unified.first().combinedDayValueUsd, 0.05)
+
+        // 4. PA Road Weather Buffer (+20m Snow & Ice) + Learned GPS Drive Time (44m real vs baseline)
+        val lancClinic = clinics.first { it.id == "lancaster" }
+        val learnedProfile = com.geist.commandcenter.data.LearnedCommuteAndWeatherEngine.computeSmartCommute(
+            clinic = lancClinic,
+            shiftStartHhMm = "08:00",
+            shiftPrepBufferMinutes = 16,
+            weatherMode = com.geist.commandcenter.data.PaRoadConditionMode.SNOW_ICE,
+            gpsTrips = listOf(sampleTrip),
+        )
+        assertEquals(44, learnedProfile.learnedAvgMinutes)
+        // 44m learned + 20m snow/ice + 16m prep = 80m before 08:00 -> 06:40!
+        assertEquals("06:40", learnedProfile.recommendedLeaveByHhMm)
+
+        // 5. Corridor-Smart On-the-Way-Home Errand Radar
+        assertEquals(
+            com.geist.commandcenter.data.PaHighwayCorridor.US422_EAST,
+            com.geist.commandcenter.data.CorridorErrandRadarEngine.corridorForClinic("pottstown"),
+        )
+        assertEquals(
+            com.geist.commandcenter.data.PaHighwayCorridor.US222_SOUTH_TURNPIKE,
+            com.geist.commandcenter.data.CorridorErrandRadarEngine.corridorForClinic("lancaster"),
+        )
+        val matchedPottstown = com.geist.commandcenter.data.CorridorErrandRadarEngine.matchOnRouteErrandsForClinic(
+            activeClinicId = "pottstown",
+            corridorErrands = listOf(alyssaErrand),
+            familyItems = pixelFamily,
+        )
+        assertEquals(2, matchedPottstown.size) // Both Douglassville 422 errand + Mom Pottstown Rx!
+
+        // 6. Live Merit Badge Counseling Session Runner (all 18 badges have 4+ checkpoints)
+        assertEquals(18, badges.size)
+        badges.forEach { b ->
+            val cps = com.geist.commandcenter.data.MeritBadgeSessionRunnerEngine.checkpointsForBadge(b)
+            assertTrue("Expected checkpoints for ${b.id}", cps.size >= 4)
+        }
+        val aiBadge = badges.first { it.id == "artificial-intelligence" }
+        val aiCps = com.geist.commandcenter.data.MeritBadgeSessionRunnerEngine.checkpointsForBadge(aiBadge)
+        val runRec = com.geist.commandcenter.data.MbCounselingSessionRunRecord(
+            id = "run-1",
+            dateIso = "2026-12-26",
+            badgeId = aiBadge.id,
+            badgeName = aiBadge.name,
+            format = "In-Person",
+            scoutsRosterPipe = "Liam K. (Troop 537)||Noah R. (Troop 537)",
+            checkedCheckpointsPipe = aiCps.joinToString("||"),
+            outcomeStatus = "BLUE_CARD_COMPLETE",
+            counselorNotes = "Great ethics discussion",
+        )
+        val chairReport = com.geist.commandcenter.data.MeritBadgeSessionRunnerEngine.buildAdvancementChairExportSummary(runRec)
+        assertTrue(chairReport.contains("Artificial Intelligence"))
+        assertTrue(chairReport.contains("BLUE CARD"))
+
+        // 7. 1-Tap Family Game Plan SMS Formatter
+        val pottstownShift = com.geist.commandcenter.data.ShiftEntity(
+            id = "sh-pott",
+            dateIso = "2026-12-26",
+            clinicId = "pottstown",
+            startTime = "08:00",
+            endTime = "16:30",
+            bufferMinutes = 15,
+            vehicleId = "kia-2023",
+            roundTripMiles = 26.0,
+            leaveBy = "07:20",
+            mileageApplied = false,
+            notes = "",
+        )
+        val alyssaSms = com.geist.commandcenter.data.DailyGamePlanSmsEngine.buildDigestText(
+            recipient = com.geist.commandcenter.data.GamePlanRecipient.ALYSSA,
+            dateIso = "2026-12-26",
+            clinics = clinics,
+            shifts = listOf(pottstownShift),
+            familyItems = pixelFamily,
+            mbSessions = emptyList(),
+            phillyTeams = emptyList(),
+            settings = alyssaSettings,
+        )
+        assertTrue(alyssaSms.contains("Pottstown"))
+        assertTrue(alyssaSms.contains("On my route home"))
+    }
 }
+

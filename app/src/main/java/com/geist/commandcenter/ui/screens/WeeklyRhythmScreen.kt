@@ -1520,6 +1520,22 @@ fun WeeklyRhythmScreen(
             }
         }
 
+        // v4.2.0: 1-Tap Text Today's Game Plan + Nightstand StandBy View
+        item {
+            DailyGamePlanSmsAndNightstandCard(
+                state = state,
+                dateIso = selectedDate.toString(),
+            )
+        }
+
+        // v4.2.0: Live Merit Badge Counseling Session Runner (For All 18 Counseled Badges)
+        item {
+            MeritBadgeCounselingSessionRunnerCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // =====================================================================
         // 4. MY 18 MERIT BADGES & SCOUT PROGRESS (EMBROIDERED PATCH MEDALLIONS)
         // =====================================================================
