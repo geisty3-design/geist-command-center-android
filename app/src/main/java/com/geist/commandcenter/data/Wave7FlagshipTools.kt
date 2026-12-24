@@ -365,6 +365,8 @@ data class BiweeklyPayAuditSummary(
     val expectedMileagePayoutUsd: Double,
     val expectedTotalCombinedUsd: Double,
     val isMarkedPaid: Boolean,
+    val paidLeaveHours: Double = 0.0,
+    val paidLeaveWagesUsd: Double = 0.0,
 )
 
 object BiweeklyPayAuditEngine {
@@ -416,7 +418,12 @@ object BiweeklyPayAuditEngine {
         val (r2, o2) = TimeClockMath.splitRegularAndOvertimeHours(TimeClockMath.decimalHours(wk2Sec))
         val regHrs = round2(r1 + r2)
         val otHrs = round2(o1 + o2)
-        val grossWages = round2((regHrs * rate) + (otHrs * rate * 1.5))
+
+        // Wave 10.1: FLSA non-worked Holiday / PTO / Sick hours pay straight-time ($21.96/hr) and NEVER trigger 1.5x OT
+        val leaveEntries = PaidLeaveLedgerEngine.parseEntries(settings[PaidLeaveLedgerEngine.SETTINGS_KEY_ENTRIES_JSON])
+        val leaveSummary = PaidLeaveLedgerEngine.summarizeWindow(leaveEntries, startIso, endIso, rate)
+
+        val grossWages = round2((regHrs * rate) + (otHrs * rate * 1.5) + leaveSummary.straightTimePayUsd)
 
         val reimbSummary = ReimbursementLedgerEngine.summarizeScope(
             shifts = shifts,
@@ -438,6 +445,8 @@ object BiweeklyPayAuditEngine {
             expectedMileagePayoutUsd = reimbSummary.totalPayoutUsd,
             expectedTotalCombinedUsd = round2(grossWages + reimbSummary.totalPayoutUsd),
             isMarkedPaid = periodKey in paidIds,
+            paidLeaveHours = leaveSummary.totalPaidLeaveHours,
+            paidLeaveWagesUsd = leaveSummary.straightTimePayUsd,
         )
     }
 

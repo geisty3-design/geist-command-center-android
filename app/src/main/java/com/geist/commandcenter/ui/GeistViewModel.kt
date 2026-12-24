@@ -3513,6 +3513,132 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }
+
+    // =========================================================================
+    // Wave 10.2 (v3.5.0): "Drive-Home Brain Dump" Smart Router Atomic Executor
+    // =========================================================================
+
+    fun applyRoutedBrainDumpActions(
+        actions: List<com.geist.commandcenter.data.RoutedBrainDumpAction>,
+        dateIso: String = LocalDate.now().toString(),
+        onComplete: ((Int) -> Unit)? = null,
+    ) {
+        if (actions.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val nowMs = System.currentTimeMillis()
+            val playbooksMap = dao.observeClinicPlaybooks().first().associateBy { it.clinicId }.toMutableMap()
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val shelfList = com.geist.commandcenter.data.DreambeansPixelJournalBridge
+                .parseShelfJson(settingsMap[com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON])
+                .toMutableList()
+            var shelfDirty = false
+
+            fun appendLineClean(cur: String, add: String): String {
+                val trimmedAdd = add.trim()
+                if (trimmedAdd.isBlank()) return cur
+                return if (cur.isBlank()) trimmedAdd else if (cur.contains(trimmedAdd)) cur else "$cur\n$trimmedAdd"
+            }
+
+            for (act in actions) {
+                when (act.kind) {
+                    com.geist.commandcenter.data.RoutedActionKind.CLINIC_PLAYBOOK -> {
+                        val cid = act.targetKey.ifBlank { "exeter" }
+                        val existingPb = playbooksMap[cid] ?: ClinicPlaybookEntity(
+                            clinicId = cid,
+                            doorCodes = "",
+                            parkingNote = "",
+                            providerPrefs = "",
+                            wifiInfo = "",
+                            lunchSpot = "",
+                            notes = "",
+                            updatedAt = nowMs,
+                        )
+                        val updatedPb = when (act.secondaryField) {
+                            "doorCodes" -> existingPb.copy(doorCodes = appendLineClean(existingPb.doorCodes, act.detailText), updatedAt = nowMs)
+                            "parkingNote" -> existingPb.copy(parkingNote = appendLineClean(existingPb.parkingNote, act.detailText), updatedAt = nowMs)
+                            "wifiInfo" -> existingPb.copy(wifiInfo = appendLineClean(existingPb.wifiInfo, act.detailText), updatedAt = nowMs)
+                            "lunchSpot" -> existingPb.copy(lunchSpot = appendLineClean(existingPb.lunchSpot, act.detailText), updatedAt = nowMs)
+                            "providerPrefs" -> existingPb.copy(providerPrefs = appendLineClean(existingPb.providerPrefs, act.detailText), updatedAt = nowMs)
+                            else -> existingPb.copy(notes = appendLineClean(existingPb.notes, act.detailText), updatedAt = nowMs)
+                        }
+                        playbooksMap[cid] = updatedPb
+                        dao.upsertClinicPlaybook(updatedPb)
+                    }
+
+                    com.geist.commandcenter.data.RoutedActionKind.FAMILY_ITEM -> {
+                        dao.upsertFamilyItem(
+                            FamilyItemEntity(
+                                id = UUID.randomUUID().toString(),
+                                lane = act.targetKey.ifBlank { "alyssa" },
+                                title = act.summaryTitle.ifBlank { act.detailText.take(72) },
+                                subtag = "Brain Dump",
+                                dueDateIso = "",
+                                completed = false,
+                                notes = if (act.detailText.length > act.summaryTitle.length) act.detailText else "",
+                                createdAt = nowMs,
+                            )
+                        )
+                    }
+
+                    com.geist.commandcenter.data.RoutedActionKind.ANCHOR_PROMPT -> {
+                        val parts = act.targetKey.split(":")
+                        val mode = parts.getOrNull(0)?.takeIf { it == "morning" || it == "evening" } ?: "evening"
+                        val slot = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 5) ?: 1
+                        val existing = dao.getJournalEntry(dateIso, mode)
+                        val base = existing ?: JournalEntryEntity(
+                            id = UUID.randomUUID().toString(),
+                            entryDateIso = dateIso,
+                            mode = mode,
+                            prompt1 = "",
+                            prompt2 = "",
+                            prompt3 = "",
+                            prompt4 = "",
+                            prompt5 = "",
+                            updatedAt = nowMs,
+                        )
+                        val nextEntry = when (slot) {
+                            1 -> base.copy(prompt1 = appendLineClean(base.prompt1, act.detailText), updatedAt = nowMs)
+                            2 -> base.copy(prompt2 = appendLineClean(base.prompt2, act.detailText), updatedAt = nowMs)
+                            3 -> base.copy(prompt3 = appendLineClean(base.prompt3, act.detailText), updatedAt = nowMs)
+                            4 -> base.copy(prompt4 = appendLineClean(base.prompt4, act.detailText), updatedAt = nowMs)
+                            else -> base.copy(prompt5 = appendLineClean(base.prompt5, act.detailText), updatedAt = nowMs)
+                        }
+                        dao.upsertJournalEntry(nextEntry)
+                    }
+
+                    com.geist.commandcenter.data.RoutedActionKind.SCOUTING_NOTE -> {
+                        shelfList.add(
+                            0,
+                            com.geist.commandcenter.data.DreambeansIdeaItem(
+                                id = UUID.randomUUID().toString(),
+                                dateIso = dateIso,
+                                title = act.summaryTitle.ifBlank { "Scouting Note" },
+                                body = act.detailText,
+                                source = "Brain Dump",
+                                categoryTag = "Scouting",
+                            )
+                        )
+                        shelfDirty = true
+                    }
+                }
+            }
+
+            if (shelfDirty) {
+                dao.upsertSetting(
+                    SettingEntity(
+                        com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON,
+                        com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(shelfList),
+                    )
+                )
+            }
+            scheduleAutoDriveBackup()
+            if (onComplete != null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onComplete(actions.size)
+                }
+            }
+        }
+    }
 }
 
 private data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

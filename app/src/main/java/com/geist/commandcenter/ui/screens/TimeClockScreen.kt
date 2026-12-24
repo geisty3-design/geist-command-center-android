@@ -750,6 +750,14 @@ fun TimeClockScreen(
             )
         }
 
+        // Wave 10.1: PTO, Holiday Pay & Sick-Time Ledger (FLSA-Exact @ $21.96/hr straight-time)
+        item {
+            PaidLeaveAndPtoBankCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
         item {
             BiweeklyPayAndMileageAuditCard(
@@ -761,6 +769,14 @@ fun TimeClockScreen(
         // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
         item {
             PaystubExpectedVsDepositedCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 10.3: Travel CCMA Derm Tray & Clinical Pocket Reference (Offline, Zero PHI)
+        item {
+            DermClinicalPocketReferenceCard(
                 state = state,
                 viewModel = viewModel,
             )

@@ -263,6 +263,31 @@ fun FamilyHubScreen(
             }
         }
 
+        // Wave 10.4: Chase's Visual Scouting Rank Advancement Board (Scout -> Eagle)
+        if (laneFilter == "all" || laneFilter == "chase" ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
+        ) {
+            item {
+                ChaseScoutingRankBoardCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+        }
+
+        // Wave 10.5: BICYFL & Ballfield Season Game Vault + 1-Tap Family Recap Sharer
+        if (laneFilter in setOf("all", "football", "chase", "aubree") ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE ||
+            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE
+        ) {
+            item {
+                SidelineSeasonGameVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+        }
+
         // Wave 6: Offline Outdoor Activity Locker (Camping Nights, Trail Miles & Service Hours for Aubree & Chase)
         if (laneFilter == "all" || laneFilter == "aubree" || laneFilter == "chase" ||
             activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||

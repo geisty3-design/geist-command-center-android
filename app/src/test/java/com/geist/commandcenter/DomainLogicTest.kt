@@ -1166,4 +1166,132 @@ class DomainLogicTest {
         assertEquals("Finished Mohs clinic right on time", dec22.prompt1)
         assertEquals("Set scrubs out tonight", dec22.prompt5)
     }
+
+    @Test
+    fun wave10FlsaPtoBrainDumpDermRefChaseBoardGameVaultDossierAndStepsWork() {
+        val clinics = SeedData.clinics()
+
+        // 1. Wave 10.1: FLSA Paid Leave (34h worked + 8h Christmas Holiday = 42h total @ straight-time $21.96/hr = $922.32, 0.00h false OT!)
+        val christmasLeave = listOf(
+            com.geist.commandcenter.data.PaidLeaveEntry(
+                id = "pl-xmas",
+                dateIso = "2026-12-25",
+                leaveType = "HOLIDAY",
+                hours = 8.0,
+                notes = "Christmas Day Holiday",
+            ),
+            com.geist.commandcenter.data.PaidLeaveEntry(
+                id = "pl-pto1",
+                dateIso = "2026-12-26",
+                leaveType = "PTO",
+                hours = 4.0,
+                notes = "Half-day PTO",
+            ),
+        )
+        val encodedLeave = com.geist.commandcenter.data.PaidLeaveLedgerEngine.encodeEntries(christmasLeave)
+        val decodedLeave = com.geist.commandcenter.data.PaidLeaveLedgerEngine.parseEntries(encodedLeave)
+        assertEquals(2, decodedLeave.size)
+
+        val worked34h = listOf(
+            com.geist.commandcenter.data.TimeEntryEntity("t1", "2026-12-21", "exeter", "08:00", "17:00", 0L, 0L, 30, 0L, ""), // 8.5h
+            com.geist.commandcenter.data.TimeEntryEntity("t2", "2026-12-22", "exeter", "08:00", "17:00", 0L, 0L, 30, 0L, ""), // 8.5h
+            com.geist.commandcenter.data.TimeEntryEntity("t3", "2026-12-23", "exeter", "08:00", "17:00", 0L, 0L, 30, 0L, ""), // 8.5h
+            com.geist.commandcenter.data.TimeEntryEntity("t4", "2026-12-24", "exeter", "08:00", "17:00", 0L, 0L, 30, 0L, ""), // 8.5h
+        ) // 34.0h worked in week of Dec 21..27 + 12.0h paid leave (8h Holiday + 4h PTO) = 46.0h compensated, 0.0h OT!
+        val settingsWithLeave = mapOf(
+            "paidLeaveEntriesJson" to encodedLeave,
+            "ptoStartingBankHours" to "40.0",
+            "scoutingTaxTripsJson" to "[{\"id\":\"st1\",\"dateIso\":\"2026-12-10\",\"roundTripMiles\":50.0}]",
+        )
+        val periods = com.geist.commandcenter.data.BiweeklyPayAuditEngine.evaluateCurrentAndPreviousPeriod(
+            timeEntries = worked34h,
+            shifts = emptyList(),
+            settings = settingsWithLeave,
+            today = java.time.LocalDate.of(2026, 12, 25),
+        )
+        val currentPeriod = periods.first()
+        assertEquals(34.0, currentPeriod.regularHours, 0.01)
+        assertEquals(0.0, currentPeriod.overtimeHours, 0.01) // Zero false overtime!
+        assertEquals(12.0, currentPeriod.paidLeaveHours, 0.01)
+        // 46.0h * $21.96 = $1,010.16
+        assertEquals(1010.16, currentPeriod.expectedGrossWagesUsd, 0.01)
+
+        val bank = com.geist.commandcenter.data.PaidLeaveLedgerEngine.computeBankStatus(decodedLeave, settingsWithLeave, 2026)
+        assertEquals(36.0, bank.remainingPtoHours, 0.01) // 40h bank - 4h PTO (Holiday does not drain PTO bank!)
+        assertEquals(8.0, bank.usedHolidayHoursYtd, 0.01)
+
+        // 2. Wave 10.2: Drive-Home Brain Dump Smart Router splits 4 topics across all 4 modules (preserving "Dr. Miller"!)
+        val brainDump = "Lancaster Dr. Miller prefers 4-0 nylon and size 7.5 gloves; Pick up Mom's prescription on Route 422; Troop 595 Blue Card follow-up for First Aid; Grateful for smooth commute home tonight"
+        val routed = com.geist.commandcenter.data.BrainDumpSmartRouterEngine.parseTranscript(brainDump, clinics, "exeter")
+        assertEquals(4, routed.size)
+        assertEquals(com.geist.commandcenter.data.RoutedActionKind.CLINIC_PLAYBOOK, routed[0].kind)
+        assertEquals("lancaster", routed[0].targetKey)
+        assertEquals("providerPrefs", routed[0].secondaryField)
+        assertEquals(com.geist.commandcenter.data.RoutedActionKind.FAMILY_ITEM, routed[1].kind)
+        assertEquals("donna", routed[1].targetKey)
+        assertEquals(com.geist.commandcenter.data.RoutedActionKind.SCOUTING_NOTE, routed[2].kind)
+        assertEquals(com.geist.commandcenter.data.RoutedActionKind.ANCHOR_PROMPT, routed[3].kind)
+        assertEquals("evening:4", routed[3].targetKey)
+
+        // 3. Wave 10.3: Derm Clinical Pocket Catalog (7 trays + DIF Michel's safety warning + custom item codec)
+        assertEquals(7, com.geist.commandcenter.data.DermClinicalPocketCatalog.TRAYS.size)
+        assertTrue(com.geist.commandcenter.data.DermClinicalPocketCatalog.SPECIMEN_MEDIA_GUIDE.any { it.primaryValue.contains("Michel's") })
+        val customTrayJson = com.geist.commandcenter.data.DermClinicalPocketCatalog.encodeCustomItems(
+            listOf(com.geist.commandcenter.data.DermCustomTrayItem("mohs", "Keep Marcaine 0.5% ready for stage 2+"))
+        )
+        assertEquals(1, com.geist.commandcenter.data.DermClinicalPocketCatalog.parseCustomItems(customTrayJson).size)
+
+        // 4. Wave 10.4: Chase Rank Board starts clean at 0 and tracks rank progression
+        val cleanChase = com.geist.commandcenter.data.ChaseRankBoardEngine.parseState(null)
+        assertTrue(cleanChase.completedKeys.isEmpty())
+        assertEquals(0, cleanChase.campingNights)
+        val scoutKeys = com.geist.commandcenter.data.ChaseRankBoardEngine.RANKS.first().milestones.map { it.key }.toSet()
+        val encodedChase = com.geist.commandcenter.data.ChaseRankBoardEngine.encodeState(
+            cleanChase.copy(completedKeys = scoutKeys, campingNights = 3, hikingMiles = 5.5, serviceHours = 2.0)
+        )
+        val decodedChase = com.geist.commandcenter.data.ChaseRankBoardEngine.parseState(encodedChase)
+        assertEquals("Scout" to "Tenderfoot", com.geist.commandcenter.data.ChaseRankBoardEngine.currentAndNextRank(decodedChase))
+        assertEquals(3, decodedChase.campingNights)
+
+        // 5. Wave 10.5: Sideline Season Game Vault starts empty & computes W-L-T + share recap
+        assertTrue(com.geist.commandcenter.data.SidelineGameVaultEngine.parseGames(null).isEmpty())
+        val games = listOf(
+            com.geist.commandcenter.data.SidelineGameRecord("g1", "2026-10-10", "BICYFL Football", "Birdsboro", "Exeter", 21, 14, "Goal-line stand Q4"),
+            com.geist.commandcenter.data.SidelineGameRecord("g2", "2026-10-17", "BICYFL Football", "Birdsboro", "Daniel Boone", 28, 7, "2 rushing TDs"),
+        )
+        val gamesJson = com.geist.commandcenter.data.SidelineGameVaultEngine.encodeGames(games)
+        val parsedGames = com.geist.commandcenter.data.SidelineGameVaultEngine.parseGames(gamesJson)
+        val rec = com.geist.commandcenter.data.SidelineGameVaultEngine.computeRecord(parsedGames, "BICYFL Football")
+        assertEquals("2-0", rec.recordLabel)
+        assertTrue(com.geist.commandcenter.data.SidelineGameVaultEngine.buildFamilyShareRecap(parsedGames.first(), rec).contains("Season Record: 2-0"))
+
+        // 6. Wave 10.6 & 10.7: Annual Command Dossier + Step/Miles engine
+        val stepsJson = com.geist.commandcenter.data.WellnessAndFitnessTimerEngine.encodeStepEntries(
+            listOf(com.geist.commandcenter.data.DailyStepEntry("s1", "2026-12-24", 10750, "Clinic Floor"))
+        )
+        assertEquals(5.0, com.geist.commandcenter.data.WellnessAndFitnessTimerEngine.stepsToMiles(10750), 0.01)
+
+        val dossier = com.geist.commandcenter.data.AnnualCommandDossierEngine.buildAnnualDossier(
+            year = 2026,
+            shifts = emptyList(),
+            clinics = clinics,
+            timeEntries = worked34h,
+            serviceLogs = emptyList(),
+            scoutProgress = emptyList(),
+            mbSessions = emptyList(),
+            commissionerLogs = emptyList(),
+            journalEntries = emptyList(),
+            settings = settingsWithLeave + mapOf(
+                com.geist.commandcenter.data.SidelineGameVaultEngine.SETTINGS_KEY_GAMES_JSON to gamesJson,
+                com.geist.commandcenter.data.WellnessAndFitnessTimerEngine.SETTINGS_KEY_STEPS_JSON to stepsJson,
+            ),
+        )
+        assertEquals(34.0, dossier.workedHours, 0.01)
+        assertEquals(12.0, dossier.paidLeaveHours, 0.01)
+        assertEquals(46.0, dossier.totalCompensatedHours, 0.01)
+        assertEquals(1010.16, dossier.estimatedAnnualGrossWagesUsd, 0.01)
+        assertEquals(7.00, dossier.scoutingCharitableDeductionUsd, 0.01) // 50.0 mi * $0.14/mi = $7.00
+        assertEquals(2, dossier.seasonGamesLoggedCount)
+        assertEquals(10750L, dossier.totalLoggedSteps)
+    }
 }

@@ -199,7 +199,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v3.4.0)",
+                    text = "Geist Watch Companion (v3.5.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1153,52 +1153,93 @@ private fun WatchSidelineDeck(
             }
         }
 
-        // Save Recap to Phone + Reset Row
+        // Save Recap to Phone + Archive Final + Reset Row (Wave 10.5)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = WatchGold,
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                            WatchLocalStore.beamSidelineRecapToPhone(context) { msg ->
-                                feedbackMsg = msg
-                            }
-                        },
+            val vaultPrefs = remember(context) {
+                context.applicationContext.getSharedPreferences("geist_watch_game_vault", android.content.Context.MODE_PRIVATE)
+            }
+            var archivedPipe by remember {
+                mutableStateOf(vaultPrefs.getString("archived_games_pipe", "").orEmpty())
+            }
+            val archivedLines = remember(archivedPipe) {
+                archivedPipe.split("||").filter { it.isNotBlank() }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "Save to Phone",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = WatchInkDark,
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = WatchGold,
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                val stamp = java.time.LocalDate.now().toString().takeLast(5)
+                                val line = if (sideline.sportMode == "bicyfl") {
+                                    "🏈 $stamp BICYFL ${sideline.homeScore}-${sideline.awayScore}"
+                                } else {
+                                    "⚾ $stamp ${sideline.playerLane.uppercase(Locale.US)} ${sideline.ourRuns}-${sideline.oppRuns}"
+                                }
+                                val nextList = (listOf(line) + archivedLines).take(5)
+                                val encoded = nextList.joinToString("||")
+                                vaultPrefs.edit().putString("archived_games_pipe", encoded).apply()
+                                archivedPipe = encoded
+                                WatchLocalStore.beamSidelineRecapToPhone(context) { msg ->
+                                    feedbackMsg = "Archived & $msg"
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Archive & Beam",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WatchInkDark,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = WatchSlateSurface,
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                feedbackMsg = ""
+                                WatchLocalStore.updateSideline(context) { cur ->
+                                    WatchSidelineState(sportMode = cur.sportMode, playerLane = cur.playerLane)
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("Reset", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WatchTextMuted)
+                        }
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = WatchSlateSurface,
-                    modifier = Modifier
-                        .weight(0.8f)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            feedbackMsg = ""
-                            WatchLocalStore.updateSideline(context) { cur ->
-                                WatchSidelineState(sportMode = cur.sportMode, playerLane = cur.playerLane)
-                            }
-                        },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("Reset", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = WatchTextMuted)
+
+                if (archivedLines.isNotEmpty()) {
+                    WatchCard(bgColor = WatchSlateSurface) {
+                        Text(
+                            text = "SEASON VAULT (${archivedLines.size})",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGold,
+                        )
+                        archivedLines.take(3).forEach { entry ->
+                            Text(
+                                text = entry,
+                                fontSize = 10.sp,
+                                color = WatchTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -1574,6 +1615,24 @@ private fun WatchScoutCampDeck(
         mutableStateOf(prefs.getFloat("${scoutKey}_svc", 0f))
     }
 
+    // Wave 10.7: 60-Second Personal Fitness & Athletics Benchmark Wrist Timer
+    var fitRunning by remember { mutableStateOf(false) }
+    var fitSecondsLeft by remember { mutableStateOf(60) }
+    var fitReps by remember { mutableStateOf(0) }
+
+    LaunchedEffect(fitRunning) {
+        while (fitRunning) {
+            kotlinx.coroutines.delay(1000L)
+            if (fitSecondsLeft > 1) {
+                fitSecondsLeft -= 1
+            } else {
+                fitSecondsLeft = 0
+                fitRunning = false
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            }
+        }
+    }
+
     RotaryWatchLazyColumn(isActivePage = isActivePage) {
         item {
             Row(
@@ -1696,6 +1755,69 @@ private fun WatchScoutCampDeck(
                 )
             }
         }
+
+        // Wave 10.7: 60s Personal Fitness & Athletics Benchmark Timer on Wrist
+        item {
+            WatchCard(bgColor = WatchSlateSurface) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "60s FITNESS TEST",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGold,
+                    )
+                    Text(
+                        text = "${fitSecondsLeft}s · $fitReps reps",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchTextPrimary,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    WatchScoreChip(
+                        label = if (fitRunning) "Pause" else "Start",
+                        bg = WatchGold,
+                        textColor = WatchInkDark,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            if (!fitRunning && fitSecondsLeft == 0) fitSecondsLeft = 60
+                            fitRunning = !fitRunning
+                        },
+                    )
+                    WatchScoreChip(
+                        label = "+1 Rep",
+                        bg = WatchEmerald,
+                        textColor = WatchInkDark,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            fitReps += 1
+                        },
+                    )
+                    WatchScoreChip(
+                        label = "Clr",
+                        bg = WatchForestSurface,
+                        textColor = WatchTextMuted,
+                        modifier = Modifier.weight(0.7f),
+                        onClick = {
+                            fitRunning = false
+                            fitSecondsLeft = 60
+                            fitReps = 0
+                        },
+                    )
+                }
+            }
+        }
     }
 }
+
 

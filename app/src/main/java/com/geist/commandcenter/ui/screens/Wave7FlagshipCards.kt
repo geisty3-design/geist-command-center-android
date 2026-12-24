@@ -607,8 +607,9 @@ fun BiweeklyPayAndMileageAuditCard(
             )
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val leaveTag = if (active.paidLeaveHours > 0.0) " + ${active.paidLeaveHours}h Leave" else ""
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Gross Wages (${active.regularHours}h + ${active.overtimeHours}h OT)", style = MaterialTheme.typography.labelSmall)
+                    Text("Gross Wages (${active.regularHours}h + ${active.overtimeHours}h OT$leaveTag)", style = MaterialTheme.typography.labelSmall)
                     Text(CommuteMath.formatUsd(active.expectedGrossWagesUsd), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

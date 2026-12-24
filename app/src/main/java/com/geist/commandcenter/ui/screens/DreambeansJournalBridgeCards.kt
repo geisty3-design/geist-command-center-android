@@ -874,6 +874,38 @@ fun IncomingDreambeansJournalShareSheet(
                 Text("☕ Save to Dreambeans Brew Shelf", fontWeight = FontWeight.Bold)
             }
 
+            // 3B. Wave 10.2: Auto-Split Multi-Topic Transcript (Pixel Recorder / Voice Memo -> 4 Modules)
+            val splitActions = remember(bodyText) {
+                com.geist.commandcenter.data.BrainDumpSmartRouterEngine.parseTranscript(
+                    rawTranscript = bodyText,
+                    clinics = emptyList(),
+                    defaultClinicId = "exeter",
+                )
+            }
+            if (splitActions.size >= 2) {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.applyRoutedBrainDumpActions(
+                            actions = splitActions,
+                            dateIso = todayIso,
+                        ) { count ->
+                            Toast.makeText(
+                                context,
+                                "Smart-routed $count topics across Playbook, Family, Scouting & Anchor!",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        onDismiss()
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                ) {
+                    Text("⚡ Smart-Split ${splitActions.size} Topics Across App", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             // 4. Route to Family & Support Hub Lane

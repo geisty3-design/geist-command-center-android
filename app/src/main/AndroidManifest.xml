@@ -30,14 +30,18 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- Package visibility to detect and one-tap launch Dreambeans, Pixel Journal, Diamond Scorekeeper & Google Maps -->
+    <!-- Package visibility to detect and one-tap launch Dreambeans, Pixel Journal, Pixel Recorder, Diamond Scorekeeper & Google Maps -->
     <queries>
         <package android:name="com.google.android.apps.labs.lotus" />
         <package android:name="com.google.android.apps.pixel.aurelius" />
+        <package android:name="com.google.android.apps.recorder" />
         <package android:name="com.chadgeist.diamondscorekeeper" />
         <package android:name="com.google.android.apps.maps" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 

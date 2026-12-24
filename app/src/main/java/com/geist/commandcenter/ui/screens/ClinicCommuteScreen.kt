@@ -936,6 +936,22 @@ fun ClinicCommuteScreen(
             )
         }
 
+        // Wave 10.3: Travel CCMA Derm Tray & Clinical Pocket Reference (Offline, Zero PHI)
+        item {
+            DermClinicalPocketReferenceCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 10.1: PTO, Holiday Pay & Sick-Time Ledger (FLSA-Exact @ $21.96/hr straight-time)
+        item {
+            PaidLeaveAndPtoBankCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
         item {
             BiweeklyPayAndMileageAuditCard(
@@ -958,6 +974,11 @@ fun ClinicCommuteScreen(
                 state = state,
                 viewModel = viewModel,
             )
+        }
+
+        // Wave 10.6: Year-End Tax & Annual Command Dossier PDF ("Command Center Wrapped")
+        item {
+            AnnualCommandDossierCard(state = state)
         }
 
         // Visual Kia Soul Oil & Tire Arc Gauges + Wave 7.6 Payout vs Real Car Cost Gauge

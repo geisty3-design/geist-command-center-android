@@ -433,6 +433,187 @@ object GeistPdfExporter {
         return outFile
     }
 
+    /**
+     * 3. Wave 10.6: Year-End Tax & Annual Dossier PDF ("Command Center Wrapped")
+     * Consolidates CCMA Work Hours ($21.96/hr + FLSA OT + Paid Leave), $0.76/mi Work Mileage & Kia Souls,
+     * $0.14/mi Scouting America IRS Charitable Volunteer Mileage, and Frontier District / Family / Anchor stats.
+     */
+    fun exportAnnualCommandDossierPdf(
+        context: Context,
+        dossier: com.geist.commandcenter.data.AnnualCommandDossierSummary,
+        vehicles: List<VehicleEntity>,
+    ): File {
+        val doc = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create()
+        val page = doc.startPage(pageInfo)
+        val c = page.canvas
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 18.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F3CE7A")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_FOREST
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bigStatPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_FOREST
+            textSize = 17f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyBoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 9.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 8.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+            color = COLOR_BORDER
+        }
+
+        // Top Eagle Patrol / Wood Badge Header Banner
+        fillPaint.color = COLOR_FOREST
+        c.drawRoundRect(RectF(MARGIN, 32f, PAGE_W - MARGIN, 110f), 12f, 12f, fillPaint)
+        c.drawText("GEIST COMMAND CENTER · BIRDSBORO, PA (19508)", MARGIN + 18f, 54f, subHeaderPaint)
+        c.drawText("${dossier.year} Annual Tax, Mileage & Command Dossier", MARGIN + 18f, 77f, titlePaint)
+        c.drawText(
+            "Travel CCMA ($${String.format(Locale.US, "%.2f", dossier.hourlyRateUsd)}/hr · $0.76/mi)  ·  Frontier District Scouting ($${String.format(Locale.US, "%.2f", dossier.scoutingIrsRatePerMile)}/mi IRS)  ·  Generated ${LocalDate.now()}",
+            MARGIN + 18f,
+            96f,
+            subHeaderPaint,
+        )
+
+        var y = 128f
+        val colGap = 14f
+        val boxW = (PAGE_W - (MARGIN * 2) - colGap) / 2f
+
+        // Quadrant 1 (Top-Left): CCMA Work Hours & Payroll Summary
+        val q1 = RectF(MARGIN, y, MARGIN + boxW, y + 148f)
+        fillPaint.color = COLOR_FOREST_SOFT
+        c.drawRoundRect(q1, 10f, 10f, fillPaint)
+        c.drawRoundRect(q1, 10f, 10f, strokePaint)
+        c.drawText("1. CCMA HOURS & PAYROLL (${dossier.year})", q1.left + 14f, q1.top + 22f, sectionPaint)
+        c.drawText(CommuteMath.formatUsd(dossier.estimatedAnnualGrossWagesUsd), q1.left + 14f, q1.top + 46f, bigStatPaint)
+        c.drawText("Est. Gross Wages (Worked + FLSA OT + Paid Leave)", q1.left + 14f, q1.top + 60f, mutedPaint)
+        c.drawText("• Worked Clinic Hours: ${String.format(Locale.US, "%.2f", dossier.workedHours)} hrs", q1.left + 14f, q1.top + 82f, bodyBoldPaint)
+        c.drawText("• Holiday / PTO / Sick Leave: ${String.format(Locale.US, "%.2f", dossier.paidLeaveHours)} hrs", q1.left + 14f, q1.top + 100f, bodyPaint)
+        c.drawText("• Total Compensated: ${String.format(Locale.US, "%.2f", dossier.totalCompensatedHours)} hrs", q1.left + 14f, q1.top + 118f, bodyPaint)
+        c.drawText("• Offices Covered: ${dossier.distinctClinicsCoveredCount} of 51 (${dossier.shiftsCompletedCount} shifts)", q1.left + 14f, q1.top + 136f, bodyPaint)
+
+        // Quadrant 2 (Top-Right): Work Mileage Reimbursement ($0.76/mi)
+        val q2 = RectF(MARGIN + boxW + colGap, y, PAGE_W - MARGIN, y + 148f)
+        fillPaint.color = COLOR_GOLD_SOFT
+        c.drawRoundRect(q2, 10f, 10f, fillPaint)
+        c.drawRoundRect(q2, 10f, 10f, strokePaint)
+        c.drawText("2. WORK MILEAGE REIMBURSEMENT", q2.left + 14f, q2.top + 22f, sectionPaint)
+        c.drawText(CommuteMath.formatUsd(dossier.workMileagePayoutUsd), q2.left + 14f, q2.top + 46f, bigStatPaint)
+        c.drawText("Reimbursable Travel Payout ($0.76/mi after -6.9 mi)", q2.left + 14f, q2.top + 60f, mutedPaint)
+        c.drawText("• Reimbursable Miles: ${String.format(Locale.US, "%.1f", dossier.reimbursableWorkMiles)} mi", q2.left + 14f, q2.top + 82f, bodyBoldPaint)
+        c.drawText("• Actual Car Miles Driven: ${String.format(Locale.US, "%.1f", dossier.actualWorkCarMiles)} mi", q2.left + 14f, q2.top + 100f, bodyPaint)
+        c.drawText("• Top Clinic: ${dossier.topClinicLabel.take(26)}", q2.left + 14f, q2.top + 118f, bodyPaint)
+        c.drawText("• Local $0.00 Rule: Pottstown/Doug/Exeter/Wyo/West Lawn", q2.left + 14f, q2.top + 136f, mutedPaint)
+
+        y += 164f
+
+        // Quadrant 3 (Mid-Left): IRS Charitable Scouting Volunteer Tax Log ($0.14/mi)
+        val q3 = RectF(MARGIN, y, MARGIN + boxW, y + 142f)
+        fillPaint.color = COLOR_GOLD_SOFT
+        c.drawRoundRect(q3, 10f, 10f, fillPaint)
+        c.drawRoundRect(q3, 10f, 10f, strokePaint)
+        c.drawText("3. IRS SCOUTING TAX LOG ($0.14/MI)", q3.left + 14f, q3.top + 22f, sectionPaint)
+        c.drawText(CommuteMath.formatUsd(dossier.scoutingCharitableDeductionUsd), q3.left + 14f, q3.top + 46f, bigStatPaint)
+        c.drawText("Charitable Volunteer Mileage Deduction (IRS Pub. 526)", q3.left + 14f, q3.top + 60f, mutedPaint)
+        c.drawText("• Volunteer Miles: ${String.format(Locale.US, "%.1f", dossier.scoutingVolunteerMiles)} mi (${dossier.scoutingTaxTripCount} trips)", q3.left + 14f, q3.top + 82f, bodyBoldPaint)
+        c.drawText("• Org: Scouting America — Hawk Mtn Council #528", q3.left + 14f, q3.top + 100f, bodyPaint)
+        c.drawText("• Roles: Frontier District UC, Roundtable & MBC", q3.left + 14f, q3.top + 118f, bodyPaint)
+        c.drawText("• Origin: Birdsboro, PA 19508", q3.left + 14f, q3.top + 133f, mutedPaint)
+
+        // Quadrant 4 (Mid-Right): Frontier Scouting, Sidelines & Anchor Reflections
+        val q4 = RectF(MARGIN + boxW + colGap, y, PAGE_W - MARGIN, y + 142f)
+        fillPaint.color = COLOR_FOREST_SOFT
+        c.drawRoundRect(q4, 10f, 10f, fillPaint)
+        c.drawRoundRect(q4, 10f, 10f, strokePaint)
+        c.drawText("4. SCOUTING, FAMILY & WELLNESS", q4.left + 14f, q4.top + 22f, sectionPaint)
+        c.drawText("${dossier.blueCardsCompletedCount} Completed  ·  ${dossier.blueCardsActiveCount} Active Blue Cards", q4.left + 14f, q4.top + 46f, bodyBoldPaint)
+        c.drawText("• Merit Badge Counseling Sessions: ${dossier.meritBadgeSessionsCount}", q4.left + 14f, q4.top + 66f, bodyPaint)
+        c.drawText("• Frontier Commissioner Touchpoints: ${dossier.commissionerTouchpointsCount}", q4.left + 14f, q4.top + 84f, bodyPaint)
+        c.drawText("• BICYFL & Family Season Games Archived: ${dossier.seasonGamesLoggedCount}", q4.left + 14f, q4.top + 102f, bodyPaint)
+        c.drawText("• Anchor Reflections: ${dossier.anchorEntriesCount} (Best Streak: ${dossier.bestAnchorStreakDays}d)", q4.left + 14f, q4.top + 120f, bodyPaint)
+        val stepMiles = com.geist.commandcenter.data.WellnessAndFitnessTimerEngine.stepsToMiles(dossier.totalLoggedSteps.toInt())
+        c.drawText("• Logged Clinic/Trail Steps: ${dossier.totalLoggedSteps} (~${String.format(Locale.US, "%.1f", stepMiles)} mi)", q4.left + 14f, q4.top + 135f, mutedPaint)
+
+        y += 162f
+
+        // Fleet Garage & Kia Soul Odometer / Maintenance Snapshot
+        c.drawText("Fleet Maintenance Snapshot (2023 & 2016 Kia Souls · ${dossier.kiaServiceLogsCount} Services Logged in ${dossier.year})", MARGIN, y, sectionPaint)
+        y += 12f
+        vehicles.forEach { v ->
+            val vRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + 42f)
+            fillPaint.color = Color.parseColor("#F6F8F6")
+            c.drawRoundRect(vRect, 8f, 8f, fillPaint)
+            c.drawRoundRect(vRect, 8f, 8f, strokePaint)
+            val oilRem = (v.lastOilOdometer + v.oilIntervalMiles) - v.odometer
+            val tireRem = (v.lastTireOdometer + v.tireIntervalMiles) - v.odometer
+            c.drawText("${v.name} (${v.owner})", MARGIN + 12f, y + 17f, bodyBoldPaint)
+            c.drawText("Odometer: ${String.format(Locale.US, "%,d", v.odometer)} mi", MARGIN + 250f, y + 17f, bodyBoldPaint)
+            c.drawText("Inspection Due: ${v.inspectionDue.ifBlank { "—" }}", MARGIN + 400f, y + 17f, bodyPaint)
+            c.drawText(
+                "Next Oil Change in ${String.format(Locale.US, "%,d", oilRem)} mi  ·  Next Tire Rotation in ${String.format(Locale.US, "%,d", tireRem)} mi",
+                MARGIN + 12f,
+                y + 33f,
+                mutedPaint,
+            )
+            y += 50f
+        }
+
+        // Verification Footer Box
+        y += 10f
+        val footRect = RectF(MARGIN, y, PAGE_W - MARGIN, y + 66f)
+        fillPaint.color = COLOR_FOREST_SOFT
+        c.drawRoundRect(footRect, 8f, 8f, fillPaint)
+        c.drawText("Offline Audit Verification Record", MARGIN + 12f, y + 20f, bodyBoldPaint)
+        c.drawText(
+            "Prepared locally on Pixel by Geist Command Center (100% offline SQLite ledger, zero third-party cloud telemetry).",
+            MARGIN + 12f,
+            y + 37f,
+            bodyPaint,
+        )
+        c.drawText(
+            "Audit Stamp: ${com.geist.commandcenter.data.AnnualCommandDossierEngine.buildCompactQrSummary(dossier)}",
+            MARGIN + 12f,
+            y + 53f,
+            mutedPaint,
+        )
+
+        c.drawText("Page 1 · Geist Command Center ${dossier.year} Annual Dossier · Birdsboro, PA (19508)", MARGIN, PAGE_H - 22f, mutedPaint)
+        doc.finishPage(page)
+
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val outFile = File(dir, "Geist_Command_Center_${dossier.year}_Annual_Dossier.pdf")
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return outFile
+    }
+
     fun sharePdfFile(context: Context, pdfFile: File, chooserTitle: String) {
         runCatching {
             val uri = FileProvider.getUriForFile(

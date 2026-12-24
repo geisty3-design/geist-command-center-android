@@ -860,6 +860,27 @@ fun WeeklyRhythmScreen(
             )
         }
 
+        // Wave 10.2: "Drive-Home Brain Dump" Smart Router (1 Voice Memo -> 4 Modules)
+        item {
+            DriveHomeBrainDumpRouterCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 10.7: Clinic-Floor & Trail Step Log + 60s Merit Badge Fitness Benchmark Timer
+        item {
+            ClinicTrailStepAndFitnessTimerCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Wave 10.6: Year-End Tax & Annual Command Dossier PDF ("Command Center Wrapped")
+        item {
+            AnnualCommandDossierCard(state = state)
+        }
+
         // =====================================================================
         // 2. ANDROID 18 VERTICAL DATE PILL CALENDAR + MERGED DAY AGENDA
         // =====================================================================
