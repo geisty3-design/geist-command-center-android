@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v4.3.0)",
+                    text = "Geist Watch Companion (v5.0.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -596,15 +596,55 @@ private fun WatchTimeClockDeck(
                 )
                 Text(
                     text = when {
-                        snapshot.isOnBreak -> "ON BREAK (${snapshot.ongoingBreakMinutes(nowEpochMs)}m)"
+                        snapshot.isOnBreak -> "ON BREAK · ${snapshot.breakCountdownMmSs(nowEpochMs)}"
                         snapshot.isClockedIn -> "CLOCKED IN · ${WatchFormatters.formatTime12h(snapshot.clockInTime24)}"
                         else -> "TODAY LOGGED"
                     },
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = WatchTextMuted,
+                    color = if (snapshot.isOnBreak && snapshot.breakRemainingSeconds30Min(nowEpochMs) <= 120L) WatchCoral else WatchTextMuted,
                     textAlign = TextAlign.Center,
                 )
+                if (snapshot.isOnBreak) {
+                    val remSec = snapshot.breakRemainingSeconds30Min(nowEpochMs)
+                    var firedTwoMinWarn by remember(snapshot.breakStartEpochMs) { mutableStateOf(false) }
+                    var firedZeroAlarm by remember(snapshot.breakStartEpochMs) { mutableStateOf(false) }
+                    LaunchedEffect(remSec) {
+                        if (remSec in 1L..120L && !firedTwoMinWarn) {
+                            firedTwoMinWarn = true
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        }
+                        if (remSec <= 0L && !firedZeroAlarm) {
+                            firedZeroAlarm = true
+                            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { snapshot.breakProgress30Min(nowEpochMs) },
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .height(4.dp)
+                            .clip(CircleShape),
+                        color = if (remSec <= 0L) WatchCoral else WatchGold,
+                        trackColor = Color(0xFF0C1A13),
+                    )
+                }
+                if (snapshot.isGpsDriving) {
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = WatchForestElevated,
+                    ) {
+                        Text(
+                            text = "🚗 ${String.format(Locale.US, "%.2f mi · %.0f mph", snapshot.activeGpsDriveMiles, snapshot.activeGpsSpeedMph)}",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGold,
+                        )
+                    }
+                }
                 if (snapshot.isClockedIn && activeNetSec >= 34_200L) {
                     Spacer(Modifier.height(4.dp))
                     Surface(
@@ -840,7 +880,81 @@ private fun WatchBriefingDeck(
     snapshot: WatchSnapshot,
     isActivePage: Boolean,
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
     RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        // v5.0.0: Live Kia GPS Drive Telemetry or Parked Kia GPS Pin + 1-Tap Walk-to-Car Wear OS Maps
+        if (snapshot.isGpsDriving) {
+            item {
+                WatchCard(bgColor = WatchForestElevated) {
+                    Text(
+                        text = "🚗 LIVE KIA GPS DRIVE",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = String.format(Locale.US, "%.2f mi · %.0f mph", snapshot.activeGpsDriveMiles, snapshot.activeGpsSpeedMph),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchEmerald,
+                    )
+                }
+            }
+        } else if (snapshot.parkedKiaLat != 0.0 || snapshot.parkedKiaLon != 0.0) {
+            item {
+                WatchCard(bgColor = WatchForestElevated) {
+                    Text(
+                        text = "🅿️ PARKED · ${snapshot.parkedKiaLabel.ifBlank { "2023 Kia Soul" }.uppercase(Locale.US)}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = listOf(snapshot.parkedKiaPlace, snapshot.parkedKiaTime12h)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                            .ifBlank { "GPS Pin Saved" },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WatchTextPrimary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = WatchGold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                val walkUri = android.net.Uri.parse("google.navigation:q=${snapshot.parkedKiaLat},${snapshot.parkedKiaLon}&mode=w")
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, walkUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }.onFailure {
+                                    val geoUri = android.net.Uri.parse("geo:${snapshot.parkedKiaLat},${snapshot.parkedKiaLon}?q=${snapshot.parkedKiaLat},${snapshot.parkedKiaLon}(Parked+Kia)")
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, geoUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "🧭 Walk to Parked Kia",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WatchInkDark,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Scouting America Weekly Guardrail Capsule
         item {
             WatchCard(

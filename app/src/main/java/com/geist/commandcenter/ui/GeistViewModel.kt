@@ -436,6 +436,11 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                             backedUp = true
                         }
                     }
+                    if (settings[com.geist.commandcenter.data.CoCaptainCloudRoomEngine.SETTINGS_KEY_CLOUD_AUTO_ENABLED] != "false") {
+                        if (syncCoCaptainCloudRoomInternal(fresh.accessToken) != null) {
+                            backedUp = true
+                        }
+                    }
                 }
             }
 
@@ -944,6 +949,11 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         if (fresh.syncGmail) {
                             allGmail.addAll(GoogleWorkspaceRestClient.fetchRecentGmailThreads(fresh, fresh.accessToken))
+                        }
+                        if (fresh.syncDrive &&
+                            settingsMap[com.geist.commandcenter.data.CoCaptainCloudRoomEngine.SETTINGS_KEY_CLOUD_AUTO_ENABLED] != "false"
+                        ) {
+                            runCatching { syncCoCaptainCloudRoomInternal(fresh.accessToken) }
                         }
                     }
                 }
@@ -3777,6 +3787,287 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 dao.upsertScoutProgress(upserted)
             }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    // =========================================================================
+    // v5.0.0 MAJOR FLAGSHIP UPGRADE:
+    // 1. Zero-Tap Automatic Cloud Room Sync (Pixel <--> Alyssa's iPhone 15 Plus)
+    // 2. Batch Monthly Clinic Rotation Painter Commit
+    // 3. Family Season Schedule Batch Importer
+    // 4. Eagle Scout Service Project Workbook Live Binder Sync
+    // =========================================================================
+
+    private suspend fun syncCoCaptainCloudRoomInternal(accessToken: String): String? {
+        if (accessToken.isBlank()) return null
+        val roomFile = com.geist.commandcenter.data.CoCaptainCloudRoomEngine.DRIVE_ROOM_FILENAME
+        var mergedNote = "Cloud Room pushed"
+
+        // Step 1: Pull & conflict-free merge any updates from Alyssa's iPhone 15 Plus
+        GoogleWorkspaceRestClient.downloadNamedJsonFromDrive(accessToken, roomFile).onSuccess { remoteJson ->
+            val incoming = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.decodeFromShareInput(remoteJson)
+            if (incoming != null) {
+                val curVehicles = dao.observeVehicles().first()
+                val curFamily = dao.observeFamilyItems().first()
+                val curShifts = dao.observeShifts().first()
+                val curSettings = dao.observeSettings().first().associate { it.key to it.value }
+
+                val report = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.mergePacket(
+                    incoming = incoming,
+                    localVehicles = curVehicles,
+                    localFamilyItems = curFamily,
+                    localShifts = curShifts,
+                    localSettings = curSettings,
+                )
+
+                report.mergedFamilyItems.forEach { dao.upsertFamilyItem(it) }
+                report.mergedShiftsToUpsert.forEach { dao.upsertShift(it) }
+
+                dao.getVehicleById("kia-2023")?.let { v ->
+                    if (report.updatedKia2023Odometer > v.odometer) {
+                        dao.updateVehicle(v.copy(odometer = report.updatedKia2023Odometer))
+                    }
+                }
+                dao.getVehicleById("kia-2016")?.let { v ->
+                    if (report.updatedKia2016Odometer > v.odometer) {
+                        dao.updateVehicle(v.copy(odometer = report.updatedKia2016Odometer))
+                    }
+                }
+
+                dao.upsertSetting(
+                    SettingEntity(
+                        com.geist.commandcenter.data.CorridorErrandRadarEngine.SETTINGS_KEY_ERRANDS_JSON,
+                        com.geist.commandcenter.data.CorridorErrandRadarEngine.encodeErrandsJson(report.mergedCorridorErrands),
+                    )
+                )
+                dao.upsertSetting(
+                    SettingEntity(
+                        com.geist.commandcenter.data.BluetoothGpsTripEngine.SETTINGS_KEY_TRIPS_JSON,
+                        com.geist.commandcenter.data.BluetoothGpsTripEngine.encodeTripsJson(report.mergedGpsTrips),
+                    )
+                )
+                for ((k, v) in report.mergedSafeSettings) {
+                    dao.upsertSetting(SettingEntity(k, v))
+                }
+                mergedNote = report.summaryLine
+            }
+        }
+
+        // Step 2: Build fresh unified Family-Safe Packet (privacy-locked: zero Journal/DreamBeans/PIN) & push
+        val freshVehicles = dao.observeVehicles().first()
+        val freshFamily = dao.observeFamilyItems().first()
+        val freshShifts = dao.observeShifts().first()
+        val freshSettings = dao.observeSettings().first().associate { it.key to it.value }
+        val activeProfile = freshSettings["activeFamilyProfile"].orEmpty().ifBlank { "you" }
+        val sender = if (activeProfile.equals("alyssa", ignoreCase = true)) "alyssa-iphone15plus" else "chad-pixel"
+        val nowIso = "${LocalDate.now()} ${LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))}"
+
+        val unifiedPacket = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.buildPacket(
+            senderDevice = sender,
+            exportedAtIso = nowIso,
+            vehicles = freshVehicles,
+            familyItems = freshFamily,
+            shifts = freshShifts,
+            settings = freshSettings,
+            compactForUrlLink = false,
+        )
+        val encodedJson = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.encodePacketJson(unifiedPacket)
+        val uploaded = GoogleWorkspaceRestClient.uploadNamedJsonToDrive(accessToken, roomFile, encodedJson)
+        return if (uploaded.isSuccess) {
+            val statusLine = "Synced at ${LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))} · $mergedNote"
+            dao.upsertSetting(
+                SettingEntity(
+                    com.geist.commandcenter.data.CoCaptainCloudRoomEngine.SETTINGS_KEY_LAST_CLOUD_ROOM_STATUS,
+                    statusLine,
+                )
+            )
+            statusLine
+        } else {
+            null
+        }
+    }
+
+    fun syncCoCaptainCloudRoomNow(onResult: ((Boolean, String) -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val appCtx = getApplication<Application>()
+            val settings = dao.observeSettings().first().associate { it.key to it.value }
+            val defaultEmail = settings["defaultGoogleAccountEmail"].orEmpty().ifBlank { DEFAULT_GOOGLE_ACCOUNT_EMAIL }
+            val driveAccounts = dao.getAllGoogleAccounts()
+                .filter { it.syncDrive && it.source == "oauth" && it.accessToken.isNotBlank() }
+                .sortedByDescending { it.email.equals(defaultEmail, ignoreCase = true) }
+
+            if (driveAccounts.isEmpty()) {
+                if (onResult != null) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onResult(false, "Connect Google Drive in the Cloud Sync Hub first so Pixel & Alyssa's iPhone share the live Co-Captain Room.")
+                    }
+                }
+                return@launch
+            }
+
+            val clientId = settings["googleOAuthClientId"].orEmpty()
+            val fresh = GoogleWorkspaceRestClient.ensureFreshAccessToken(clientId, driveAccounts.first(), appCtx)
+            val status = fresh?.let { syncCoCaptainCloudRoomInternal(it.accessToken) }
+            GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
+            com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(appCtx)
+
+            if (onResult != null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    if (status != null) onResult(true, status)
+                    else onResult(false, "Could not reach Google Drive right now — local edits remain safely queued.")
+                }
+            }
+        }
+    }
+
+    fun commitPaintedMonthRotation(
+        yearMonthStr: String,
+        dateToClinicId: Map<String, String>,
+        startTime: String = "08:00",
+        endTime: String = "16:30",
+        bufferMinutes: Int = 15,
+        vehicleId: String = "kia-2023",
+        clearUnpaintedInMonth: Boolean = false,
+        onDone: ((Int) -> Unit)? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val appCtx = getApplication<Application>()
+            val clinicMap = dao.observeClinics().first().associateBy { it.id }
+            val allShifts = dao.observeShifts().first()
+            val monthExisting = allShifts.filter { it.dateIso.startsWith(yearMonthStr) }.associateBy { it.dateIso }
+            val autoSync = isAutoCalendarSyncEnabled()
+            var savedCount = 0
+
+            for ((dateIso, cid) in dateToClinicId) {
+                if (!dateIso.startsWith(yearMonthStr) || cid.isBlank()) continue
+                val clinic = clinicMap[cid] ?: continue
+                val rt = CommuteMath.roundTripMiles(clinic.oneWayMiles)
+                val leaveBy = CommuteMath.computeLeaveBy24(startTime, clinic.estDriveMinutes, bufferMinutes)
+                val prev = monthExisting[dateIso]
+                val shift = ShiftEntity(
+                    id = prev?.id ?: UUID.randomUUID().toString(),
+                    dateIso = dateIso,
+                    clinicId = clinic.id,
+                    startTime = prev?.startTime ?: startTime,
+                    endTime = prev?.endTime ?: endTime,
+                    bufferMinutes = prev?.bufferMinutes ?: bufferMinutes,
+                    vehicleId = prev?.vehicleId ?: vehicleId,
+                    roundTripMiles = rt,
+                    leaveBy = leaveBy,
+                    mileageApplied = prev?.mileageApplied ?: false,
+                    notes = prev?.notes?.ifBlank { "Monthly Rotation Painter" } ?: "Monthly Rotation Painter",
+                )
+                dao.upsertShift(shift)
+                markShiftCreatedFromHereInternal(shift.id)
+                if (autoSync) {
+                    syncShiftToGoogleCalendar(appCtx, shift, openFallback = false)
+                }
+                savedCount++
+            }
+
+            if (clearUnpaintedInMonth) {
+                for ((dateIso, prev) in monthExisting) {
+                    if (dateToClinicId[dateIso].isNullOrBlank()) {
+                        dao.deleteShift(prev.id)
+                    }
+                }
+            }
+
+            GeistNotificationScheduler.refreshSmartAlarms(
+                context = appCtx,
+                shifts = dao.observeShifts().first(),
+                clinics = dao.observeClinics().first(),
+                journalEntries = dao.observeJournalEntries().first(),
+                settings = dao.observeSettings().first().associate { it.key to it.value },
+            )
+            GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
+            com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(appCtx)
+            scheduleAutoDriveBackup()
+
+            if (onDone != null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onDone(savedCount)
+                }
+            }
+        }
+    }
+
+    fun batchImportSeasonEvents(
+        drafts: List<com.geist.commandcenter.data.ParsedSeasonEventDraft>,
+        onDone: ((Int) -> Unit)? = null,
+    ) {
+        if (drafts.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.observeFamilyItems().first()
+            var added = 0
+            val now = System.currentTimeMillis()
+            for ((idx, d) in drafts.withIndex()) {
+                val dup = existing.any {
+                    it.dueDateIso == d.dateIso &&
+                        it.lane == d.lane &&
+                        it.title.equals(d.title, ignoreCase = true)
+                }
+                if (!dup) {
+                    dao.upsertFamilyItem(
+                        FamilyItemEntity(
+                            id = UUID.randomUUID().toString(),
+                            lane = d.lane,
+                            title = d.title,
+                            subtag = d.subtag,
+                            dueDateIso = d.dateIso,
+                            completed = false,
+                            notes = d.notes,
+                            createdAt = now + idx,
+                        )
+                    )
+                    added++
+                }
+            }
+            GeistCommandWidgetProvider.refreshAllWidgets(getApplication())
+            com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(getApplication())
+            scheduleAutoDriveBackup()
+            if (onDone != null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onDone(added)
+                }
+            }
+        }
+    }
+
+    fun saveEagleProjectWorkbook(
+        workbook: com.geist.commandcenter.data.EagleProjectWorkbookState,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val wbKey = com.geist.commandcenter.data.EagleProjectWorkbookEngine.settingsKeyFor(workbook.scoutKey)
+            dao.upsertSetting(
+                SettingEntity(
+                    wbKey,
+                    com.geist.commandcenter.data.EagleProjectWorkbookEngine.encodeWorkbookJson(workbook),
+                )
+            )
+            // Keep Path to Eagle Readiness Binder 100% synchronized automatically!
+            val binderKey = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.binderSettingKeyFor(workbook.scoutKey)
+            val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+            val currentBinder = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.parseBinderPure(settingsMap[binderKey])
+            val derivedPhase = when {
+                workbook.finalCompletionSignOffDate.isNotBlank() -> 4
+                workbook.workdayLogs.isNotEmpty() -> 3
+                workbook.councilDistrictApprovalDate.isNotBlank() -> 2
+                workbook.approvalsCompletedCount >= 1 || workbook.projectTitle.isNotBlank() -> 1
+                else -> currentBinder.projectPhaseIndex
+            }
+            val syncedBinder = currentBinder.copy(
+                projectTitle = workbook.projectTitle.ifBlank { currentBinder.projectTitle },
+                projectHoursLogged = maxOf(workbook.grandTotalHours, currentBinder.projectHoursLogged),
+                projectPhaseIndex = maxOf(derivedPhase, currentBinder.projectPhaseIndex),
+            )
+            dao.upsertSetting(
+                SettingEntity(
+                    binderKey,
+                    com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.encodeBinderPure(syncedBinder),
+                )
+            )
             scheduleAutoDriveBackup()
         }
     }

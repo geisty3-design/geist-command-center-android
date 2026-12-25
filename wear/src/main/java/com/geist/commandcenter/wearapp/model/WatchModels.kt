@@ -58,6 +58,14 @@ data class WatchSnapshot(
     val currentStreak: Int = 0,
     val morningDoneToday: Boolean = false,
     val eveningDoneToday: Boolean = false,
+    val isGpsDriving: Boolean = false,
+    val activeGpsDriveMiles: Double = 0.0,
+    val activeGpsSpeedMph: Double = 0.0,
+    val parkedKiaLabel: String = "",
+    val parkedKiaPlace: String = "",
+    val parkedKiaTime12h: String = "",
+    val parkedKiaLat: Double = 0.0,
+    val parkedKiaLon: Double = 0.0,
     val checklist: List<WatchChecklistItem> = emptyList(),
     val clinics: List<WatchClinicOption> = defaultClinics(),
 ) {
@@ -76,6 +84,35 @@ data class WatchSnapshot(
             0
         }
         return (accumulatedBreakMinutes + current).coerceAtLeast(0)
+    }
+
+    /**
+     * v5.0.0: Remaining seconds in a 30-minute (1,800s) unpaid lunch break window.
+     * Returns negative seconds once break exceeds 30:00 so the wrist can display overtime break.
+     */
+    fun breakRemainingSeconds30Min(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        if (!isOnBreak || breakStartEpochMs <= 0L) return 1_800L
+        val currentBreakSec = ((nowEpochMs - breakStartEpochMs) / 1_000L).coerceAtLeast(0L)
+        val priorSec = accumulatedBreakMinutes.coerceAtLeast(0) * 60L
+        return 1_800L - (priorSec + currentBreakSec)
+    }
+
+    fun breakCountdownMmSs(nowEpochMs: Long = System.currentTimeMillis()): String {
+        val rem = breakRemainingSeconds30Min(nowEpochMs)
+        val absSec = kotlin.math.abs(rem)
+        val mm = absSec / 60L
+        val ss = absSec % 60L
+        return if (rem >= 0L) {
+            String.format(Locale.US, "%02d:%02d left", mm, ss)
+        } else {
+            String.format(Locale.US, "+%02d:%02d over", mm, ss)
+        }
+    }
+
+    fun breakProgress30Min(nowEpochMs: Long = System.currentTimeMillis()): Float {
+        if (!isOnBreak || breakStartEpochMs <= 0L) return 0f
+        val elapsed = 1_800L - breakRemainingSeconds30Min(nowEpochMs)
+        return (elapsed.toFloat() / 1_800f).coerceIn(0f, 1f)
     }
 
     fun todayTotalSeconds(nowEpochMs: Long = System.currentTimeMillis()): Long =
@@ -122,6 +159,14 @@ data class WatchSnapshot(
         obj.put("currentStreak", currentStreak)
         obj.put("morningDoneToday", morningDoneToday)
         obj.put("eveningDoneToday", eveningDoneToday)
+        obj.put("isGpsDriving", isGpsDriving)
+        obj.put("activeGpsDriveMiles", activeGpsDriveMiles)
+        obj.put("activeGpsSpeedMph", activeGpsSpeedMph)
+        obj.put("parkedKiaLabel", parkedKiaLabel)
+        obj.put("parkedKiaPlace", parkedKiaPlace)
+        obj.put("parkedKiaTime12h", parkedKiaTime12h)
+        obj.put("parkedKiaLat", parkedKiaLat)
+        obj.put("parkedKiaLon", parkedKiaLon)
 
         val clArr = JSONArray()
         checklist.forEach { item ->
@@ -250,6 +295,14 @@ data class WatchSnapshot(
                     currentStreak = obj.optInt("currentStreak", 0),
                     morningDoneToday = obj.optBoolean("morningDoneToday", false),
                     eveningDoneToday = obj.optBoolean("eveningDoneToday", false),
+                    isGpsDriving = obj.optBoolean("isGpsDriving", false),
+                    activeGpsDriveMiles = obj.optDouble("activeGpsDriveMiles", 0.0),
+                    activeGpsSpeedMph = obj.optDouble("activeGpsSpeedMph", 0.0),
+                    parkedKiaLabel = obj.optString("parkedKiaLabel", ""),
+                    parkedKiaPlace = obj.optString("parkedKiaPlace", ""),
+                    parkedKiaTime12h = obj.optString("parkedKiaTime12h", ""),
+                    parkedKiaLat = obj.optDouble("parkedKiaLat", 0.0),
+                    parkedKiaLon = obj.optDouble("parkedKiaLon", 0.0),
                     checklist = clList,
                     clinics = clinList.ifEmpty { defaultClinics() },
                 )

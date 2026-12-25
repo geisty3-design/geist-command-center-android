@@ -192,15 +192,28 @@ fun FamilyHubScreen(
             }
         }
 
-        // v4.2.0: Live Pixel <-> Alyssa's iPhone 15 Plus Two-Way Co-Captain Sync + Apple Shortcuts Kia Bridge
+        // v5.0.0 + v4.2.0: Zero-Tap Co-Captain Cloud Room + Season Schedule Importer & Carpool Solver
         if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
             activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
         ) {
             item {
-                CoCaptainIphoneSyncAndShortcutsCard(
+                ZeroTapCoCaptainCloudRoomCard(
                     state = state,
                     viewModel = viewModel,
                     initiallyExpanded = activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA,
+                )
+            }
+            item {
+                SeasonScheduleImporterAndCarpoolSolverCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                CoCaptainIphoneSyncAndShortcutsCard(
+                    state = state,
+                    viewModel = viewModel,
+                    initiallyExpanded = false,
                 )
             }
             item {
@@ -212,6 +225,16 @@ fun FamilyHubScreen(
                     viewModel = viewModel,
                 )
             }
+        }
+
+        // v5.0.0: Eagle Scout Service Project Workbook & 3-Part Blue Card Studio
+        item {
+            EagleProjectWorkbookAndThreePartBlueCard(
+                state = state,
+                viewModel = viewModel,
+                defaultScoutKey = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
+                showBlueCardStudio = activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU,
+            )
         }
 
         // Wave 4.2: Danny (South Carolina) Radial Ring + Mom (Donna) Route-422/222 Corridor Errand Pairing

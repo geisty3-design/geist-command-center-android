@@ -298,6 +298,31 @@ fun ClinicCommuteScreen(
             }
         }
 
+        // v5.0.0: Full-Screen Kia Dash Cockpit Driving Mode + Parked Kia GPS Pin & Compass
+        item {
+            KiaDashCockpitAndParkedPinCard(
+                state = state,
+                viewModel = viewModel,
+                selectedClinic = selectedClinic,
+            )
+        }
+
+        // v5.0.0: Batch Monthly Clinic Rotation Painter + Next-Month Pay & Mileage Forecaster
+        item {
+            MonthlyClinicRotationPainterCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // v5.0.0: 2026 -> 2027 Year-End Tax, Payroll & Scouting Deduction Closeout Wizard
+        item {
+            YearEndTaxPayrollScoutingCloseoutCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // v4.1.0: Hands-Free Kia Bluetooth Car-Connect / Car-Stop + Live GPS Route & Mileage Intake
         item {
             BluetoothGpsAutoMileageCard(

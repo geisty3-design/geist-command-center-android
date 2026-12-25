@@ -133,5 +133,38 @@ class WatchModelsTest {
         )
         assertEquals(null, unstaged)
     }
+
+    @Test
+    fun watchV50BreakCountdownAndParkedKiaFieldsWork() {
+        val breakStart = 10_000_000L
+        val snap = WatchSnapshot(
+            isClockedIn = true,
+            isOnBreak = true,
+            breakStartEpochMs = breakStart,
+            accumulatedBreakMinutes = 5, // 5m prior + current break
+            isGpsDriving = false,
+            parkedKiaLabel = "2023 Kia Soul",
+            parkedKiaPlace = "Lancaster",
+            parkedKiaTime12h = "7:48 AM",
+            parkedKiaLat = 40.0417,
+            parkedKiaLon = -76.3055,
+        )
+
+        // After 23 minutes of current break (5m prior + 23m = 28m elapsed -> 2m = 120s left)
+        val at28m = breakStart + (23 * 60_000L)
+        assertEquals(120L, snap.breakRemainingSeconds30Min(at28m))
+        assertEquals("02:00 left", snap.breakCountdownMmSs(at28m))
+        assertEquals(28f / 30f, snap.breakProgress30Min(at28m), 0.01f)
+
+        // After 26 minutes of current break (5m prior + 26m = 31m -> 1m over 30m lunch)
+        val at31m = breakStart + (26 * 60_000L)
+        assertEquals(-60L, snap.breakRemainingSeconds30Min(at31m))
+        assertEquals("+01:00 over", snap.breakCountdownMmSs(at31m))
+        assertEquals(1.0f, snap.breakProgress30Min(at31m), 0.001f)
+
+        assertEquals("2023 Kia Soul", snap.parkedKiaLabel)
+        assertEquals("Lancaster", snap.parkedKiaPlace)
+        assertEquals(40.0417, snap.parkedKiaLat, 0.0001)
+    }
 }
 

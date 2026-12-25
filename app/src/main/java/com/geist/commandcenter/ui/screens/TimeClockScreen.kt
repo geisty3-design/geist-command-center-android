@@ -544,6 +544,14 @@ fun TimeClockScreen(
             )
         }
 
+        // v5.0.0: 2026 -> 2027 Year-End Tax, Payroll & Scouting Deduction Closeout Wizard
+        item {
+            YearEndTaxPayrollScoutingCloseoutCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // =====================================================================
         // 2. WEEKLY / PAY-PERIOD HOURS & 40-HOUR OVERTIME TRACKER (PRIMARY)
         // =====================================================================

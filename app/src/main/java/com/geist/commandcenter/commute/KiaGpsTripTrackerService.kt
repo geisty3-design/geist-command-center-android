@@ -61,6 +61,7 @@ class KiaGpsTripTrackerService : Service(), LocationListener {
     private val rawBreadcrumbs = ArrayList<GpsBreadcrumb>()
     private var lastAccepted: GpsBreadcrumb? = null
     private var runningMiles: Double = 0.0
+    private var lastWatchPushMiles: Double = -1.0
     private var startPlaceLabel: String = "Detecting GPS…"
     private var cachedClinics: List<ClinicEntity> = emptyList()
 
@@ -103,6 +104,7 @@ class KiaGpsTripTrackerService : Service(), LocationListener {
         rawBreadcrumbs.clear()
         lastAccepted = null
         runningMiles = 0.0
+        lastWatchPushMiles = -1.0
         startPlaceLabel = "Acquiring GPS…"
 
         val initialSnap = ActiveGpsDriveSnapshot(
@@ -231,6 +233,12 @@ class KiaGpsTripTrackerService : Service(), LocationListener {
         )
         _activeTripFlow.value = updatedSnap
 
+        // v5.0.0: Stream live driving GPS miles & speed to Pixel Watch 4 every 0.25 mi
+        if (lastWatchPushMiles < 0.0 || (updatedSnap.totalMiles - lastWatchPushMiles) >= 0.25) {
+            lastWatchPushMiles = updatedSnap.totalMiles
+            PhoneWatchSyncManager.pushLatestFromDbAsync(applicationContext)
+        }
+
         runCatching {
             if (hasNotificationPermission(this)) {
                 NotificationManagerCompat.from(this).notify(NOTIF_ID_ACTIVE_DRIVE, buildOngoingNotification(updatedSnap))
@@ -270,6 +278,34 @@ class KiaGpsTripTrackerService : Service(), LocationListener {
                     settings = settings,
                 )
 
+                // v5.0.0: Save Parked Kia GPS Pin & Compass Coordinate whenever we have a valid end fix
+                val lastCrumb = crumbsCopy.lastOrNull()
+                val parkLat = finalized?.endLat?.takeIf { it != 0.0 } ?: lastCrumb?.lat ?: 0.0
+                val parkLon = finalized?.endLon?.takeIf { it != 0.0 } ?: lastCrumb?.lon ?: 0.0
+                if (parkLat != 0.0 || parkLon != 0.0) {
+                    val place = finalized?.endPlaceLabel?.ifBlank { null }
+                        ?: BluetoothGpsTripEngine.snapCoordinateToPlace(parkLat, parkLon, clinics).label
+                    val nowMs = System.currentTimeMillis()
+                    val time12h = java.time.LocalTime.now()
+                        .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))
+                    val pin = com.geist.commandcenter.data.ParkedKiaPin(
+                        vehicleId = vehCopy,
+                        vehicleLabel = if (vehCopy == "kia-2016") "Alyssa's 2016 Kia Soul" else "2023 Kia Soul",
+                        lat = parkLat,
+                        lon = parkLon,
+                        placeLabel = place,
+                        parkedAtEpochMs = nowMs,
+                        parkedTime12h = time12h,
+                        lastTripMiles = finalized?.gpsMiles ?: 0.0,
+                    )
+                    dao.upsertSetting(
+                        SettingEntity(
+                            com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.SETTINGS_KEY_LAST_PARKED_KIA_JSON,
+                            com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.encodeParkedPinJson(pin),
+                        )
+                    )
+                }
+
                 // Save any genuine drive >= 0.10 mi (filters out 10-second accessory power-ons in driveway)
                 if (finalized != null && finalized.gpsMiles >= 0.10) {
                     val updatedList = listOf(finalized) + existingTrips
@@ -298,9 +334,9 @@ class KiaGpsTripTrackerService : Service(), LocationListener {
                             postClinicArrivalClockInNotification(appCtx, arrivalPrompt)
                         }
                     }
-                    GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
-                    PhoneWatchSyncManager.pushLatestFromDbAsync(appCtx)
                 }
+                GeistCommandWidgetProvider.refreshAllWidgets(appCtx)
+                PhoneWatchSyncManager.pushLatestFromDbAsync(appCtx)
             }
             runCatching {
                 stopForeground(STOP_FOREGROUND_REMOVE)

@@ -1939,5 +1939,191 @@ class DomainLogicTest {
         assertTrue(alyssaSms.contains("Pottstown"))
         assertTrue(alyssaSms.contains("On my route home"))
     }
+
+    @Test
+    fun version50CloudRoomCockpitPainterYearEndEagleWorkbookAndCarpoolSolverWork() {
+        val clinics = SeedData.clinics()
+
+        // 1. Co-Captain Cloud Room includes v5.0 shared family-safe keys while still blocking private keys
+        assertEquals("geist-cocaptain-v5-room.json", com.geist.commandcenter.data.CoCaptainCloudRoomEngine.DRIVE_ROOM_FILENAME)
+        assertTrue("v50CarpoolAssignmentsJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+        assertTrue("v50EagleWorkbook_aubree_json" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+        assertTrue("v50LastParkedKiaJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 2. Parked Kia Pin JSON round-trip + Walking Distance & 8-Point Compass Bearing
+        val pin = com.geist.commandcenter.data.ParkedKiaPin(
+            vehicleId = "kia-2023",
+            vehicleLabel = "2023 Kia Soul",
+            lat = 40.0417,
+            lon = -76.3055,
+            placeLabel = "Lancaster Clinic Lot",
+            parkedAtEpochMs = 1798200000000L,
+            parkedTime12h = "7:46 AM",
+            lastTripMiles = 35.2,
+        )
+        val pinJson = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.encodeParkedPinJson(pin)
+        val parsedPin = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.parseParkedPinJson(pinJson)!!
+        assertEquals("Lancaster Clinic Lot", parsedPin.placeLabel)
+        assertEquals(35.2, parsedPin.lastTripMiles, 0.01)
+        val (walkDist, compass) = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.computeWalkingDistanceAndCompass(
+            fromLat = 40.0405,
+            fromLon = -76.3055,
+            toLat = 40.0417,
+            toLon = -76.3055,
+        )
+        assertTrue(walkDist.contains("ft"))
+        assertEquals("N", compass)
+
+        // 3. Batch Monthly Clinic Rotation Painter + Exact FLSA >40h OT & 5-Local-Clinic $0 Rule
+        val cells = com.geist.commandcenter.data.MonthlyRotationPainterEngine.buildMonthCalendarCells("2027-01")
+        assertEquals(0, cells.size % 7)
+        assertEquals(31, cells.count { it != null })
+
+        // Paint 6 shifts in the same Mon-Sun week (Jan 4..Jan 9, 2027):
+        // 5 Exeter days ($0 local) + 1 Lancaster day (reimbursable), 6 * 8h = 48h -> 40h regular + 8h FLSA OT!
+        val painted = mapOf(
+            "2027-01-04" to "exeter",
+            "2027-01-05" to "exeter",
+            "2027-01-06" to "exeter",
+            "2027-01-07" to "exeter",
+            "2027-01-08" to "exeter",
+            "2027-01-09" to "lancaster",
+        )
+        val forecast = com.geist.commandcenter.data.MonthlyRotationPainterEngine.forecastPaintedMonth(
+            yearMonthStr = "2027-01",
+            dateToClinicId = painted,
+            clinics = clinics,
+            netHoursPerShift = 8.0,
+        )
+        assertEquals(6, forecast.scheduledShiftDays)
+        assertEquals(40.0, forecast.regularHours, 0.01)
+        assertEquals(8.0, forecast.overtimeHours, 0.01)
+        // Expected gross wages: 40 * 21.96 ($878.40) + 8 * 32.94 ($263.52) = $1,141.92
+        assertEquals(1141.92, forecast.projectedGrossWagesUsd, 0.01)
+        assertTrue(forecast.projectedMileageReimbUsd > 40.0) // Only Lancaster pays mileage; all 5 Exeter days = $0
+
+        // 4. Year-End Tax, Payroll & Scouting Closeout Wizard (W-2 + Kia Business % + $0.14/mi IRS Scouting)
+        val oopJson = com.geist.commandcenter.data.YearEndCloseoutEngine.encodeScoutingExpenses(
+            listOf(
+                com.geist.commandcenter.data.YearEndCloseoutEngine.ScoutingOutOfPocketItem(
+                    id = "oop-1",
+                    dateIso = "2026-10-12",
+                    description = "Frontier Roundtable & Merit Badge Pamphlets",
+                    category = "MB Supplies",
+                    amountUsd = 42.50,
+                )
+            )
+        )
+        val scoutTripsJson = """[{"id":"st-1","dateIso":"2026-11-04","purpose":"Frontier District Roundtable","destination":"Hawk Mountain Council Center","roundTripMiles":100.0,"category":"Roundtable"}]"""
+        val taxShift = com.geist.commandcenter.data.ShiftEntity(
+            id = "sh-2026-lanc",
+            dateIso = "2026-11-10",
+            clinicId = "lancaster",
+            startTime = "08:00",
+            endTime = "16:30",
+            bufferMinutes = 15,
+            vehicleId = "kia-2023",
+            roundTripMiles = 76.9,
+            leaveBy = "06:55",
+            mileageApplied = true,
+            notes = "",
+        )
+        val taxReport = com.geist.commandcenter.data.YearEndCloseoutEngine.compileYearReport(
+            taxYear = 2026,
+            timeEntries = emptyList(),
+            shifts = listOf(taxShift),
+            settings = mapOf(
+                "reimbCreatedFromHereIdsPipe" to "sh-2026-lanc",
+                "scoutingTaxTripsJson" to scoutTripsJson,
+                com.geist.commandcenter.data.YearEndCloseoutEngine.SETTINGS_KEY_SCOUT_OOP_EXPENSES_JSON to oopJson,
+                "v50Kia2023Jan1Odo_2026" to "20000",
+                "v50Kia2023Dec31Odo_2026" to "21000",
+            ),
+        )
+        assertEquals(70.0, taxReport.reimbursedWorkMiles, 0.01) // 76.9 - 6.9 = 70.0
+        assertEquals(6.9, taxReport.unreimbursedWorkMiles, 0.01)
+        assertEquals(14.00, taxReport.scoutingIrsMileageDeductionUsd, 0.01) // 100 mi * $0.14 = $14.00
+        assertEquals(56.50, taxReport.totalScoutingCharitableDeductionUsd, 0.01) // $14.00 + $42.50
+        assertEquals(7.7, taxReport.kia2023BusinessUsePercent ?: 0.0, 0.1)
+        assertTrue(com.geist.commandcenter.data.YearEndCloseoutEngine.exportCsvSummary(taxReport).contains("56.50"))
+
+        // 5. Eagle Scout Service Project Workbook JSON Round-Trip
+        val wb = com.geist.commandcenter.data.EagleProjectWorkbookState(
+            scoutKey = "aubree",
+            projectTitle = "Birdsboro Trailhead Kiosk & Bench Restoration",
+            beneficiaryName = "Birdsboro Parks & Recreation",
+            unitLeaderApprovalDate = "2026-12-01",
+            committeeApprovalDate = "2026-12-05",
+            beneficiaryApprovalDate = "2026-12-08",
+            councilDistrictApprovalDate = "2026-12-15",
+            workdayLogs = listOf(
+                com.geist.commandcenter.data.EagleWorkdayLogEntry(
+                    id = "wd-1",
+                    dateIso = "2026-12-20",
+                    activityNote = "Site prep & post installation",
+                    candidateHours = 6.5,
+                    youthHours = 18.0,
+                    adultHours = 12.0,
+                )
+            ),
+            materials = listOf(
+                com.geist.commandcenter.data.EagleMaterialCostItem(
+                    id = "mat-1",
+                    itemName = "Pressure-treated 4x4 posts & hardware",
+                    sourceOrDonor = "Home Depot Donor Discount",
+                    costUsd = 185.40,
+                )
+            ),
+        )
+        val decodedWb = com.geist.commandcenter.data.EagleProjectWorkbookEngine.parseWorkbookJson(
+            com.geist.commandcenter.data.EagleProjectWorkbookEngine.encodeWorkbookJson(wb),
+            "aubree",
+        )
+        assertEquals(4, decodedWb.approvalsCompletedCount)
+        assertEquals(36.5, decodedWb.grandTotalHours, 0.01)
+        assertEquals(185.40, decodedWb.totalMaterialsUsd, 0.01)
+
+        // 6. Family Season Schedule Importer & Double-Booked Evening Carpool Conflict Solver
+        val rawEmail = """
+            - 4/14/2027 vs Exeter Township Softball 5:30 PM
+            - Apr 14, 2027 Chase Baseball @ Daniel Boone 6:00 PM
+            - 2027-04-17 BICYFL Spring Clinic 9:00 AM
+        """.trimIndent()
+        val drafts = com.geist.commandcenter.data.SeasonScheduleAndCarpoolConflictEngine.parseRawSeasonScheduleText(rawEmail)
+        assertEquals(3, drafts.size)
+        assertEquals("2027-04-14", drafts[0].dateIso)
+        assertEquals("aubree", drafts[0].lane)
+        assertEquals("chase", drafts[1].lane)
+        assertEquals("football", drafts[2].lane)
+
+        val famItems = drafts.mapIndexed { i, d ->
+            com.geist.commandcenter.data.FamilyItemEntity(
+                id = "ev-$i",
+                lane = d.lane,
+                title = d.title,
+                subtag = d.subtag,
+                dueDateIso = d.dateIso,
+                completed = false,
+                notes = d.notes,
+                createdAt = 1000L + i,
+            )
+        }
+        val conflicts = com.geist.commandcenter.data.SeasonScheduleAndCarpoolConflictEngine.detectCarpoolConflicts(
+            familyItems = famItems,
+            shifts = emptyList(),
+            clinics = clinics,
+            fromDateIso = "2027-04-01",
+        )
+        assertEquals(1, conflicts.size) // April 14, 2027 is Wednesday (Frontier Roundtable + 2 overlapping kid games!)
+        assertTrue(conflicts[0].guardrailNotice.contains("Roundtable"))
+        assertEquals(2, conflicts[0].events.size)
+
+        val assignJson = com.geist.commandcenter.data.SeasonScheduleAndCarpoolConflictEngine.encodeAssignmentsMap(
+            mapOf("ev-0" to "ALYSSA_2016", "ev-1" to "DONNA_CARPOOL")
+        )
+        val parsedAssign = com.geist.commandcenter.data.SeasonScheduleAndCarpoolConflictEngine.parseAssignmentsMap(assignJson)
+        assertEquals("ALYSSA_2016", parsedAssign["ev-0"])
+        assertEquals("DONNA_CARPOOL", parsedAssign["ev-1"])
+    }
 }
 

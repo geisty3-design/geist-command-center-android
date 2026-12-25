@@ -831,6 +831,263 @@ object GeistPdfExporter {
         return outFile
     }
 
+    /**
+     * 6. v5.0.0: CPA-Ready Annual Tax, Payroll, Dual-Kia Mileage & Scouting Charitable Master Packet PDF
+     */
+    fun exportYearEndMasterTaxPacketPdf(
+        context: Context,
+        report: com.geist.commandcenter.data.YearEndMasterTaxReport,
+    ): File {
+        val doc = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create()
+        val page = doc.startPage(pageInfo)
+        val c = page.canvas
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 17f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_GOLD
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val secPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_FOREST
+            textSize = 12f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 10f
+        }
+        val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_MUTED
+            textSize = 8.8f
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = COLOR_BORDER
+            strokeWidth = 1f
+        }
+
+        // Header banner
+        fillPaint.color = COLOR_FOREST
+        c.drawRoundRect(RectF(MARGIN, 34f, PAGE_W - MARGIN, 102f), 10f, 10f, fillPaint)
+        c.drawText("GEIST COMMAND CENTER — ${report.taxYear} ANNUAL TAX & PAYROLL PACKET", MARGIN + 16f, 62f, titlePaint)
+        c.drawText(
+            "Chad Geist · Travel CCMA (Dermatology Partners) & Scouting America Frontier District Volunteer",
+            MARGIN + 16f,
+            84f,
+            subPaint,
+        )
+
+        var y = 126f
+        fun drawSectionCard(title: String, rows: List<Pair<String, String>>, accentBg: Int = COLOR_FOREST_SOFT) {
+            c.drawText(title, MARGIN, y, secPaint)
+            y += 8f
+            val boxH = (rows.size * 22f) + 14f
+            fillPaint.color = accentBg
+            c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + boxH), 8f, 8f, fillPaint)
+            c.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + boxH), 8f, 8f, strokePaint)
+            var ry = y + 18f
+            rows.forEachIndexed { idx, (label, value) ->
+                val isLast = idx == rows.lastIndex
+                c.drawText(label, MARGIN + 12f, ry, if (isLast) boldPaint else bodyPaint)
+                val valW = boldPaint.measureText(value)
+                c.drawText(value, PAGE_W - MARGIN - 14f - valW, ry, boldPaint)
+                ry += 22f
+            }
+            y += boxH + 18f
+        }
+
+        drawSectionCard(
+            "1. W-2 Payroll & FLSA Weekly Overtime Audit ($21.96/hr Base · $32.94/hr 1.5x OT)",
+            listOf(
+                "Regular Worked Hours (<= 40.0 hrs/wk)" to String.format(Locale.US, "%.2f hrs", report.regularWorkedHours),
+                "FLSA Weekly Overtime Hours (> 40.0 hrs/wk)" to String.format(Locale.US, "%.2f hrs", report.overtimeWorkedHours),
+                "Paid Leave / PTO / Holiday Straight-Time Hours" to String.format(Locale.US, "%.2f hrs", report.paidLeaveHours),
+                "Total Logged Shift Days / Distinct Clinics Worked" to "${report.totalShiftCount} days · ${report.distinctClinicsWorked} clinics",
+                "Estimated Annual W-2 Gross Wages" to String.format(Locale.US, "$%,.2f", report.estimatedW2GrossWagesUsd),
+            ),
+        )
+
+        val bizRows = mutableListOf(
+            "Total Kia Work Miles Driven (Birdsboro 19508 Base)" to String.format(Locale.US, "%,.1f mi", report.totalWorkKiaMiles),
+            "Employer Reimbursed Miles ($0.76/mi · -6.9 mi/day · 5 local excluded)" to String.format(Locale.US, "%,.1f mi", report.reimbursedWorkMiles),
+            "Unreimbursed Local & Daily-Deducted Work Miles" to String.format(Locale.US, "%,.1f mi", report.unreimbursedWorkMiles),
+            "PA Turnpike Tolls & Clinic Parking Receipts" to String.format(Locale.US, "$%,.2f", report.tollsAndParkingUsd),
+        )
+        if (report.kia2023BusinessUsePercent != null) {
+            bizRows.add("2023 Kia Soul Annual Business-Use Odometer Share" to "${report.kia2023BusinessUsePercent}%")
+        }
+        bizRows.add("Total Tax-Free Employer Mileage Reimbursement" to String.format(Locale.US, "$%,.2f", report.totalEmployerMileageReimbUsd))
+        drawSectionCard("2. Travel CCMA Clinic Mileage, Tolls & 2023 Kia Soul Odometer Ledger", bizRows)
+
+        drawSectionCard(
+            "3. IRS Schedule A Scouting America Volunteer Charitable Deduction ($0.14/mi)",
+            listOf(
+                "Volunteer Scouting America Driving Miles (Hawk Mountain Council)" to String.format(Locale.US, "%,.1f mi", report.scoutingVolunteerMiles),
+                "IRS Charitable Mileage Valuation ($0.14/mi Statutory Rate)" to String.format(Locale.US, "$%,.2f", report.scoutingIrsMileageDeductionUsd),
+                "Unreimbursed Out-of-Pocket Scouting Volunteer Supplies & Uniforms" to String.format(Locale.US, "$%,.2f", report.scoutingOutOfPocketExpensesUsd),
+                "Total Schedule A Scouting America Charitable Deduction" to String.format(Locale.US, "$%,.2f", report.totalScoutingCharitableDeductionUsd),
+            ),
+            accentBg = COLOR_GOLD_SOFT,
+        )
+
+        c.drawText(
+            "Prepared ${LocalDate.now()} by Geist Command Center v5.0 · Zero patient/PHI data · Keep with W-2 & receipts for CPA review.",
+            MARGIN,
+            PAGE_H - 26f,
+            mutedPaint,
+        )
+        doc.finishPage(page)
+
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val outFile = File(dir, "Geist_${report.taxYear}_Annual_Tax_Payroll_Scouting_Packet.pdf")
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return outFile
+    }
+
+    /**
+     * 7. v5.0.0: Printable Landscape 3-Part Perforated BSA Application for Merit Badge ("Blue Card") PDF
+     *    Columns: (1) Application / Unit Leader Copy · (2) Applicant's (Scout's) Record · (3) Counselor's Record
+     */
+    fun exportThreePartBlueCardPdf(
+        context: Context,
+        badge: MeritBadgeEntity,
+        scoutName: String,
+        troop: String,
+        completedReqs: List<String>,
+        isComplete: Boolean,
+        dateIso: String = LocalDate.now().toString(),
+    ): File {
+        val doc = PdfDocument()
+        val landW = 792
+        val landH = 612
+        val pageInfo = PdfDocument.PageInfo.Builder(landW, landH, 1).create()
+        val page = doc.startPage(pageInfo)
+        val c = page.canvas
+
+        val blueHeader = Color.parseColor("#164A84")
+        val blueTint = Color.parseColor("#EBF3FC")
+        val blueBorder = Color.parseColor("#8FB5DE")
+
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = blueBorder
+            strokeWidth = 1.4f
+        }
+        val perfPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.parseColor("#7A9CC2")
+            strokeWidth = 1f
+        }
+        val hPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val subHPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CFE4FF")
+            textSize = 8.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#35557A")
+            textSize = 8.2f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 9.6f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_INK
+            textSize = 8.5f
+        }
+
+        // Outer card background
+        fill.color = blueTint
+        c.drawRoundRect(RectF(24f, 24f, landW - 24f, landH - 24f), 10f, 10f, fill)
+        c.drawRoundRect(RectF(24f, 24f, landW - 24f, landH - 24f), 10f, 10f, border)
+
+        val colW = (landW - 48f) / 3f
+        val panels = listOf(
+            "PART 1 · UNIT / ADVANCEMENT COPY" to "Retained by Troop Advancement Chair",
+            "PART 2 · APPLICANT'S (SCOUT) RECORD" to "Retained by Scout until Eagle BOR",
+            "PART 3 · COUNSELOR'S RECORD" to "Retained by Chad Geist (Frontier District)",
+        )
+
+        panels.forEachIndexed { idx, (panelTitle, panelSub) ->
+            val left = 24f + (idx * colW)
+            val right = left + colW
+            if (idx > 0) {
+                // Dashed perforation fold line
+                var py = 30f
+                while (py < landH - 30f) {
+                    c.drawLine(left, py, left, (py + 6f).coerceAtMost(landH - 30f), perfPaint)
+                    py += 11f
+                }
+            }
+
+            fill.color = blueHeader
+            c.drawRoundRect(RectF(left + 10f, 34f, right - 10f, 84f), 6f, 6f, fill)
+            c.drawText(panelTitle, left + 18f, 54f, hPaint)
+            c.drawText(panelSub, left + 18f, 71f, subHPaint)
+
+            var y = 104f
+            fun field(lbl: String, value: String) {
+                c.drawText(lbl.uppercase(Locale.US), left + 16f, y, labelPaint)
+                c.drawText(value.take(34), left + 16f, y + 13f, valPaint)
+                c.drawLine(left + 16f, y + 17f, right - 16f, y + 17f, border)
+                y += 32f
+            }
+
+            field("Merit Badge", "${badge.name}${if (badge.isEagle) " (Eagle Required)" else ""}")
+            field("Applicant (Scout)", scoutName.ifBlank { "Scout Candidate" })
+            field("Unit & District / Council", "${troop.ifBlank { "Troop" }} · Frontier / Hawk Mountain")
+            field("Status & Date", "${if (isComplete) "COMPLETED BLUE CARD" else "PARTIAL RECORD"} · $dateIso")
+
+            c.drawText("VERIFIED REQUIREMENTS (${completedReqs.size})", left + 16f, y + 4f, labelPaint)
+            y += 18f
+            val shown = if (completedReqs.isEmpty()) listOf("In counseling — requirements in progress") else completedReqs.take(10)
+            for (req in shown) {
+                c.drawText("✓ ${req.take(38)}", left + 16f, y, bodyPaint)
+                y += 15f
+            }
+            if (completedReqs.size > 10) {
+                c.drawText("+ ${completedReqs.size - 10} additional requirement(s) initialed", left + 16f, y, bodyPaint)
+            }
+
+            // Counselor & Unit Leader signature boxes at bottom of each stub
+            val sigY = landH - 108f
+            c.drawText("MERIT BADGE COUNSELOR", left + 16f, sigY, labelPaint)
+            c.drawText("Chad Geist · Hawk Mountain Council #528", left + 16f, sigY + 13f, valPaint)
+            c.drawText("Counselor Signature: ______________________", left + 16f, sigY + 32f, bodyPaint)
+            c.drawText("Unit Leader Sig: __________________________", left + 16f, sigY + 52f, bodyPaint)
+        }
+
+        doc.finishPage(page)
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val safeScout = scoutName.ifBlank { "Scout" }.replace(Regex("""[^A-Za-z0-9]+"""), "_")
+        val safeBadge = badge.name.replace(Regex("""[^A-Za-z0-9]+"""), "_")
+        val outFile = File(dir, "BlueCard_3Part_${safeBadge}_${safeScout}.pdf")
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return outFile
+    }
+
     fun sharePdfFile(context: Context, pdfFile: File, chooserTitle: String) {
         runCatching {
             val uri = FileProvider.getUriForFile(

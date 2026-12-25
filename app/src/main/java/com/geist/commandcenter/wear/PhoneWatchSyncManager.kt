@@ -359,6 +359,19 @@ object PhoneWatchSyncManager {
         obj.put("morningDoneToday", morningDone)
         obj.put("eveningDoneToday", eveningDone)
 
+        val liveDrive = com.geist.commandcenter.commute.KiaGpsTripTrackerService.activeTripFlow.value
+        val parkedPin = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.parseParkedPinJson(
+            settings[com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.SETTINGS_KEY_LAST_PARKED_KIA_JSON]
+        )
+        obj.put("isGpsDriving", liveDrive != null)
+        obj.put("activeGpsDriveMiles", liveDrive?.totalMiles ?: 0.0)
+        obj.put("activeGpsSpeedMph", liveDrive?.currentSpeedMph ?: 0.0)
+        obj.put("parkedKiaLabel", parkedPin?.vehicleLabel.orEmpty())
+        obj.put("parkedKiaPlace", parkedPin?.placeLabel.orEmpty())
+        obj.put("parkedKiaTime12h", parkedPin?.parkedTime12h.orEmpty())
+        obj.put("parkedKiaLat", parkedPin?.lat ?: 0.0)
+        obj.put("parkedKiaLon", parkedPin?.lon ?: 0.0)
+
         val clArr = JSONArray()
         familyItems
             .sortedWith(compareBy<FamilyItemEntity> { it.completed }.thenByDescending { it.createdAt })

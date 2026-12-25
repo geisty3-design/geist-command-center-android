@@ -1536,6 +1536,15 @@ fun WeeklyRhythmScreen(
             )
         }
 
+        // v5.0.0: Eagle Scout Service Project Workbook & Printable 3-Part Blue Card PDF Studio
+        item {
+            EagleProjectWorkbookAndThreePartBlueCard(
+                state = state,
+                viewModel = viewModel,
+                showBlueCardStudio = true,
+            )
+        }
+
         // =====================================================================
         // 4. MY 18 MERIT BADGES & SCOUT PROGRESS (EMBROIDERED PATCH MEDALLIONS)
         // =====================================================================
