@@ -38,9 +38,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -139,6 +141,7 @@ fun WeeklyRhythmScreen(
     onNavigateTab: (GeistTab) -> Unit = {},
     onOpenGoogleHub: () -> Unit = {},
     initialSubView: String = "rhythm",
+    displayMode: String = "today_only", // today_only | scouting_badges | scouting_frontier
 ) {
     var subView by remember(initialSubView) { mutableStateOf(initialSubView) }
     val context = LocalContext.current
@@ -466,29 +469,42 @@ fun WeeklyRhythmScreen(
     val activeBadge = badgeMap[activeBadgeId] ?: state.meritBadges.firstOrNull()
     val activeBadgeScouts = state.scoutProgress.filter { it.badgeId == activeBadge?.id }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-        ) {
-            SegmentedPillRow(
-                options = listOf(
-                    "rhythm" to "Today & Rhythm",
-                    "calendar" to "All Calendars",
-                ),
-                selected = subView,
-                onSelect = { subView = it },
-            )
-        }
+    val isTodayOnly = displayMode == "today_only"
+    val isScoutingBadges = displayMode == "scouting_badges"
+    val isScoutingFrontier = displayMode == "scouting_frontier"
+    val isWorkDayToday = remember(state.shifts, state.timeEntries, todayIso) {
+        com.geist.commandcenter.data.OrganizationSectionEngine.isScheduledToWorkOnDate(
+            dateIso = todayIso,
+            shifts = state.shifts,
+            timeEntries = state.timeEntries,
+        )
+    }
 
-        if (subView == "calendar") {
-            UnifiedCalendarScreen(
-                state = state,
-                viewModel = viewModel,
-                onOpenGoogleHub = onOpenGoogleHub,
-            )
-            return@Column
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (isTodayOnly) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+            ) {
+                SegmentedPillRow(
+                    options = listOf(
+                        "rhythm" to "Today & Rhythm",
+                        "calendar" to "All Calendars",
+                    ),
+                    selected = subView,
+                    onSelect = { subView = it },
+                )
+            }
+
+            if (subView == "calendar") {
+                UnifiedCalendarScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    onOpenGoogleHub = onOpenGoogleHub,
+                )
+                return@Column
+            }
         }
 
         var showWeekAheadRitualSheet by remember { mutableStateOf(false) }
@@ -506,8 +522,9 @@ fun WeeklyRhythmScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
         // =====================================================================
-        // 1. PHOTOGRAPHIC HAWK MOUNTAIN COMMAND CENTER HQ HERO
+        // 1. PHOTOGRAPHIC HAWK MOUNTAIN COMMAND CENTER HQ HERO (TODAY ONLY)
         // =====================================================================
+        if (isTodayOnly) {
         item {
             PhotographicHeroCard(
                 photoRes = R.drawable.photo_hawk_mountain,
@@ -779,52 +796,61 @@ fun WeeklyRhythmScreen(
                     }
                 }
 
-                // 2x2 Spatial Bento Quick-Jump Grid
+                // 2x2 Spatial Bento Quick-Jump Grid (Day-Aware Work vs Off-Day Driving + Dedicated Scouting + Family + Journal)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (isWorkDayToday) {
+                            val todayShift = state.shifts.firstOrNull { it.dateIso == todayIso }
+                            HeroBentoTile(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.Schedule,
+                                eyebrow = "WORK",
+                                headline = todayShift?.let { clinicMap[it.clinicId]?.name ?: it.clinicId } ?: "On Shift Today",
+                                detail = todayShift?.let { "Leave ${CommuteMath.formatTime12h(it.leaveBy)} · Clock & Pay" } ?: "Clock · Shifts · Pay",
+                                onClick = { onNavigateTab(GeistTab.WORK) },
+                            )
+                        } else {
+                            HeroBentoTile(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Default.DirectionsCar,
+                                eyebrow = "DRIVING",
+                                headline = activeVehicle?.name?.let { if (it.contains("2023")) "2023 Kia Soul" else it } ?: "Kia Cockpit",
+                                detail = "Off-Day · Oil $oilMilesLeft mi",
+                                onClick = { onNavigateTab(GeistTab.DRIVING) },
+                            )
+                        }
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
-                            icon = Icons.Default.DirectionsCar,
-                            eyebrow = "CLINICS & KIA",
-                            headline = nextShift?.let { "${clinicMap[it.clinicId]?.name ?: it.clinicId}" } ?: "${state.clinics.size} Offices",
-                            detail = nextShift?.let { "Leave ${CommuteMath.formatTime12h(it.leaveBy)} · ${oilMilesLeft}mi" } ?: "Oil · $oilMilesLeft mi",
-                            onClick = { onNavigateTab(GeistTab.CLINIC) },
-                        )
-                        HeroBentoTile(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Groups,
-                            eyebrow = "FAMILY",
-                            headline = "$openFamilyCount Open",
-                            detail = if (daysSinceDanny >= dannyCadence) "Danny · Call due (${daysSinceDanny}d)" else "Danny · ${daysSinceDanny}d",
-                            highlightDetail = daysSinceDanny >= dannyCadence,
-                            onClick = { onNavigateTab(GeistTab.FAMILY) },
+                            icon = Icons.Default.Explore,
+                            eyebrow = "SCOUTING",
+                            headline = "18 Badges & Kids",
+                            detail = "${state.mbSessions.size} Counseling · Aubree & Chase",
+                            onClick = { onNavigateTab(GeistTab.SCOUTING) },
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Book,
-                            eyebrow = "ANCHOR",
-                            headline = "${streaks.currentStreak}d Streak",
-                            detail = "AM ${if (morningDone) "✓" else "○"} · PM ${if (eveningDone) "✓" else "○"}",
-                            onClick = { onNavigateTab(GeistTab.JOURNAL) },
+                            icon = Icons.Default.Groups,
+                            eyebrow = "FAMILY",
+                            headline = "$openFamilyCount Open",
+                            detail = if (daysSinceDanny >= dannyCadence) "Danny · Call due (${daysSinceDanny}d)" else "Home · Sports · Support",
+                            highlightDetail = daysSinceDanny >= dannyCadence,
+                            onClick = { onNavigateTab(GeistTab.FAMILY) },
                         )
                         HeroBentoTile(
                             modifier = Modifier.weight(1f),
-                            icon = Icons.Default.Email,
-                            eyebrow = "GOOGLE",
-                            headline = if (hubState.gmailMessages.isNotEmpty()) "${hubState.gmailMessages.size} Mail" else "${hubState.pixelCalendars.size} Calendars",
-                            detail = hubState.gmailMessages.firstOrNull()?.subject ?: "Calendar · Drive · Mail",
-                            onClick = onOpenGoogleHub,
+                            icon = Icons.Default.Book,
+                            eyebrow = "JOURNAL",
+                            headline = "${streaks.currentStreak}d Streak",
+                            detail = "AM ${if (morningDone) "✓" else "○"} · PM ${if (eveningDone) "✓" else "○"}",
+                            onClick = { onNavigateTab(GeistTab.JOURNAL) },
                         )
                     }
                 }
             }
         }
 
-        // =====================================================================
-        // 1.0B. VERSION 4.0 FLAGSHIP: ADAPTIVE COMMAND DECK + ASK COMMAND CENTER
-        // =====================================================================
         item {
             V4AdaptiveCommandDeckAndAskCard(
                 state = state,
@@ -833,31 +859,6 @@ fun WeeklyRhythmScreen(
             )
         }
 
-        // =====================================================================
-        // 1.0C. VERSION 4.0 FLAGSHIP: 3-IN-1 ON-DEVICE CAMERA & SCREENSHOT OCR
-        // =====================================================================
-        item {
-            ThreeInOneCameraOcrScannerCard(
-                state = state,
-                viewModel = viewModel,
-                defaultMode = "SCHEDULE",
-                initiallyExpanded = false,
-            )
-        }
-
-        // =====================================================================
-        // 1.0D. VERSION 4.0 FLAGSHIP: TIME-MACHINE SNAPSHOTS & SELECTIVE SHARE
-        // =====================================================================
-        item {
-            TimeMachineSnapshotAndFamilyBeamCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // =====================================================================
-        // 1A. WAVE 4.1: SUNDAY NIGHT "WEEK-AHEAD READINESS RITUAL" BANNER
-        // =====================================================================
         item {
             WeekAheadRitualBanner(
                 state = state,
@@ -865,9 +866,6 @@ fun WeeklyRhythmScreen(
             )
         }
 
-        // =====================================================================
-        // 1B. LIVE BIRDSBORO COMMUTE WEATHER & HANDS-FREE VOICE BRIEFING
-        // =====================================================================
         item {
             MorningBriefingWeatherAndVoiceCard(
                 state = state,
@@ -876,24 +874,6 @@ fun WeeklyRhythmScreen(
             )
         }
 
-        // Wave 9 (v3.4.0): 1-Tap Dreambeans Morning Brew & Pixel Journal Quick Bar
-        item {
-            DreambeansAndPixelJournalQuickBar(
-                onJumpToJournalTab = { onNavigateTab(com.geist.commandcenter.ui.GeistTab.JOURNAL) },
-            )
-        }
-
-        // =====================================================================
-        // 1C. WAVE 8.4: TODAY VIEW "CLINIC PROVIDER & ROOMING QUICK-CARD"
-        // =====================================================================
-        item {
-            TodayClinicProviderQuickCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 10.2: "Drive-Home Brain Dump" Smart Router (1 Voice Memo -> 4 Modules)
         item {
             DriveHomeBrainDumpRouterCard(
                 state = state,
@@ -901,32 +881,26 @@ fun WeeklyRhythmScreen(
             )
         }
 
-        // Wave 10.7: Clinic-Floor & Trail Step Log + 60s Merit Badge Fitness Benchmark Timer
         item {
-            ClinicTrailStepAndFitnessTimerCard(
-                state = state,
-                viewModel = viewModel,
+            DreambeansAndPixelJournalQuickBar(
+                onJumpToJournalTab = { onNavigateTab(com.geist.commandcenter.ui.GeistTab.JOURNAL) },
             )
         }
-
-        // Wave 10.6: Year-End Tax & Annual Command Dossier PDF ("Command Center Wrapped")
-        item {
-            AnnualCommandDossierCard(state = state)
         }
 
-        // Wave 11 (v3.6.0): Scoutbook Plus Youth Advancement & Activity Record (Aubree & Chase)
-        item {
-            ScoutbookPlusYouthBinderCard(
-                state = state,
-                viewModel = viewModel,
-                defaultScoutKey = "aubree",
-                initiallyExpanded = false,
-            )
+        if (isScoutingBadges) {
+            item {
+                ClinicTrailStepAndFitnessTimerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         // =====================================================================
         // 2. ANDROID 18 VERTICAL DATE PILL CALENDAR + MERGED DAY AGENDA
         // =====================================================================
+        if (isTodayOnly || isScoutingBadges) {
         item {
             BentoCard {
                 Row(
@@ -935,7 +909,10 @@ fun WeeklyRhythmScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Weekly Rhythm", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            if (isScoutingBadges) "Merit Badge Guardrail Scheduler" else "Weekly Rhythm",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
                         Text(
                             "Google Calendar + Merit Badges + Clinic Shifts",
                             style = MaterialTheme.typography.bodySmall,
@@ -1251,98 +1228,100 @@ fun WeeklyRhythmScreen(
                     }
                 }
 
-                // Clean Bottom-Sheet Booking Trigger Button
-                ExpressivePrimaryButton(
-                    text = if (selectedRule.allowed) "+ New Merit Badge Session" else "Locked · ${selectedRule.shortLabel}",
-                    icon = if (selectedRule.allowed) Icons.Default.Add else Icons.Default.Lock,
-                    containerColor = if (selectedRule.allowed) MaterialTheme.colorScheme.primary else Color(0xFFB45309),
-                    contentColor = if (selectedRule.allowed) MaterialTheme.colorScheme.onPrimary else Color.White,
-                    onClick = { showBookingComposer = true },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (isScoutingBadges) {
+                    // Clean Bottom-Sheet Booking Trigger Button
+                    ExpressivePrimaryButton(
+                        text = if (selectedRule.allowed) "+ New Merit Badge Session" else "Locked · ${selectedRule.shortLabel}",
+                        icon = if (selectedRule.allowed) Icons.Default.Add else Icons.Default.Lock,
+                        containerColor = if (selectedRule.allowed) MaterialTheme.colorScheme.primary else Color(0xFFB45309),
+                        contentColor = if (selectedRule.allowed) MaterialTheme.colorScheme.onPrimary else Color.White,
+                        onClick = { showBookingComposer = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
-                bookingResult?.let { res ->
-                    val (bg, fg, title, msg) = when (res) {
-                        is BookingResult.Blocked -> Quad(
-                            MaterialTheme.colorScheme.errorContainer,
-                            MaterialTheme.colorScheme.onErrorContainer,
-                            res.title,
-                            res.reason,
-                        )
-                        is BookingResult.Success -> Quad(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.onPrimaryContainer,
-                            "Session Scheduled",
-                            res.message,
-                        )
-                        is BookingResult.Error -> Quad(
-                            MaterialTheme.colorScheme.secondaryContainer,
-                            MaterialTheme.colorScheme.onSecondaryContainer,
-                            "Check Details",
-                            res.message,
-                        )
-                    }
-                    Surface(shape = RoundedCornerShape(18.dp), color = bg) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(title, style = MaterialTheme.typography.titleSmall, color = fg, fontWeight = FontWeight.Bold)
-                            Text(msg, style = MaterialTheme.typography.bodySmall, color = fg)
+                    bookingResult?.let { res ->
+                        val (bg, fg, title, msg) = when (res) {
+                            is BookingResult.Blocked -> Quad(
+                                MaterialTheme.colorScheme.errorContainer,
+                                MaterialTheme.colorScheme.onErrorContainer,
+                                res.title,
+                                res.reason,
+                            )
+                            is BookingResult.Success -> Quad(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                MaterialTheme.colorScheme.onPrimaryContainer,
+                                "Session Scheduled",
+                                res.message,
+                            )
+                            is BookingResult.Error -> Quad(
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                MaterialTheme.colorScheme.onSecondaryContainer,
+                                "Check Details",
+                                res.message,
+                            )
+                        }
+                        Surface(shape = RoundedCornerShape(18.dp), color = bg) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(title, style = MaterialTheme.typography.titleSmall, color = fg, fontWeight = FontWeight.Bold)
+                                Text(msg, style = MaterialTheme.typography.bodySmall, color = fg)
+                            }
                         }
                     }
-                }
 
-                // Scheduled Merit Badge Sessions (Swipe Left to Remove + Undo)
-                if (state.mbSessions.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        "Upcoming Counseling (${state.mbSessions.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    state.mbSessions.forEach { sess ->
-                        val isOnGCal = "mb:${sess.id}" in syncedGeistKeys
-                        SwipeActionTile(
-                            itemKey = sess.id,
-                            onDelete = { viewModel.deleteMbSessionWithUndo(sess) },
-                        ) {
-                            TonalListTile {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(
-                                                text = "${badgeMap[sess.badgeId]?.name ?: sess.badgeId} · ${sess.format}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            if (isOnGCal) {
-                                                StatusCapsule(
-                                                    text = "On GCal",
-                                                    containerColor = Forest800,
-                                                    contentColor = Color.White,
+                    // Scheduled Merit Badge Sessions (Swipe Left to Remove + Undo)
+                    if (state.mbSessions.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            "Upcoming Counseling (${state.mbSessions.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        state.mbSessions.forEach { sess ->
+                            val isOnGCal = "mb:${sess.id}" in syncedGeistKeys
+                            SwipeActionTile(
+                                itemKey = sess.id,
+                                onDelete = { viewModel.deleteMbSessionWithUndo(sess) },
+                            ) {
+                                TonalListTile {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = "${badgeMap[sess.badgeId]?.name ?: sess.badgeId} · ${sess.format}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
                                                 )
+                                                if (isOnGCal) {
+                                                    StatusCapsule(
+                                                        text = "On GCal",
+                                                        containerColor = Forest800,
+                                                        contentColor = Color.White,
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "${sess.scoutName} · ${formatFriendlyDateLabel(sess.dateIso)} at ${CommuteMath.formatTime12h(sess.startTime)}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            if (sess.notes.isNotBlank()) {
+                                                Text(sess.notes, style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
-                                        Text(
-                                            text = "${sess.scoutName} · ${formatFriendlyDateLabel(sess.dateIso)} at ${CommuteMath.formatTime12h(sess.startTime)}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        if (sess.notes.isNotBlank()) {
-                                            Text(sess.notes, style = MaterialTheme.typography.bodySmall)
+                                        IconButton(onClick = { viewModel.syncMbSessionToGoogleCalendar(context, sess, openFallback = true) }) {
+                                            Icon(
+                                                Icons.Default.CalendarMonth,
+                                                contentDescription = "Add to Google Calendar",
+                                                tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
+                                            )
                                         }
-                                    }
-                                    IconButton(onClick = { viewModel.syncMbSessionToGoogleCalendar(context, sess, openFallback = true) }) {
-                                        Icon(
-                                            Icons.Default.CalendarMonth,
-                                            contentDescription = "Add to Google Calendar",
-                                            tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
-                                        )
                                     }
                                 }
                             }
@@ -1351,10 +1330,12 @@ fun WeeklyRhythmScreen(
                 }
             }
         }
+        }
 
         // =====================================================================
         // 3. HAWK MOUNTAIN COUNCIL EVENTS (PROMOTING FRONTIER DISTRICT)
         // =====================================================================
+        if (isScoutingFrontier) {
         item {
             CollapsibleBentoCard(
                 title = "Hawk Mountain Council",
@@ -1362,7 +1343,7 @@ fun WeeklyRhythmScreen(
                 badgeText = "${frontierEvents.size} Frontier",
                 badgeContainerColor = Gold500,
                 badgeContentColor = Color(0xFF14221B),
-                initiallyExpanded = false,
+                initiallyExpanded = true,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1519,15 +1500,19 @@ fun WeeklyRhythmScreen(
                 }
             }
         }
-
-        // v4.2.0: 1-Tap Text Today's Game Plan + Nightstand StandBy View
-        item {
-            DailyGamePlanSmsAndNightstandCard(
-                state = state,
-                dateIso = selectedDate.toString(),
-            )
         }
 
+        // v4.2.0: 1-Tap Text Today's Game Plan + Nightstand StandBy View
+        if (isTodayOnly) {
+            item {
+                DailyGamePlanSmsAndNightstandCard(
+                    state = state,
+                    dateIso = selectedDate.toString(),
+                )
+            }
+        }
+
+        if (isScoutingBadges) {
         // v4.2.0: Live Merit Badge Counseling Session Runner (For All 18 Counseled Badges)
         item {
             MeritBadgeCounselingSessionRunnerCard(
@@ -1811,61 +1796,60 @@ fun WeeklyRhythmScreen(
             )
         }
 
-        // Wave 7.3 & 7.5: Scouter QR Pass + Clinic-to-Evening Handoff Radar
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Roundtable & Camporee Pass",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                FrontierScouterQrPassPill(state = state)
-            }
-        }
-
-        item {
-            EveningClinicToSidelineHandoffCard(state = state)
-        }
-
         // Wave 7.4: Interactive Tabletop Counseling Visual Aids
         item {
             TabletopCounselingVisualAidsCard()
         }
-
-        // Wave 7.1: Scout Med-Form (A/B/C), YPT Rings & Campout Loadout Deck
-        item {
-            ScoutMedComplianceAndCampoutCard(
-                state = state,
-                viewModel = viewModel,
-            )
         }
 
-        // Wave 6: Frontier District Unit Health Pulse Radar (Commissioner Tools Upgrade)
-        item {
-            FrontierUnitHealthRadarCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
+        if (isScoutingFrontier) {
+            // Wave 7.3: Scouter QR Pass
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Roundtable & Camporee Pass",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    FrontierScouterQrPassPill(state = state)
+                }
+            }
 
-        // Frontier District Unit Commissioner Touchpoint Log
-        item {
-            FrontierCommissionerBentoCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
+            // Wave 6: Frontier District Unit Health Pulse Radar (Commissioner Tools Upgrade)
+            item {
+                FrontierUnitHealthRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
 
-        // Wave 8.6: Scouting America Volunteer Tax-Deduction Mileage Ledger ($0.14/mi IRS Charitable)
-        item {
-            ScoutingVolunteerTaxMileageCard(
-                state = state,
-                viewModel = viewModel,
-            )
+            // Frontier District Unit Commissioner Touchpoint Log
+            item {
+                FrontierCommissionerBentoCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Wave 7.1: Scout Med-Form (A/B/C), YPT Rings & Campout Loadout Deck
+            item {
+                ScoutMedComplianceAndCampoutCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Wave 8.6: Scouting America Volunteer Tax-Deduction Mileage Ledger ($0.14/mi IRS Charitable)
+            item {
+                ScoutingVolunteerTaxMileageCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
     }
     }

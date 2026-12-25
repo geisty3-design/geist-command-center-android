@@ -87,8 +87,8 @@ private data class LaneSpec(
 
 private val FamilyLanes = listOf(
     LaneSpec("alyssa", "Alyssa & Shared Family", "Shared plans, date nights & home rhythm", Color(0xFF183829), "Shared Plan"),
-    LaneSpec("aubree", "Aubree", "Star Scout advancement, softball & marching band", Color(0xFFC89432), "Star Scout"),
-    LaneSpec("chase", "Chase", "Scout rank advancement, baseball & football", Color(0xFF0F766E), "Scout Rank"),
+    LaneSpec("aubree", "Aubree", "Softball, marching band & home schedule", Color(0xFFC89432), "Softball"),
+    LaneSpec("chase", "Chase", "Baseball, football & home schedule", Color(0xFF0F766E), "Baseball"),
     LaneSpec("donna", "Mom (Donna)", "Household support tasks & errands", Color(0xFFC2410C), "Errands"),
     LaneSpec("danny", "Danny (South Carolina)", "Brother catch-up reminders & call notes", Color(0xFF0369A1), "Catch-Up"),
     LaneSpec("football", "Youth Football & BICYFL", "Coaching notes & BICYFL scorekeeping schedule", Color(0xFF475569), "BICYFL Scorekeeping"),
@@ -101,12 +101,14 @@ fun FamilyHubScreen(
     viewModel: GeistViewModel,
     activeProfile: com.geist.commandcenter.data.FamilyProfile = com.geist.commandcenter.data.FamilyProfile.YOU,
     onOpenGarage: () -> Unit = {},
+    onOpenScouting: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
     val syncedGeistKeys = remember(hubState.unifiedEvents) {
         hubState.unifiedEvents.mapNotNull { it.geistSyncKey.takeIf(String::isNotBlank) }.toSet()
     }
+    var familySection by remember { mutableStateOf("checklists") } // checklists | sports | support
     var laneFilter by remember(activeProfile.id) {
         mutableStateOf(
             when (activeProfile) {
@@ -126,412 +128,244 @@ fun FamilyHubScreen(
     val daysSinceDanny = runCatching {
         ChronoUnit.DAYS.between(LocalDate.parse(dannyLast), LocalDate.now()).toInt()
     }.getOrDefault(0)
+    val _unusedDannyDays = daysSinceDanny
 
     val visibleLanes = if (laneFilter == "all") FamilyLanes else FamilyLanes.filter { it.id == laneFilter }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
-            val openTotal = state.familyItems.count { !it.completed }
-            PhotographicHeroCard(
-                photoRes = R.drawable.photo_family_stadium,
-                minHeight = 192.dp,
-                scrimTopAlpha = 0.25f,
-                scrimMidAlpha = 0.56f,
-                scrimBottomAlpha = 0.89f,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FrostedGlassPill(
-                        text = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
-                            "HOME BASE · SCOUTING · SIDELINES"
-                        } else {
-                            activeProfile.badgeTitle.uppercase()
-                        }
-                    )
-                    FrostedGlassPill(
-                        text = "$openTotal Open",
-                        accentColor = Color.White,
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Text(
-                        text = "Family Hub",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    ExpressivePrimaryButton(
-                        text = "Add",
-                        icon = Icons.Default.Add,
-                        onClick = { showAddDialog = true },
-                    )
-                }
-            }
-        }
-
-        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA) {
-            item {
-                AlyssaCoCaptainHeroCard(
-                    state = state,
-                    onOpenGarage = onOpenGarage,
-                )
-            }
-        }
-
-        // v5.0.0 + v4.2.0: Zero-Tap Co-Captain Cloud Room + Season Schedule Importer & Carpool Solver
-        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
-        ) {
-            item {
-                ZeroTapCoCaptainCloudRoomCard(
-                    state = state,
-                    viewModel = viewModel,
-                    initiallyExpanded = activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA,
-                )
-            }
-            item {
-                SeasonScheduleImporterAndCarpoolSolverCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-            item {
-                CoCaptainIphoneSyncAndShortcutsCard(
-                    state = state,
-                    viewModel = viewModel,
-                    initiallyExpanded = false,
-                )
-            }
-            item {
-                DailyGamePlanSmsAndNightstandCard(state = state)
-            }
-            item {
-                CorridorOnTheWayHomeErrandRadarCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        // v5.0.0: Eagle Scout Service Project Workbook & 3-Part Blue Card Studio
-        item {
-            EagleProjectWorkbookAndThreePartBlueCard(
-                state = state,
-                viewModel = viewModel,
-                defaultScoutKey = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
-                showBlueCardStudio = activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU,
+            com.geist.commandcenter.ui.components.SegmentedPillRow(
+                options = listOf(
+                    "checklists" to "Home & Lists",
+                    "sports" to "Sports & Carpool",
+                    "support" to "Mom, Danny & Sync",
+                ),
+                selected = familySection,
+                onSelect = { familySection = it },
             )
         }
 
-        // Wave 4.2: Danny (South Carolina) Radial Ring + Mom (Donna) Route-422/222 Corridor Errand Pairing
-        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
-        ) {
+        if (familySection == "checklists") {
             item {
-                CorridorAndDannyVisualDeck(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        // Wave 4.3: Court-of-Honor & Eagle Trail Photographic Trophy Wall
-        item {
-            CourtOfHonorPhotographicWall(state = state)
-        }
-
-        // Wave 7.5: Evening Clinic-to-Sideline Handoff Radar (with 1-Tap Alyssa SMS)
-        item {
-            EveningClinicToSidelineHandoffCard(state = state)
-        }
-
-        // Wave 7.1: Scout Med-Form (A/B/C), YPT Renewal Rings & Campout Loadout Deck
-        item {
-            ScoutMedComplianceAndCampoutCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Smooth Capsule Lane Filter Pills right at top so Family Lanes shine without scrolling
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-            ) {
-                val allOpen = state.familyItems.count { !it.completed }
-                LaneCapsuleChip(
-                    label = "All ($allOpen)",
-                    selected = laneFilter == "all",
-                    accent = MaterialTheme.colorScheme.primary,
-                    onClick = { laneFilter = "all" },
-                )
-                FamilyLanes.forEach { lane ->
-                    val openCount = state.familyItems.count { it.lane == lane.id && !it.completed }
-                    LaneCapsuleChip(
-                        label = "${lane.title.substringBefore(" ")} ($openCount)",
-                        selected = laneFilter == lane.id,
-                        accent = lane.accent,
-                        onClick = { laneFilter = lane.id },
-                    )
-                }
-            }
-        }
-
-        // Wave 11 (v3.6.0): Full Scoutbook Plus Youth Advancement, 135+ Merit Badges, Rank Dates, POR & Camping Trips
-        if (laneFilter in setOf("all", "aubree", "chase") ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
-        ) {
-            item {
-                ScoutbookPlusYouthBinderCard(
-                    state = state,
-                    viewModel = viewModel,
-                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
-                    initiallyExpanded = true,
-                )
-            }
-        }
-
-        // Wave 6 + v4.0.0 Live Two-Way Scoutbook Sync: Kids' Visual 21-Badge Path to Eagle Readiness & Service Project Binder (Aubree & Chase)
-        if (laneFilter in setOf("all", "aubree", "chase") ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
-        ) {
-            item {
-                AubreeEagleBinderVisualCard(
-                    state = state,
-                    viewModel = viewModel,
-                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
-                )
-            }
-
-            item {
-                CubScoutAdventuresAndEagle512728Card(
-                    state = state,
-                    viewModel = viewModel,
-                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
-                )
-            }
-        }
-
-        // Version 4.0: Time-Machine Vault Snapshots & Selective Kids' Scouting Share Packet
-        if (laneFilter == "all") {
-            item {
-                TimeMachineSnapshotAndFamilyBeamCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        // Wave 10.4: Chase's Visual Scouting Rank Advancement Board (Scout -> Eagle)
-        if (laneFilter == "all" || laneFilter == "chase" ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
-        ) {
-            item {
-                ChaseScoutingRankBoardCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        // Wave 10.5: BICYFL & Ballfield Season Game Vault + 1-Tap Family Recap Sharer
-        if (laneFilter in setOf("all", "football", "chase", "aubree") ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE
-        ) {
-            item {
-                SidelineSeasonGameVaultCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        // Wave 6: Offline Outdoor Activity Locker (Camping Nights, Trail Miles & Service Hours for Aubree & Chase)
-        if (laneFilter == "all" || laneFilter == "aubree" || laneFilter == "chase" ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE ||
-            activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE
-        ) {
-            item {
-                OutdoorActivityVisualCard(
-                    state = state,
-                    viewModel = viewModel,
-                    defaultScoutKey = if (laneFilter == "chase" || activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE) "chase" else "aubree",
-                )
-            }
-        }
-
-        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.AUBREE || laneFilter == "aubree") {
-            item {
-                YouthAdvancementChecklistCard(
-                    title = "Aubree · Star → Life → Eagle Tracker",
-                    subtitle = "Scouting America Life Rank milestones & Eagle service planning",
-                    milestones = com.geist.commandcenter.data.YouthScoutAdvancement.aubreeStarToEagleMilestones,
-                    donePipe = state.settings["aubreeAdvancementDonePipe"],
-                    onToggleMilestone = { id ->
-                        val next = com.geist.commandcenter.data.YouthScoutAdvancement.toggleDoneId(
-                            state.settings["aubreeAdvancementDonePipe"],
-                            id,
-                        )
-                        viewModel.saveSetting("aubreeAdvancementDonePipe", next)
-                    },
-                )
-            }
-        }
-
-        if (activeProfile == com.geist.commandcenter.data.FamilyProfile.CHASE || laneFilter == "chase") {
-            item {
-                YouthAdvancementChecklistCard(
-                    title = "Chase · Trail to First Class Tracker",
-                    subtitle = "Scouting America Scout, Tenderfoot, Second Class & First Class skills",
-                    milestones = com.geist.commandcenter.data.YouthScoutAdvancement.chaseTrailToFirstClassMilestones,
-                    donePipe = state.settings["chaseAdvancementDonePipe"],
-                    onToggleMilestone = { id ->
-                        val next = com.geist.commandcenter.data.YouthScoutAdvancement.toggleDoneId(
-                            state.settings["chaseAdvancementDonePipe"],
-                            id,
-                        )
-                        viewModel.saveSetting("chaseAdvancementDonePipe", next)
-                    },
-                )
-            }
-        }
-
-        // Expressive Tonal Lane Bento Cards
-        visibleLanes.forEach { lane ->
-            item(key = lane.id) {
-                val laneItems = state.familyItems.filter { it.lane == lane.id }
-                BentoCard {
+                val openTotal = state.familyItems.count { !it.completed }
+                PhotographicHeroCard(
+                    photoRes = R.drawable.photo_family_stadium,
+                    minHeight = 178.dp,
+                    scrimTopAlpha = 0.25f,
+                    scrimMidAlpha = 0.56f,
+                    scrimBottomAlpha = 0.89f,
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(lane.accent),
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(lane.title, style = MaterialTheme.typography.titleLarge)
-                                Text(
-                                    lane.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                        FrostedGlassPill(
+                            text = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
+                                "HOME · FAMILY · HOUSEHOLD"
+                            } else {
+                                activeProfile.badgeTitle.uppercase()
                             }
+                        )
+                        FrostedGlassPill(
+                            text = "$openTotal Open",
+                            accentColor = Color.White,
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(
+                            text = "Home & Family",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        ExpressivePrimaryButton(
+                            text = "Add",
+                            icon = Icons.Default.Add,
+                            onClick = { showAddDialog = true },
+                        )
+                    }
+                }
+            }
+
+            if (activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA) {
+                item {
+                    AlyssaCoCaptainHeroCard(
+                        state = state,
+                        onOpenGarage = onOpenGarage,
+                    )
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        val allOpen = state.familyItems.count { !it.completed }
+                        LaneCapsuleChip(
+                            label = "All ($allOpen)",
+                            selected = laneFilter == "all",
+                            accent = MaterialTheme.colorScheme.primary,
+                            onClick = { laneFilter = "all" },
+                        )
+                        FamilyLanes.forEach { lane ->
+                            val openCount = state.familyItems.count { it.lane == lane.id && !it.completed }
+                            LaneCapsuleChip(
+                                label = "${lane.title.substringBefore(" ")} ($openCount)",
+                                selected = laneFilter == lane.id,
+                                accent = lane.accent,
+                                onClick = { laneFilter = lane.id },
+                            )
                         }
-                        StatusCapsule(
-                            text = "${laneItems.count { !it.completed }} active",
-                            containerColor = lane.accent.copy(alpha = 0.16f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        )
                     }
 
-                    if (lane.id == "danny") {
-                        ModernTextField(
-                            value = dannyNotes,
-                            onValueChange = {
-                                dannyNotes = it
-                                viewModel.saveSetting("dannyNotes", it)
-                            },
-                            label = "Catch-up talking points",
+                    if (laneFilter in setOf("aubree", "chase")) {
+                        OutlinedButton(
+                            onClick = onOpenScouting,
+                            shape = CircleShape,
                             modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    laneItems.forEach { item ->
-                        val isOnGCal = "family:${item.id}" in syncedGeistKeys
-                        SwipeActionTile(
-                            itemKey = item.id,
-                            onToggleComplete = { viewModel.toggleFamilyItem(item) },
-                            completeLabel = if (item.completed) "Reopen" else "Done",
-                            onDelete = { viewModel.deleteFamilyItemWithUndo(item) },
                         ) {
-                            TonalListTile(
-                                onClick = { viewModel.toggleFamilyItem(item) },
+                            Text(
+                                text = "⚜️ Aubree & Chase's Scouting is in the Scouting Section →",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            visibleLanes.forEach { lane ->
+                item(key = lane.id) {
+                    val laneItems = state.familyItems.filter { it.lane == lane.id }
+                    BentoCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Checkbox(
-                                        checked = item.completed,
-                                        onCheckedChange = { viewModel.toggleFamilyItem(item) },
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(lane.accent),
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(lane.title, style = MaterialTheme.typography.titleLarge)
+                                    Text(
+                                        lane.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if (item.subtag.isNotBlank()) {
-                                                StatusCapsule(
-                                                    text = item.subtag,
-                                                    containerColor = lane.accent.copy(alpha = 0.16f),
-                                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                                )
+                                }
+                            }
+                            StatusCapsule(
+                                text = "${laneItems.count { !it.completed }} active",
+                                containerColor = lane.accent.copy(alpha = 0.16f),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+
+                        if (lane.id == "danny") {
+                            ModernTextField(
+                                value = dannyNotes,
+                                onValueChange = {
+                                    dannyNotes = it
+                                    viewModel.saveSetting("dannyNotes", it)
+                                },
+                                label = "Catch-up talking points",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        laneItems.forEach { item ->
+                            val isOnGCal = "family:${item.id}" in syncedGeistKeys
+                            SwipeActionTile(
+                                itemKey = item.id,
+                                onToggleComplete = { viewModel.toggleFamilyItem(item) },
+                                completeLabel = if (item.completed) "Reopen" else "Done",
+                                onDelete = { viewModel.deleteFamilyItemWithUndo(item) },
+                            ) {
+                                TonalListTile(
+                                    onClick = { viewModel.toggleFamilyItem(item) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Checkbox(
+                                            checked = item.completed,
+                                            onCheckedChange = { viewModel.toggleFamilyItem(item) },
+                                        )
+                                        Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (item.subtag.isNotBlank()) {
+                                                    StatusCapsule(
+                                                        text = item.subtag,
+                                                        containerColor = lane.accent.copy(alpha = 0.16f),
+                                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                }
+                                                if (item.dueDateIso.isNotBlank()) {
+                                                    Text(
+                                                        formatFriendlyDateLabel(item.dueDateIso),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                if (isOnGCal) {
+                                                    StatusCapsule(
+                                                        text = "On GCal",
+                                                        containerColor = Forest800,
+                                                        contentColor = Color.White,
+                                                    )
+                                                }
                                             }
-                                            if (item.dueDateIso.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                item.title,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                textDecoration = if (item.completed) TextDecoration.LineThrough else null,
+                                            )
+                                            if (item.notes.isNotBlank()) {
                                                 Text(
-                                                    formatFriendlyDateLabel(item.dueDateIso),
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                    item.notes,
+                                                    style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
-                                            if (isOnGCal) {
-                                                StatusCapsule(
-                                                    text = "On GCal",
-                                                    containerColor = Forest800,
-                                                    contentColor = Color.White,
+                                        }
+                                        if (item.dueDateIso.isNotBlank()) {
+                                            IconButton(onClick = { viewModel.syncFamilyItemToGoogleCalendar(context, item, openFallback = true) }) {
+                                                Icon(
+                                                    Icons.Default.CalendarMonth,
+                                                    contentDescription = "Add to Google Calendar",
+                                                    tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
+                                                    modifier = Modifier.size(18.dp),
                                                 )
                                             }
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            item.title,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            textDecoration = if (item.completed) TextDecoration.LineThrough else null,
-                                        )
-                                        if (item.notes.isNotBlank()) {
-                                            Text(
-                                                item.notes,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                    if (item.dueDateIso.isNotBlank()) {
-                                        IconButton(onClick = { viewModel.syncFamilyItemToGoogleCalendar(context, item, openFallback = true) }) {
-                                            Icon(
-                                                Icons.Default.CalendarMonth,
-                                                contentDescription = "Add to Google Calendar",
-                                                tint = if (isOnGCal) MaterialTheme.colorScheme.primary else Gold500,
-                                                modifier = Modifier.size(18.dp),
-                                            )
                                         }
                                     }
                                 }
@@ -542,68 +376,122 @@ fun FamilyHubScreen(
             }
         }
 
-        // Secondary Collapsible Tools Below Family Lanes (Zero Visual Clutter)
-        if (laneFilter == "all" || laneFilter == "football" || laneFilter == "chase" || laneFilter == "aubree") {
+        if (familySection == "sports") {
+            item {
+                SeasonScheduleImporterAndCarpoolSolverCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                EveningClinicToSidelineHandoffCard(state = state)
+            }
+            item {
+                SidelineSeasonGameVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 BicyflAndDiamondSidelineCard(viewModel = viewModel)
             }
-        }
-
-        item {
-            val isDiamondInstalled = remember(context) {
-                context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper") != null
-            }
-            CollapsibleBentoCard(
-                title = "Diamond Scorekeeper App",
-                subtitle = "Offline Baseball, Fastpitch Softball & MLB/MiLB Scorebook",
-                icon = Icons.Default.Star,
-                badgeText = if (isDiamondInstalled) "Installed" else "Companion",
-                initiallyExpanded = false,
-            ) {
-                Text(
-                    "Full pitch rest calculator & offline paper scorebook for Chase's baseball and Aubree's fastpitch games.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            item {
+                val isDiamondInstalled = remember(context) {
+                    context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper") != null
+                }
+                CollapsibleBentoCard(
+                    title = "Diamond Scorekeeper App",
+                    subtitle = "Offline Baseball, Fastpitch Softball & MLB/MiLB Scorebook",
+                    icon = Icons.Default.Star,
+                    badgeText = if (isDiamondInstalled) "Installed" else "Companion",
+                    initiallyExpanded = false,
                 ) {
-                    Button(
-                        onClick = {
-                            val launch = context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper")
-                            if (launch != null) {
-                                context.startActivity(launch)
-                            } else {
-                                val apkIntent = Intent(
+                    Text(
+                        "Full pitch rest calculator & offline paper scorebook for Chase's baseball and Aubree's fastpitch games.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                val launch = context.packageManager.getLaunchIntentForPackage("com.chadgeist.diamondscorekeeper")
+                                if (launch != null) {
+                                    context.startActivity(launch)
+                                } else {
+                                    val apkIntent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/geisty3-design/diamond-scorekeeper/releases/latest/download/DiamondScorekeeper-pixel10.apk")
+                                    )
+                                    context.startActivity(apkIntent)
+                                }
+                            },
+                            shape = CircleShape,
+                        ) {
+                            Text(if (isDiamondInstalled) "Open Scorekeeper" else "Install Pixel App")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val webIntent = Intent(
                                     Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/geisty3-design/diamond-scorekeeper/releases/latest/download/DiamondScorekeeper-pixel10.apk")
+                                    Uri.parse("https://geisty3-design.github.io/diamond-scorekeeper/")
                                 )
-                                context.startActivity(apkIntent)
-                            }
-                        },
-                        shape = CircleShape,
-                    ) {
-                        Text(if (isDiamondInstalled) "Open Scorekeeper" else "Install Pixel App")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val webIntent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://geisty3-design.github.io/diamond-scorekeeper/")
-                            )
-                            context.startActivity(webIntent)
-                        },
-                        shape = CircleShape,
-                    ) {
-                        Text("Web App")
+                                context.startActivity(webIntent)
+                            },
+                            shape = CircleShape,
+                        ) {
+                            Text("Web App")
+                        }
                     }
                 }
             }
         }
 
-        item {
-            HouseholdFridgeBinderCard(state = state, viewModel = viewModel)
+        if (familySection == "support") {
+            if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
+                activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
+            ) {
+                item {
+                    ZeroTapCoCaptainCloudRoomCard(
+                        state = state,
+                        viewModel = viewModel,
+                        initiallyExpanded = true,
+                    )
+                }
+                item {
+                    CorridorAndDannyVisualDeck(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    CorridorOnTheWayHomeErrandRadarCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    DailyGamePlanSmsAndNightstandCard(state = state)
+                }
+                item {
+                    CoCaptainIphoneSyncAndShortcutsCard(
+                        state = state,
+                        viewModel = viewModel,
+                        initiallyExpanded = false,
+                    )
+                }
+                item {
+                    TimeMachineSnapshotAndFamilyBeamCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+            item {
+                HouseholdFridgeBinderCard(state = state, viewModel = viewModel)
+            }
         }
     }
 

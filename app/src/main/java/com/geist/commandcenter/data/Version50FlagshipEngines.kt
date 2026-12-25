@@ -886,3 +886,37 @@ object SeasonScheduleAndCarpoolConflictEngine {
             "{\"itemId\":\"${Wave10JsonCodec.esc(k)}\",\"driver\":\"${Wave10JsonCodec.esc(v)}\"}"
         }
 }
+
+// ============================================================================
+// 7. v5.1.0 ORGANIZATION SECTION ISOLATION & DAY-AWARE WORK vs DRIVING ENGINE
+// ============================================================================
+
+object OrganizationSectionEngine {
+    const val SECTION_TODAY = "TODAY"
+    const val SECTION_WORK = "WORK"
+    const val SECTION_DRIVING = "DRIVING"
+    const val SECTION_SCOUTING = "SCOUTING"
+    const val SECTION_FAMILY = "FAMILY"
+    const val SECTION_JOURNAL = "JOURNAL"
+
+    /**
+     * Returns true when Chad has a scheduled Dermatology Partners clinic shift on [dateIso]
+     * OR has an active / logged time-clock punch on [dateIso].
+     * When false, the primary navigation automatically promotes the clean Off-Day "Driving"
+     * section in place of "Work" (while keeping Work 1 tap away for advance shift planning).
+     */
+    fun isScheduledToWorkOnDate(
+        dateIso: String,
+        shifts: List<ShiftEntity>,
+        timeEntries: List<TimeEntryEntity>,
+    ): Boolean {
+        return shifts.any { it.dateIso == dateIso } ||
+            timeEntries.any { it.isActive || it.dateIso == dateIso }
+    }
+
+    fun resolvePrimaryWorkOrDrivingSection(
+        dateIso: String,
+        shifts: List<ShiftEntity>,
+        timeEntries: List<TimeEntryEntity>,
+    ): String = if (isScheduledToWorkOnDate(dateIso, shifts, timeEntries)) SECTION_WORK else SECTION_DRIVING
+}

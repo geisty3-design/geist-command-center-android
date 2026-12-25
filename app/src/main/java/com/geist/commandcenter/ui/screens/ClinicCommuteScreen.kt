@@ -103,7 +103,11 @@ import java.util.Locale
 fun ClinicCommuteScreen(
     state: GeistUiState,
     viewModel: GeistViewModel,
+    sectionFilter: String = "work_shifts", // driving | work_shifts | work_pay
 ) {
+    val showDriving = sectionFilter == "driving"
+    val showWorkShifts = sectionFilter == "work_shifts"
+    val showWorkPay = sectionFilter == "work_pay"
     val context = LocalContext.current
     val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
     val syncedGeistKeys = remember(hubState.unifiedEvents) {
@@ -215,11 +219,19 @@ fun ClinicCommuteScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveScreenHeader(
-                    eyebrow = "${state.clinics.size} Offices · Birdsboro 19508",
-                    title = "Clinics & Kia",
+                    eyebrow = when {
+                        showDriving -> "Dual-Kia Garage · Birdsboro 19508"
+                        showWorkPay -> "$21.96/hr · $0.76/mi (-6.9 mi RT)"
+                        else -> "${state.clinics.size} Offices · Birdsboro 19508"
+                    },
+                    title = when {
+                        showDriving -> "Driving & Kia Garage"
+                        showWorkPay -> "Pay, Mileage & Tax"
+                        else -> "Shifts & 51 Clinics"
+                    },
                 )
 
-                if (state.vehicles.size >= 2) {
+                if ((showDriving || showWorkShifts) && state.vehicles.size >= 2) {
                     SegmentedPillRow(
                         options = state.vehicles.map { v ->
                             val shortName = if (v.name.contains("2023")) "2023 Kia Soul" else if (v.name.contains("2016")) "Alyssa's 2016 Soul" else v.name
@@ -237,121 +249,122 @@ fun ClinicCommuteScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(
-                        onClick = { viewModel.requestOpenWave2Sheet("hop-in") },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
-                    ) {
-                        Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Hop-In Kia", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    if (showDriving || showWorkShifts) {
+                        Button(
+                            onClick = { viewModel.requestOpenWave2Sheet("hop-in") },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
+                        ) {
+                            Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Hop-In Kia", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            val targetId = selectedClinic?.id?.takeIf { it != "exeter" } ?: "lancaster"
-                            viewModel.requestOpenWave2Sheet("what-if:$targetId")
-                        },
-                        shape = CircleShape,
-                    ) {
-                        Text("Shift Profit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    }
+                    if (showWorkShifts || showWorkPay) {
+                        OutlinedButton(
+                            onClick = {
+                                val targetId = selectedClinic?.id?.takeIf { it != "exeter" } ?: "lancaster"
+                                viewModel.requestOpenWave2Sheet("what-if:$targetId")
+                            },
+                            shape = CircleShape,
+                        ) {
+                            Text("Shift Profit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
 
-                    OutlinedButton(
-                        onClick = { viewModel.requestOpenWave2Sheet("scan") },
-                        shape = CircleShape,
-                    ) {
-                        Text("Scan Schedule", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    }
+                        OutlinedButton(
+                            onClick = { viewModel.requestOpenWave2Sheet("scan") },
+                            shape = CircleShape,
+                        ) {
+                            Text("Scan Schedule", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
 
-                    OutlinedButton(
-                        onClick = {
-                            pdfScope.launch {
-                                val title = if (reimbScope == "month") "$currentMonthPrefix Mileage & Hours" else "All Logged Shifts & Hours"
-                                val pdf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    com.geist.commandcenter.pdf.GeistPdfExporter.exportTravelCcmaAnnualPacketPdf(
-                                        context = context,
-                                        periodTitle = title,
-                                        shifts = scopedShifts,
-                                        clinics = state.clinics,
-                                        timeEntries = state.timeEntries,
-                                        vehicles = state.vehicles,
-                                        serviceLogs = state.serviceLogs,
-                                        deductionMiles = deductionMiles,
-                                        ratePerMile = ratePerMile,
-                                        settings = state.settings,
-                                        datePredicate = scopeDatePredicate,
+                        OutlinedButton(
+                            onClick = {
+                                pdfScope.launch {
+                                    val title = if (reimbScope == "month") "$currentMonthPrefix Mileage & Hours" else "All Logged Shifts & Hours"
+                                    val pdf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.geist.commandcenter.pdf.GeistPdfExporter.exportTravelCcmaAnnualPacketPdf(
+                                            context = context,
+                                            periodTitle = title,
+                                            shifts = scopedShifts,
+                                            clinics = state.clinics,
+                                            timeEntries = state.timeEntries,
+                                            vehicles = state.vehicles,
+                                            serviceLogs = state.serviceLogs,
+                                            deductionMiles = deductionMiles,
+                                            ratePerMile = ratePerMile,
+                                            settings = state.settings,
+                                            datePredicate = scopeDatePredicate,
+                                        )
+                                    }
+                                    com.geist.commandcenter.pdf.GeistPdfExporter.sharePdfFile(
+                                        context,
+                                        pdf,
+                                        "Share Travel CCMA Mileage & Payroll PDF",
                                     )
                                 }
-                                com.geist.commandcenter.pdf.GeistPdfExporter.sharePdfFile(
-                                    context,
-                                    pdf,
-                                    "Share Travel CCMA Mileage & Payroll PDF",
-                                )
-                            }
-                        },
-                        shape = CircleShape,
-                    ) {
-                        Text("Export PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            },
+                            shape = CircleShape,
+                        ) {
+                            Text("Export PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
         }
 
-        // v5.0.0: Full-Screen Kia Dash Cockpit Driving Mode + Parked Kia GPS Pin & Compass
-        item {
-            KiaDashCockpitAndParkedPinCard(
-                state = state,
-                viewModel = viewModel,
-                selectedClinic = selectedClinic,
-            )
+        if (showDriving) {
+            // v5.0.0: Full-Screen Kia Dash Cockpit Driving Mode + Parked Kia GPS Pin & Compass
+            item {
+                KiaDashCockpitAndParkedPinCard(
+                    state = state,
+                    viewModel = viewModel,
+                    selectedClinic = selectedClinic,
+                )
+            }
+
+            // v4.1.0: Hands-Free Kia Bluetooth Car-Connect / Car-Stop + Live GPS Route & Mileage Intake
+            item {
+                BluetoothGpsAutoMileageCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // v4.2.0: PA Road Weather Buffer + Learned Real-World "Leave Birdsboro By" & 1-Tap Nav
+            item {
+                PaWeatherLearnedLeaveByAndNavCard(
+                    state = state,
+                    viewModel = viewModel,
+                    selectedClinic = selectedClinic,
+                    shiftStartHhMm = startTime,
+                    shiftBufferMinutes = bufferText.toIntOrNull() ?: 15,
+                )
+            }
+
+            // v4.2.0: Corridor-Smart "On the Way Home" Errand Radar (Mom / Donna & Family Pickups)
+            item {
+                CorridorOnTheWayHomeErrandRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
-        // v5.0.0: Batch Monthly Clinic Rotation Painter + Next-Month Pay & Mileage Forecaster
-        item {
-            MonthlyClinicRotationPainterCard(
-                state = state,
-                viewModel = viewModel,
-            )
+        if (showWorkShifts) {
+            // v5.0.0: Batch Monthly Clinic Rotation Painter + Next-Month Pay & Mileage Forecaster
+            item {
+                MonthlyClinicRotationPainterCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
-        // v5.0.0: 2026 -> 2027 Year-End Tax, Payroll & Scouting Deduction Closeout Wizard
-        item {
-            YearEndTaxPayrollScoutingCloseoutCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // v4.1.0: Hands-Free Kia Bluetooth Car-Connect / Car-Stop + Live GPS Route & Mileage Intake
-        item {
-            BluetoothGpsAutoMileageCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // v4.2.0: PA Road Weather Buffer + Learned Real-World "Leave Birdsboro By" & 1-Tap Nav
-        item {
-            PaWeatherLearnedLeaveByAndNavCard(
-                state = state,
-                viewModel = viewModel,
-                selectedClinic = selectedClinic,
-                shiftStartHhMm = startTime,
-                shiftBufferMinutes = bufferText.toIntOrNull() ?: 15,
-            )
-        }
-
-        // v4.2.0: Corridor-Smart "On the Way Home" Errand Radar (Mom / Donna & Family Pickups)
-        item {
-            CorridorOnTheWayHomeErrandRadarCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Photographic 2023 Kia Soul Commute Cockpit Hero
-        item {
+        if (showWorkShifts) {
+            // Photographic 2023 Kia Soul Commute & Shift Scheduler Hero
+            item {
             PhotographicHeroCard(
                 photoRes = R.drawable.photo_kia_soul,
                 minHeight = 236.dp,
@@ -726,629 +739,638 @@ fun ClinicCommuteScreen(
                     }
                 }
             }
+            }
         }
 
         // =====================================================================
-        // WAVE 5.1: INTERACTIVE 51-CLINIC PA–DE–MD HIGHWAY PIN MAP
+        // WAVE 5.1: INTERACTIVE 51-CLINIC PA–DE–MD HIGHWAY PIN MAP (WORK SHIFTS)
         // =====================================================================
-        item {
-            InteractiveClinicPinMapCard(
-                clinics = state.clinics,
-                selectedClinic = selectedClinic,
-                startTime24 = startTime,
-                bufferMin = bufferMin,
-                deductionMiles = deductionMiles,
-                ratePerMile = ratePerMile,
-                onSelectClinic = { c -> selectedClinicId = c.id },
-                onNavigateClinic = { c -> openMapsDirections(c) },
-                onOpenWhatIf = { c -> viewModel.requestOpenWave2Sheet("what-if:${c.id}") },
-            )
-        }
-
-        // =====================================================================
-        // MILEAGE REIMBURSEMENT & PAYOUT TRACKER BENTO CARD
-        // =====================================================================
-        item {
-            BentoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Mileage Reimbursement", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "-${deductionMiles} mi RT base deduction · ${CommuteMath.formatUsd(ratePerMile)}/mi · Car keeps 100% miles",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { showPolicyEditor = !showPolicyEditor },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Text("Rate", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                SegmentedPillRow(
-                    options = listOf(
-                        "month" to "This Month ($currentMonthPrefix)",
-                        "all" to "All Shifts (${state.shifts.size})",
-                    ),
-                    selected = reimbScope,
-                    onSelect = {
-                        reimbScope = it
-                        copiedExpenseReport = false
-                    },
-                )
-
-                // 3-Column Bento Summary: Est Payout | Reimbursable Mi | Actual Car Mi
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Surface(
-                        modifier = Modifier.weight(1.1f),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "EST. PAYOUT",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                CommuteMath.formatUsd(scopedReimbDollars),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "REIMB MILES",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                String.format(Locale.US, "%.1f mi", scopedReimbMiles),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "CAR MILES",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                String.format(Locale.US, "%.1f mi", scopedCarMiles),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = showPolicyEditor) {
-                    TonalListTile {
-                        Text(
-                            "Reimbursement Formula Settings",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            ModernTextField(
-                                value = deductDraft,
-                                onValueChange = { deductDraft = it },
-                                label = "RT Deduction (mi)",
-                                modifier = Modifier.weight(1f),
-                            )
-                            ModernTextField(
-                                value = rateDraft,
-                                onValueChange = { rateDraft = it },
-                                label = "Rate ($/mi)",
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                deductDraft.toDoubleOrNull()?.let {
-                                    viewModel.saveSetting("reimbDeductionMiles", it.toString())
-                                }
-                                rateDraft.toDoubleOrNull()?.let {
-                                    viewModel.saveSetting("reimbRatePerMile", it.toString())
-                                }
-                                showPolicyEditor = false
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Save Reimbursement Policy") }
-                    }
-                }
-
-                ReimbursementForwardAndManualControls(
-                    state = state,
-                    viewModel = viewModel,
+        if (showWorkShifts) {
+            item {
+                InteractiveClinicPinMapCard(
+                    clinics = state.clinics,
+                    selectedClinic = selectedClinic,
+                    startTime24 = startTime,
+                    bufferMin = bufferMin,
                     deductionMiles = deductionMiles,
                     ratePerMile = ratePerMile,
-                    datePredicate = scopeDatePredicate,
-                )
-
-                if (scopedShifts.isNotEmpty() || scopedReimbSummary.manualEntryCount > 0) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(CircleShape)
-                            .clickable {
-                                val manualEntries = com.geist.commandcenter.data.ReimbursementLedgerEngine
-                                    .parseManualEntries(state.settings["reimbManualEntriesJson"])
-                                    .filter { scopeDatePredicate(it.dateIso) }
-                                val report = buildString {
-                                    appendLine(
-                                        "Dermatology Partners Mileage Reimbursement (${if (reimbScope == "month") currentMonthPrefix else "Forward & Manual Ledger"})"
-                                    )
-                                    appendLine("Origin: Birdsboro, PA 19508 | Base Deduction: -$deductionMiles mi RT | Rate: ${CommuteMath.formatUsd(ratePerMile)}/mi")
-                                    appendLine("Rule: Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = $0.00 reimb (home cluster)")
-                                    appendLine("------------------------------------------------------------")
-                                    scopedShifts.sortedBy { it.dateIso }.forEach { s ->
-                                        val cName = clinicMap[s.clinicId]?.name ?: s.clinicId
-                                        val dec = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(
-                                            shift = s,
-                                            settings = state.settings,
-                                            deductionMiles = deductionMiles,
-                                            ratePerMile = ratePerMile,
-                                        )
-                                        if (dec.included) {
-                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT - $deductionMiles = ${dec.reimbursableMiles} reimb mi | ${CommuteMath.formatUsd(dec.payoutUsd)}")
-                                        } else {
-                                            appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT | ${dec.statusBadge} ($0.00)")
-                                        }
-                                    }
-                                    manualEntries.sortedBy { it.dateIso }.forEach { m ->
-                                        appendLine("${m.dateIso} | [Manual] ${m.label} | Reimb: ${m.reimbursableMiles} mi | ${CommuteMath.formatUsd(m.payoutUsd)}")
-                                    }
-                                    appendLine("------------------------------------------------------------")
-                                    append(
-                                        String.format(
-                                            Locale.US,
-                                            "TOTAL (%d claimed + %d manual): Car %.1f mi | Reimbursable %.1f mi | Payout %s",
-                                            scopedReimbSummary.countedShiftCount,
-                                            scopedReimbSummary.manualEntryCount,
-                                            scopedCarMiles,
-                                            scopedReimbMiles,
-                                            CommuteMath.formatUsd(scopedReimbDollars),
-                                        )
-                                    )
-                                }
-                                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cb.setPrimaryClip(ClipData.newPlainText("Mileage Reimbursement Report", report))
-                                copiedExpenseReport = true
-                            },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                if (copiedExpenseReport) Icons.Default.Check else Icons.Default.ContentCopy,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (copiedExpenseReport) "Copied Expense Log to Clipboard!" else "Copy Expense Report (${CommuteMath.formatUsd(scopedReimbDollars)})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Wave 8.1: Multi-Stop "Split / Float Day" 3-Leg Triangle Route Calculator
-        item {
-            SplitFloatDayRouteCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 10.3: Travel CCMA Derm Tray & Clinical Pocket Reference (Offline, Zero PHI)
-        item {
-            DermClinicalPocketReferenceCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 10.1: PTO, Holiday Pay & Sick-Time Ledger (FLSA-Exact @ $21.96/hr straight-time)
-        item {
-            PaidLeaveAndPtoBankCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
-        item {
-            BiweeklyPayAndMileageAuditCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
-        item {
-            PaystubExpectedVsDepositedCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 8.6: Scouting America Volunteer Tax-Deduction Mileage Ledger ($0.14/mi IRS Charitable)
-        item {
-            ScoutingVolunteerTaxMileageCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 10.6: Year-End Tax & Annual Command Dossier PDF ("Command Center Wrapped")
-        item {
-            AnnualCommandDossierCard(state = state)
-        }
-
-        // Visual Kia Soul Oil & Tire Arc Gauges + Wave 7.6 Payout vs Real Car Cost Gauge
-        activeVehicle?.let { veh ->
-            item {
-                KiaMarginVsCostVisualCard(
-                    vehicleName = veh.name,
-                    reimbSummary = scopedReimbSummary,
-                    scopeLabel = if (reimbScope == "month") "This Month ($currentMonthPrefix)" else "All Logged Mileage",
-                    mpg = if (veh.year >= 2020) 31.0 else 28.0,
+                    onSelectClinic = { c -> selectedClinicId = c.id },
+                    onNavigateClinic = { c -> openMapsDirections(c) },
+                    onOpenWhatIf = { c -> viewModel.requestOpenWave2Sheet("what-if:${c.id}") },
                 )
             }
+        }
 
+        // =====================================================================
+        // MILEAGE REIMBURSEMENT & PAYOUT TRACKER BENTO CARD (WORK PAY & TAX)
+        // =====================================================================
+        if (showWorkPay) {
             item {
-                VehicleAndMileageCraftCard(
-                    vehicle = veh,
-                    shifts = scopedShifts,
-                    deductionMiles = deductionMiles,
-                    ratePerMile = ratePerMile,
-                    settings = state.settings,
-                    datePredicate = scopeDatePredicate,
-                )
-            }
-
-            item {
-                val oilDriven = (veh.odometer - veh.lastOilOdometer).coerceAtLeast(0)
-                val oilLeft = veh.oilIntervalMiles - oilDriven
-                val oilProgress = (oilDriven.toFloat() / veh.oilIntervalMiles.coerceAtLeast(1)).coerceIn(0f, 1f)
-
-                val tireDriven = (veh.odometer - veh.lastTireOdometer).coerceAtLeast(0)
-                val tireLeft = veh.tireIntervalMiles - tireDriven
-                val tireProgress = (tireDriven.toFloat() / veh.tireIntervalMiles.coerceAtLeast(1)).coerceIn(0f, 1f)
-                val vehLogs = state.serviceLogs.filter { it.vehicleId == veh.id }
-
-                CollapsibleBentoCard(
-                    title = "${veh.name} Odometer & Service Log",
-                    subtitle = "${String.format(Locale.US, "%,d", veh.odometer)} mi · PA Insp ${veh.inspectionDue}",
-                    icon = Icons.Default.Build,
-                    badgeText = "${vehLogs.size} logs",
-                    initiallyExpanded = false,
-                ) {
+                BentoCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Mileage Reimbursement", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "-${deductionMiles} mi RT base deduction · ${CommuteMath.formatUsd(ratePerMile)}/mi · Car keeps 100% miles",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { showPolicyEditor = !showPolicyEditor },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Text("Rate", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    SegmentedPillRow(
+                        options = listOf(
+                            "month" to "This Month ($currentMonthPrefix)",
+                            "all" to "All Shifts (${state.shifts.size})",
+                        ),
+                        selected = reimbScope,
+                        onSelect = {
+                            reimbScope = it
+                            copiedExpenseReport = false
+                        },
+                    )
+
+                    // 3-Column Bento Summary: Est Payout | Reimbursable Mi | Actual Car Mi
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(
+                            modifier = Modifier.weight(1.1f),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "EST. PAYOUT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    CommuteMath.formatUsd(scopedReimbDollars),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "REIMB MILES",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    String.format(Locale.US, "%.1f mi", scopedReimbMiles),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "CAR MILES",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    String.format(Locale.US, "%.1f mi", scopedCarMiles),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showPolicyEditor) {
+                        TonalListTile {
+                            Text(
+                                "Reimbursement Formula Settings",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                ModernTextField(
+                                    value = deductDraft,
+                                    onValueChange = { deductDraft = it },
+                                    label = "RT Deduction (mi)",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ModernTextField(
+                                    value = rateDraft,
+                                    onValueChange = { rateDraft = it },
+                                    label = "Rate ($/mi)",
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    deductDraft.toDoubleOrNull()?.let {
+                                        viewModel.saveSetting("reimbDeductionMiles", it.toString())
+                                    }
+                                    rateDraft.toDoubleOrNull()?.let {
+                                        viewModel.saveSetting("reimbRatePerMile", it.toString())
+                                    }
+                                    showPolicyEditor = false
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Save Reimbursement Policy") }
+                        }
+                    }
+
+                    ReimbursementForwardAndManualControls(
+                        state = state,
+                        viewModel = viewModel,
+                        deductionMiles = deductionMiles,
+                        ratePerMile = ratePerMile,
+                        datePredicate = scopeDatePredicate,
+                    )
+
+                    if (scopedShifts.isNotEmpty() || scopedReimbSummary.manualEntryCount > 0) {
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .clip(CircleShape)
-                                .clickable { showServiceDialog = true },
+                                .clickable {
+                                    val manualEntries = com.geist.commandcenter.data.ReimbursementLedgerEngine
+                                        .parseManualEntries(state.settings["reimbManualEntriesJson"])
+                                        .filter { scopeDatePredicate(it.dateIso) }
+                                    val report = buildString {
+                                        appendLine(
+                                            "Dermatology Partners Mileage Reimbursement (${if (reimbScope == "month") currentMonthPrefix else "Forward & Manual Ledger"})"
+                                        )
+                                        appendLine("Origin: Birdsboro, PA 19508 | Base Deduction: -$deductionMiles mi RT | Rate: ${CommuteMath.formatUsd(ratePerMile)}/mi")
+                                        appendLine("Rule: Pottstown, Douglassville, Exeter, Wyomissing & West Lawn = $0.00 reimb (home cluster)")
+                                        appendLine("------------------------------------------------------------")
+                                        scopedShifts.sortedBy { it.dateIso }.forEach { s ->
+                                            val cName = clinicMap[s.clinicId]?.name ?: s.clinicId
+                                            val dec = com.geist.commandcenter.data.ReimbursementLedgerEngine.evaluateShift(
+                                                shift = s,
+                                                settings = state.settings,
+                                                deductionMiles = deductionMiles,
+                                                ratePerMile = ratePerMile,
+                                            )
+                                            if (dec.included) {
+                                                appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT - $deductionMiles = ${dec.reimbursableMiles} reimb mi | ${CommuteMath.formatUsd(dec.payoutUsd)}")
+                                            } else {
+                                                appendLine("${s.dateIso} | $cName | Car: ${s.roundTripMiles} mi RT | ${dec.statusBadge} ($0.00)")
+                                            }
+                                        }
+                                        manualEntries.sortedBy { it.dateIso }.forEach { m ->
+                                            appendLine("${m.dateIso} | [Manual] ${m.label} | Reimb: ${m.reimbursableMiles} mi | ${CommuteMath.formatUsd(m.payoutUsd)}")
+                                        }
+                                        appendLine("------------------------------------------------------------")
+                                        append(
+                                            String.format(
+                                                Locale.US,
+                                                "TOTAL (%d claimed + %d manual): Car %.1f mi | Reimbursable %.1f mi | Payout %s",
+                                                scopedReimbSummary.countedShiftCount,
+                                                scopedReimbSummary.manualEntryCount,
+                                                scopedCarMiles,
+                                                scopedReimbMiles,
+                                                CommuteMath.formatUsd(scopedReimbDollars),
+                                            )
+                                        )
+                                    }
+                                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cb.setPrimaryClip(ClipData.newPlainText("Mileage Reimbursement Report", report))
+                                    copiedExpenseReport = true
+                                },
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                Text("+ Log Service", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    TonalListTile {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column {
-                                Text("CURRENT ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(
+                                    if (copiedExpenseReport) Icons.Default.Check else Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    String.format(Locale.US, "%,d mi", veh.odometer),
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.ExtraBold,
+                                    if (copiedExpenseReport) "Copied Expense Log to Clipboard!" else "Copy Expense Report (${CommuteMath.formatUsd(scopedReimbDollars)})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    fontWeight = FontWeight.Bold,
                                 )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ModernTextField(
-                                    value = odoInput,
-                                    onValueChange = { odoInput = it },
-                                    label = "New mi",
-                                    modifier = Modifier.width(110.dp),
-                                )
-                                Button(
-                                    onClick = {
-                                        odoInput.toIntOrNull()?.let { viewModel.updateVehicleOdometer(veh, it) }
-                                        odoInput = ""
-                                    },
-                                    shape = CircleShape,
-                                ) { Text("Set") }
-                            }
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Oil Change (${veh.oilIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
-                            StatusCapsule(
-                                text = if (oilLeft <= 0) "Overdue ${-oilLeft} mi" else "$oilLeft mi left",
-                                containerColor = if (oilLeft <= 500) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = if (oilLeft <= 500) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { oilProgress },
-                            modifier = Modifier.fillMaxWidth().height(10.dp),
-                            color = if (oilLeft <= 500) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            strokeCap = StrokeCap.Round,
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Tire Rotation (${veh.tireIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                if (tireLeft <= 0) "Due now" else "$tireLeft mi left",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { tireProgress },
-                            modifier = Modifier.fillMaxWidth().height(10.dp),
-                            color = Gold500,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            strokeCap = StrokeCap.Round,
-                        )
-                    }
-
-                    if (vehLogs.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text("Recent Service History", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        vehLogs.forEach { log ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${log.serviceType} (${formatFriendlyDateLabel(log.dateIso)})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                Text("${String.format(Locale.US, "%,d", log.odometer)} mi", style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Check & Edit Previous / Upcoming Shifts Inspector (with Odometer Delta Reconciliation & Time Clock Audit)
-        item {
-            PreviousAndUpcomingShiftsInspectorCard(
-                state = state,
-                viewModel = viewModel,
-                syncedGeistKeys = syncedGeistKeys,
-            )
-        }
-
-        // Complete 51-Office PA / DE / MD Directory Collapsible Card
-        item {
-            CollapsibleBentoCard(
-                title = "All ${state.clinics.size} Clinic Locations",
-                subtitle = "PA ($paCount) · DE ($deCount) · MD ($mdCount) directory, mileage & 1-tap Maps routes",
-                icon = Icons.Default.Map,
-                badgeText = "${state.clinics.size} offices",
-                initiallyExpanded = false,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "5 home cluster offices = $0.00 reimb; 46 reimburse @ ${CommuteMath.formatUsd(ratePerMile)}/mi",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { showFullDirectory = !showFullDirectory }) {
-                        Text(if (showFullDirectory) "Show Top 10" else "Show All ${filteredClinics.size}")
-                    }
-                }
-
-                SegmentedPillRow(
-                    options = listOf(
-                        "ALL" to "All (${state.clinics.size})",
-                        "PA" to "PA ($paCount)",
-                        "DE" to "DE ($deCount)",
-                        "MD" to "MD ($mdCount)",
-                    ),
-                    selected = selectedStateFilter,
-                    onSelect = { selectedStateFilter = it },
-                )
-
-                ModernTextField(
-                    value = clinicSearchQuery,
-                    onValueChange = { clinicSearchQuery = it },
-                    label = "Search city, street, zip or route",
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    trailingIcon = {
-                        if (clinicSearchQuery.isNotEmpty()) {
-                            IconButton(onClick = { clinicSearchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                val visibleClinics = if (showFullDirectory || clinicSearchQuery.isNotBlank() || selectedStateFilter != "ALL") {
-                    filteredClinics
-                } else {
-                    filteredClinics.take(10)
-                }
-
-                visibleClinics.forEach { c ->
-                    val picked = c.id == selectedClinicId
-                    val rt = CommuteMath.roundTripMiles(c.oneWayMiles)
-                    val eligible = CommuteMath.isClinicReimbursable(c.id)
-                    val rMi = CommuteMath.reimbursableMiles(rt, deductionMiles, c.id)
-                    val rUsd = if (eligible) {
-                        CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile, c.id))
-                    } else {
-                        "No Reimb"
-                    }
-
-                    TonalListTile(
-                        containerColor = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                        onClick = { selectedClinicId = c.id },
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        "${c.name} · ${c.state}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    StatusCapsule(text = rUsd)
-                                }
-                                if (c.address.isNotBlank()) {
-                                    Text(
-                                        c.address,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Text(
-                                    "Car: $rt mi RT · Reimb: $rMi mi · ~${c.estDriveMinutes}m 1-way",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .clickable { openMapsDirections(c) },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Map, contentDescription = "Directions to ${c.name}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Version 4.0 Flagship: 3-in-1 Camera OCR Scanner, Net Pay + Tolls Packet, Dual-Kia Glovebox & MPG, 51-Clinic Coverage Wall
-        item {
-            ThreeInOneCameraOcrScannerCard(
-                state = state,
-                viewModel = viewModel,
-                defaultMode = "SCHEDULE",
-                initiallyExpanded = false,
-            )
-        }
-
-        item {
-            NetPayForecasterAndExpensePacketCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        item {
-            DualKiaGloveboxAndFuelMpgCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        item {
-            Clinic51CoverageAnalyticsCard(
-                state = state,
-            )
-        }
-
-        // Per-Clinic Site Playbook & CCMA Credentials Vault (Admin / Vault Owner Only)
-        val isVaultOwner = com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"]).isVaultOwner
-        if (isVaultOwner) {
+            // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
             item {
-                val activePb = state.clinicPlaybooks.firstOrNull { it.clinicId == selectedClinic?.id }
-                ClinicSitePlaybookAndGearCard(
-                    selectedClinic = selectedClinic,
-                    playbook = activePb,
-                    settings = state.settings,
+                BiweeklyPayAndMileageAuditCard(
+                    state = state,
                     viewModel = viewModel,
                 )
             }
 
+            // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
             item {
-                CredentialsAndCeuVaultCard(
+                PaystubExpectedVsDepositedCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Wave 10.1: PTO, Holiday Pay & Sick-Time Ledger (FLSA-Exact @ $21.96/hr straight-time)
+            item {
+                PaidLeaveAndPtoBankCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Net Pay + Tolls & Parking Expense Packet
+            item {
+                NetPayForecasterAndExpensePacketCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // v5.0.0: 2026 -> 2027 Year-End Tax, Payroll & Scouting Deduction Closeout Wizard
+            item {
+                YearEndTaxPayrollScoutingCloseoutCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Wave 10.6: Year-End Tax & Annual Command Dossier PDF ("Command Center Wrapped")
+            item {
+                AnnualCommandDossierCard(state = state)
+            }
+        }
+
+        if (showWorkShifts) {
+            // Wave 8.1: Multi-Stop "Split / Float Day" 3-Leg Triangle Route Calculator
+            item {
+                SplitFloatDayRouteCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Check & Edit Previous / Upcoming Shifts Inspector (with Odometer Delta Reconciliation & Time Clock Audit)
+            item {
+                PreviousAndUpcomingShiftsInspectorCard(
+                    state = state,
+                    viewModel = viewModel,
+                    syncedGeistKeys = syncedGeistKeys,
+                )
+            }
+
+            // Complete 51-Office PA / DE / MD Directory Collapsible Card
+            item {
+                CollapsibleBentoCard(
+                    title = "All ${state.clinics.size} Clinic Locations",
+                    subtitle = "PA ($paCount) · DE ($deCount) · MD ($mdCount) directory, mileage & 1-tap Maps routes",
+                    icon = Icons.Default.Map,
+                    badgeText = "${state.clinics.size} offices",
+                    initiallyExpanded = false,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "5 home cluster offices = $0.00 reimb; 46 reimburse @ ${CommuteMath.formatUsd(ratePerMile)}/mi",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { showFullDirectory = !showFullDirectory }) {
+                            Text(if (showFullDirectory) "Show Top 10" else "Show All ${filteredClinics.size}")
+                        }
+                    }
+
+                    SegmentedPillRow(
+                        options = listOf(
+                            "ALL" to "All (${state.clinics.size})",
+                            "PA" to "PA ($paCount)",
+                            "DE" to "DE ($deCount)",
+                            "MD" to "MD ($mdCount)",
+                        ),
+                        selected = selectedStateFilter,
+                        onSelect = { selectedStateFilter = it },
+                    )
+
+                    ModernTextField(
+                        value = clinicSearchQuery,
+                        onValueChange = { clinicSearchQuery = it },
+                        label = "Search city, street, zip or route",
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (clinicSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { clinicSearchQuery = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    val visibleClinics = if (showFullDirectory || clinicSearchQuery.isNotBlank() || selectedStateFilter != "ALL") {
+                        filteredClinics
+                    } else {
+                        filteredClinics.take(10)
+                    }
+
+                    visibleClinics.forEach { c ->
+                        val picked = c.id == selectedClinicId
+                        val rt = CommuteMath.roundTripMiles(c.oneWayMiles)
+                        val eligible = CommuteMath.isClinicReimbursable(c.id)
+                        val rMi = CommuteMath.reimbursableMiles(rt, deductionMiles, c.id)
+                        val rUsd = if (eligible) {
+                            CommuteMath.formatUsd(CommuteMath.reimbursementDollars(rt, deductionMiles, ratePerMile, c.id))
+                        } else {
+                            "No Reimb"
+                        }
+
+                        TonalListTile(
+                            containerColor = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            onClick = { selectedClinicId = c.id },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "${c.name} · ${c.state}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        StatusCapsule(text = rUsd)
+                                    }
+                                    if (c.address.isNotBlank()) {
+                                        Text(
+                                            c.address,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        "Car: $rt mi RT · Reimb: $rMi mi · ~${c.estDriveMinutes}m 1-way",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .clickable { openMapsDirections(c) },
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Map, contentDescription = "Directions to ${c.name}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Clinic51CoverageAnalyticsCard(
+                    state = state,
+                )
+            }
+
+            item {
+                ThreeInOneCameraOcrScannerCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultMode = "SCHEDULE",
+                    initiallyExpanded = false,
+                )
+            }
+
+            // Wave 10.3: Travel CCMA Derm Tray & Clinical Pocket Reference (Offline, Zero PHI)
+            item {
+                DermClinicalPocketReferenceCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // Per-Clinic Site Playbook & CCMA Credentials Vault (Admin / Vault Owner Only)
+            val isVaultOwner = com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"]).isVaultOwner
+            if (isVaultOwner) {
+                item {
+                    val activePb = state.clinicPlaybooks.firstOrNull { it.clinicId == selectedClinic?.id }
+                    ClinicSitePlaybookAndGearCard(
+                        selectedClinic = selectedClinic,
+                        playbook = activePb,
+                        settings = state.settings,
+                        viewModel = viewModel,
+                    )
+                }
+
+                item {
+                    CredentialsAndCeuVaultCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+
+        // Visual Kia Soul Oil & Tire Arc Gauges + Glovebox & Fuel MPG (DRIVING & KIA GARAGE SECTION)
+        if (showDriving) {
+            activeVehicle?.let { veh ->
+                item {
+                    KiaMarginVsCostVisualCard(
+                        vehicleName = veh.name,
+                        reimbSummary = scopedReimbSummary,
+                        scopeLabel = if (reimbScope == "month") "This Month ($currentMonthPrefix)" else "All Logged Mileage",
+                        mpg = if (veh.year >= 2020) 31.0 else 28.0,
+                    )
+                }
+
+                item {
+                    VehicleAndMileageCraftCard(
+                        vehicle = veh,
+                        shifts = scopedShifts,
+                        deductionMiles = deductionMiles,
+                        ratePerMile = ratePerMile,
+                        settings = state.settings,
+                        datePredicate = scopeDatePredicate,
+                    )
+                }
+
+                item {
+                    val oilDriven = (veh.odometer - veh.lastOilOdometer).coerceAtLeast(0)
+                    val oilLeft = veh.oilIntervalMiles - oilDriven
+                    val oilProgress = (oilDriven.toFloat() / veh.oilIntervalMiles.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+                    val tireDriven = (veh.odometer - veh.lastTireOdometer).coerceAtLeast(0)
+                    val tireLeft = veh.tireIntervalMiles - tireDriven
+                    val tireProgress = (tireDriven.toFloat() / veh.tireIntervalMiles.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val vehLogs = state.serviceLogs.filter { it.vehicleId == veh.id }
+
+                    CollapsibleBentoCard(
+                        title = "${veh.name} Odometer & Service Log",
+                        subtitle = "${String.format(Locale.US, "%,d", veh.odometer)} mi · PA Insp ${veh.inspectionDue}",
+                        icon = Icons.Default.Build,
+                        badgeText = "${vehLogs.size} logs",
+                        initiallyExpanded = true,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { showServiceDialog = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                    Text("+ Log Service", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        TonalListTile {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text("CURRENT ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        String.format(Locale.US, "%,d mi", veh.odometer),
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ModernTextField(
+                                        value = odoInput,
+                                        onValueChange = { odoInput = it },
+                                        label = "New mi",
+                                        modifier = Modifier.width(110.dp),
+                                    )
+                                    Button(
+                                        onClick = {
+                                            odoInput.toIntOrNull()?.let { viewModel.updateVehicleOdometer(veh, it) }
+                                            odoInput = ""
+                                        },
+                                        shape = CircleShape,
+                                    ) { Text("Set") }
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Oil Change (${veh.oilIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
+                                StatusCapsule(
+                                    text = if (oilLeft <= 0) "Overdue ${-oilLeft} mi" else "$oilLeft mi left",
+                                    containerColor = if (oilLeft <= 500) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = if (oilLeft <= 500) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { oilProgress },
+                                modifier = Modifier.fillMaxWidth().height(10.dp),
+                                color = if (oilLeft <= 500) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                strokeCap = StrokeCap.Round,
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Tire Rotation (${veh.tireIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    if (tireLeft <= 0) "Due now" else "$tireLeft mi left",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { tireProgress },
+                                modifier = Modifier.fillMaxWidth().height(10.dp),
+                                color = Gold500,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                strokeCap = StrokeCap.Round,
+                            )
+                        }
+
+                        if (vehLogs.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Text("Recent Service History", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            vehLogs.forEach { log ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${log.serviceType} (${formatFriendlyDateLabel(log.dateIso)})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                    Text("${String.format(Locale.US, "%,d", log.odometer)} mi", style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                DualKiaGloveboxAndFuelMpgCard(
                     state = state,
                     viewModel = viewModel,
                 )

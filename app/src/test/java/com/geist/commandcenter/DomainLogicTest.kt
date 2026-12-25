@@ -2125,5 +2125,89 @@ class DomainLogicTest {
         assertEquals("ALYSSA_2016", parsedAssign["ev-0"])
         assertEquals("DONNA_CARPOOL", parsedAssign["ev-1"])
     }
+
+    @Test
+    fun version51OrganizationSectionIsolationAndOffDayDrivingRuleWork() {
+        val scheduledShifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-1",
+                dateIso = "2026-12-28",
+                clinicId = "lancaster",
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 78.0,
+                leaveBy = "07:03",
+                mileageApplied = false,
+                notes = "",
+            )
+        )
+
+        // 1. Off-day with zero scheduled clinic shift and zero time-clock punches -> automatically promotes DRIVING!
+        assertFalse(
+            com.geist.commandcenter.data.OrganizationSectionEngine.isScheduledToWorkOnDate(
+                dateIso = "2026-12-27",
+                shifts = scheduledShifts,
+                timeEntries = emptyList(),
+            )
+        )
+        assertEquals(
+            "DRIVING",
+            com.geist.commandcenter.data.OrganizationSectionEngine.resolvePrimaryWorkOrDrivingSection(
+                dateIso = "2026-12-27",
+                shifts = scheduledShifts,
+                timeEntries = emptyList(),
+            )
+        )
+
+        // 2. Scheduled shift day -> promotes WORK!
+        assertTrue(
+            com.geist.commandcenter.data.OrganizationSectionEngine.isScheduledToWorkOnDate(
+                dateIso = "2026-12-28",
+                shifts = scheduledShifts,
+                timeEntries = emptyList(),
+            )
+        )
+        assertEquals(
+            "WORK",
+            com.geist.commandcenter.data.OrganizationSectionEngine.resolvePrimaryWorkOrDrivingSection(
+                dateIso = "2026-12-28",
+                shifts = scheduledShifts,
+                timeEntries = emptyList(),
+            )
+        )
+
+        // 3. Unscheduled day where user clocks in anyway (e.g. float coverage or admin) -> promotes WORK!
+        val activePunch = listOf(
+            com.geist.commandcenter.data.TimeEntryEntity(
+                id = "tc-1",
+                dateIso = "2026-12-26",
+                clinicId = "exeter",
+                clockInTime = "08:00",
+                clockOutTime = "",
+                clockInEpochMs = 1_700_000_000_000L,
+                clockOutEpochMs = 0L,
+                breakMinutes = 0,
+                breakStartEpochMs = 0L,
+                notes = "",
+            )
+        )
+        assertTrue(
+            com.geist.commandcenter.data.OrganizationSectionEngine.isScheduledToWorkOnDate(
+                dateIso = "2026-12-27",
+                shifts = scheduledShifts,
+                timeEntries = activePunch,
+            )
+        )
+        assertEquals(
+            "WORK",
+            com.geist.commandcenter.data.OrganizationSectionEngine.resolvePrimaryWorkOrDrivingSection(
+                dateIso = "2026-12-27",
+                shifts = scheduledShifts,
+                timeEntries = activePunch,
+            )
+        )
+    }
 }
 

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Watch
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,18 +85,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.BuildConfig
+import com.geist.commandcenter.data.OrganizationSectionEngine
 import com.geist.commandcenter.data.TimeClockMath
 import com.geist.commandcenter.ui.components.ModernTextField
+import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.screens.AnchorJournalScreen
 import com.geist.commandcenter.ui.screens.ClinicCommuteScreen
 import com.geist.commandcenter.ui.screens.DowntimeLockerScreen
 import com.geist.commandcenter.ui.screens.DowntimeQuickSheetContent
+import com.geist.commandcenter.ui.screens.DrivingHubScreen
 import com.geist.commandcenter.ui.screens.FamilyHubScreen
 import com.geist.commandcenter.ui.screens.GlobalCommandSearchDialog
 import com.geist.commandcenter.ui.screens.GoogleHubScreen
+import com.geist.commandcenter.ui.screens.ScoutingHubScreen
 import com.geist.commandcenter.ui.screens.TimeClockScreen
 import com.geist.commandcenter.ui.screens.UnifiedCalendarScreen
 import com.geist.commandcenter.ui.screens.WeeklyRhythmScreen
+import com.geist.commandcenter.ui.screens.WorkHubScreen
 import com.geist.commandcenter.ui.theme.Forest700
 import com.geist.commandcenter.ui.theme.Forest800
 import com.geist.commandcenter.ui.theme.Gold400
@@ -104,6 +110,9 @@ import kotlinx.coroutines.delay
 
 enum class GeistTab(val label: String, val icon: ImageVector) {
     RHYTHM("Today", Icons.Default.Dashboard),
+    WORK("Work", Icons.Default.Work),
+    DRIVING("Driving", Icons.Default.DirectionsCar),
+    SCOUTING("Scouting", Icons.Default.Explore),
     CALENDAR("Calendar", Icons.Default.CalendarMonth),
     CLOCK("Clock", Icons.Default.Schedule),
     CLINIC("Clinics", Icons.Default.DirectionsCar),
@@ -195,24 +204,39 @@ fun GeistApp(
         mutableStateOf(!vaultProtectionActive)
     }
 
-    // Streamlined 5-Tab Ergonomic Primary Dock (Calendar lives inside Today's top switcher; Locker in Quick Tools)
-    val visibleTabs = remember(activeProfile) {
+    val todayIsoForSection = remember { java.time.LocalDate.now().toString() }
+    val isWorkDayToday = remember(todayIsoForSection, state.shifts, state.timeEntries) {
+        OrganizationSectionEngine.isScheduledToWorkOnDate(
+            dateIso = todayIsoForSection,
+            shifts = state.shifts,
+            timeEntries = state.timeEntries,
+        )
+    }
+    var workInitialSubSection by remember { mutableStateOf("clock") }
+    var journalSubSection by remember { mutableStateOf("journal") } // journal | locker
+
+    // Streamlined 5-Tab Organization Dock:
+    // - Workday: Today · Work · Scouting · Family · Journal
+    // - Off-Day (Not scheduled to work): Today · Driving · Scouting · Family · Journal
+    val visibleTabs = remember(activeProfile, isWorkDayToday) {
         when (activeProfile) {
             com.geist.commandcenter.data.FamilyProfile.YOU -> listOf(
                 GeistTab.RHYTHM,
-                GeistTab.CLOCK,
-                GeistTab.CLINIC,
+                if (isWorkDayToday) GeistTab.WORK else GeistTab.DRIVING,
+                GeistTab.SCOUTING,
                 GeistTab.FAMILY,
                 GeistTab.JOURNAL,
             )
             com.geist.commandcenter.data.FamilyProfile.ALYSSA -> listOf(
                 GeistTab.FAMILY,
+                GeistTab.SCOUTING,
+                GeistTab.DRIVING,
                 GeistTab.CALENDAR,
-                GeistTab.CLINIC,
             )
             com.geist.commandcenter.data.FamilyProfile.AUBREE,
             com.geist.commandcenter.data.FamilyProfile.CHASE,
             -> listOf(
+                GeistTab.SCOUTING,
                 GeistTab.FAMILY,
                 GeistTab.CALENDAR,
             )
@@ -233,7 +257,12 @@ fun GeistApp(
     }
 
     LaunchedEffect(activeProfile) {
-        if (activeTab !in visibleTabs && activeTab != GeistTab.LOCKER && activeTab != GeistTab.CALENDAR) {
+        val allowedExtras = if (activeProfile.isVaultOwner) {
+            setOf(GeistTab.WORK, GeistTab.DRIVING, GeistTab.LOCKER, GeistTab.CALENDAR)
+        } else {
+            setOf(GeistTab.CALENDAR)
+        }
+        if (activeTab !in visibleTabs && activeTab !in allowedExtras) {
             activeTab = visibleTabs.first()
         }
     }
@@ -243,11 +272,34 @@ fun GeistApp(
         val matched = GeistTab.entries.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
         if (matched != null) {
             showGoogleHub = false
-            if (matched == GeistTab.CALENDAR && activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
-                rhythmInitialSubView = "calendar"
-                activeTab = GeistTab.RHYTHM
-            } else {
-                activeTab = matched
+            when {
+                matched == GeistTab.CALENDAR && activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU -> {
+                    rhythmInitialSubView = "calendar"
+                    activeTab = GeistTab.RHYTHM
+                }
+                matched == GeistTab.CLOCK -> {
+                    workInitialSubSection = "clock"
+                    activeTab = GeistTab.WORK
+                }
+                matched == GeistTab.CLINIC -> {
+                    if (activeProfile.isVaultOwner) {
+                        if (isWorkDayToday) {
+                            workInitialSubSection = "shifts"
+                            activeTab = GeistTab.WORK
+                        } else {
+                            activeTab = GeistTab.DRIVING
+                        }
+                    } else {
+                        activeTab = GeistTab.DRIVING
+                    }
+                }
+                matched == GeistTab.LOCKER -> {
+                    journalSubSection = "locker"
+                    activeTab = GeistTab.JOURNAL
+                }
+                else -> {
+                    activeTab = matched
+                }
             }
         }
         viewModel.consumeRequestedTab()
@@ -357,7 +409,8 @@ fun GeistApp(
                                         Modifier.clickable {
                                             view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                                             showGoogleHub = false
-                                            activeTab = GeistTab.CLOCK
+                                            workInitialSubSection = "clock"
+                                            activeTab = GeistTab.WORK
                                         }
                                     } else {
                                         Modifier
@@ -465,7 +518,7 @@ fun GeistApp(
                     val activePunch = remember(state.timeEntries) {
                         state.timeEntries.firstOrNull { it.isActive }
                     }
-                    if (activeProfile.isVaultOwner && activePunch != null && (showGoogleHub || activeTab != GeistTab.CLOCK)) {
+                    if (activeProfile.isVaultOwner && activePunch != null && (showGoogleHub || activeTab != GeistTab.WORK)) {
                         var headerNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
                         LaunchedEffect(activePunch.id, activePunch.breakStartEpochMs) {
                             while (true) {
@@ -487,7 +540,8 @@ fun GeistApp(
                                 .clip(CircleShape)
                                 .clickable {
                                     showGoogleHub = false
-                                    activeTab = GeistTab.CLOCK
+                                    workInitialSubSection = "clock"
+                                    activeTab = GeistTab.WORK
                                 },
                         ) {
                             Row(
@@ -606,30 +660,70 @@ fun GeistApp(
                                 state = state,
                                 viewModel = viewModel,
                                 onNavigateTab = { nextTab ->
-                                    if (nextTab == GeistTab.CALENDAR && activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) {
-                                        rhythmInitialSubView = "calendar"
-                                        activeTab = GeistTab.RHYTHM
-                                    } else {
-                                        activeTab = nextTab
+                                    when {
+                                        nextTab == GeistTab.CALENDAR && activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU -> {
+                                            rhythmInitialSubView = "calendar"
+                                            activeTab = GeistTab.RHYTHM
+                                        }
+                                        nextTab == GeistTab.CLOCK -> {
+                                            workInitialSubSection = "clock"
+                                            activeTab = GeistTab.WORK
+                                        }
+                                        nextTab == GeistTab.CLINIC -> {
+                                            if (isWorkDayToday) {
+                                                workInitialSubSection = "shifts"
+                                                activeTab = GeistTab.WORK
+                                            } else {
+                                                activeTab = GeistTab.DRIVING
+                                            }
+                                        }
+                                        else -> {
+                                            activeTab = nextTab
+                                        }
                                     }
                                 },
                                 onOpenGoogleHub = { showGoogleHub = true },
                                 initialSubView = rhythmInitialSubView,
+                                displayMode = "today_only",
+                            )
+                            GeistTab.WORK.name, GeistTab.CLOCK.name -> WorkHubScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                initialSubSection = workInitialSubSection,
+                                onSwitchToDriving = { activeTab = GeistTab.DRIVING },
+                            )
+                            GeistTab.DRIVING.name, GeistTab.CLINIC.name -> DrivingHubScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                isWorkDayToday = isWorkDayToday,
+                                isVaultOwner = activeProfile.isVaultOwner,
+                                onSwitchToWork = {
+                                    workInitialSubSection = "shifts"
+                                    activeTab = GeistTab.WORK
+                                },
+                            )
+                            GeistTab.SCOUTING.name -> ScoutingHubScreen(
+                                state = state,
+                                viewModel = viewModel,
+                                activeProfile = activeProfile,
+                                onNavigateTab = { activeTab = it },
+                                onOpenGoogleHub = { showGoogleHub = true },
                             )
                             GeistTab.CALENDAR.name -> UnifiedCalendarScreen(
                                 state = state,
                                 viewModel = viewModel,
                                 onOpenGoogleHub = { showGoogleHub = true },
                             )
-                            GeistTab.CLOCK.name -> TimeClockScreen(state = state, viewModel = viewModel)
-                            GeistTab.CLINIC.name -> ClinicCommuteScreen(state = state, viewModel = viewModel)
                             GeistTab.FAMILY.name -> FamilyHubScreen(
                                 state = state,
                                 viewModel = viewModel,
                                 activeProfile = activeProfile,
                                 onOpenGarage = {
                                     viewModel.saveSetting("activeVehicleId", "kia-2016")
-                                    activeTab = GeistTab.CLINIC
+                                    activeTab = GeistTab.DRIVING
+                                },
+                                onOpenScouting = {
+                                    activeTab = GeistTab.SCOUTING
                                 },
                             )
                             GeistTab.JOURNAL.name -> {
@@ -640,7 +734,29 @@ fun GeistApp(
                                         onUnlocked = { vaultUnlocked = true },
                                     )
                                 } else {
-                                    AnchorJournalScreen(state = state, viewModel = viewModel)
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp, vertical = 6.dp),
+                                        ) {
+                                            SegmentedPillRow(
+                                                options = listOf(
+                                                    "journal" to "Anchor & DreamBeans",
+                                                    "locker" to "Downtime Locker",
+                                                ),
+                                                selected = journalSubSection,
+                                                onSelect = { journalSubSection = it },
+                                            )
+                                        }
+                                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                                            if (journalSubSection == "locker") {
+                                                DowntimeLockerScreen(state = state, viewModel = viewModel)
+                                            } else {
+                                                AnchorJournalScreen(state = state, viewModel = viewModel)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             GeistTab.LOCKER.name -> DowntimeLockerScreen(state = state, viewModel = viewModel)
@@ -680,7 +796,16 @@ fun GeistApp(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         visibleTabs.forEach { tab ->
-                            val isSelected = !showGoogleHub && activeTab == tab
+                            val isWorkOrDrivingSlot = tab in setOf(GeistTab.WORK, GeistTab.DRIVING)
+                            val isSelected = !showGoogleHub && (
+                                activeTab == tab ||
+                                    (isWorkOrDrivingSlot && activeTab in setOf(GeistTab.WORK, GeistTab.DRIVING))
+                                )
+                            val displayTab = if (isWorkOrDrivingSlot && activeTab in setOf(GeistTab.WORK, GeistTab.DRIVING)) {
+                                activeTab
+                            } else {
+                                tab
+                            }
                             val pillBg by animateColorAsState(
                                 targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -691,10 +816,10 @@ fun GeistApp(
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 label = "navIconTint",
                             )
-                            val tabLabel = if (tab == GeistTab.CLINIC && !activeProfile.isVaultOwner) {
-                                "Garage"
+                            val tabLabel = if (displayTab == GeistTab.DRIVING && !activeProfile.isVaultOwner) {
+                                "Driving"
                             } else {
-                                tab.label
+                                displayTab.label
                             }
 
                             Row(
@@ -715,7 +840,7 @@ fun GeistApp(
                                 horizontalArrangement = Arrangement.Center,
                             ) {
                                 Icon(
-                                    imageVector = tab.icon,
+                                    imageVector = displayTab.icon,
                                     contentDescription = tabLabel,
                                     tint = iconTint,
                                     modifier = Modifier.size(21.dp),

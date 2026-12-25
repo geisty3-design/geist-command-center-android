@@ -142,10 +142,10 @@ fun GlobalCommandSearchDialog(
                 val reimbNote = if (CommuteMath.isClinicReimbursable(c.id)) "Eligible Reimb" else "$0.00 Home Office"
                 out.add(
                     SpotlightHit(
-                        category = "Clinic (${c.state})",
+                        category = "Work · Clinic (${c.state})",
                         title = c.name,
                         subtitle = "${c.oneWayMiles * 2} mi RT · $reimbNote${if (pb?.hasAnyContent == true) " · Has Site Playbook" else ""}",
-                        targetTab = GeistTab.CLINIC,
+                        targetTab = GeistTab.WORK,
                     )
                 )
             }
@@ -155,10 +155,10 @@ fun GlobalCommandSearchDialog(
             if ("${b.name} ${b.category} ${b.notes}".lowercase(Locale.US).contains(q)) {
                 out.add(
                     SpotlightHit(
-                        category = if (b.isEagle) "Eagle Merit Badge" else "Merit Badge",
+                        category = if (b.isEagle) "Scouting · Eagle Merit Badge" else "Scouting · Merit Badge",
                         title = b.name,
                         subtitle = b.category,
-                        targetTab = GeistTab.RHYTHM,
+                        targetTab = GeistTab.SCOUTING,
                     )
                 )
             }
@@ -181,7 +181,7 @@ fun GlobalCommandSearchDialog(
             if ("${f.title} ${f.lane} ${f.subtag} ${f.notes}".lowercase(Locale.US).contains(q)) {
                 out.add(
                     SpotlightHit(
-                        category = "Family Hub (${f.lane})",
+                        category = "Family (${f.lane})",
                         title = f.title,
                         subtitle = "${f.dueDateIso.ifBlank { "Anytime" }} · ${f.subtag}",
                         targetTab = GeistTab.FAMILY,
@@ -194,10 +194,10 @@ fun GlobalCommandSearchDialog(
             if ("${cr.title} ${cr.category} ${cr.notes}".lowercase(Locale.US).contains(q)) {
                 out.add(
                     SpotlightHit(
-                        category = "Credential Vault",
+                        category = "Work · Credential Vault",
                         title = cr.title,
                         subtitle = "Exp: ${cr.expirationDateIso.ifBlank { "Not set" }}",
-                        targetTab = GeistTab.CLINIC,
+                        targetTab = GeistTab.WORK,
                     )
                 )
             }

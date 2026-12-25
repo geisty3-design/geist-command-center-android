@@ -193,9 +193,19 @@ fun V4AdaptiveCommandDeckAndAskCard(
                     TonalListTile(
                         onClick = {
                             val tab = when (ans.targetTab) {
-                                "CLOCK" -> GeistTab.CLOCK
-                                "COMMUTE" -> GeistTab.CLINIC
-                                "FAMILY" -> GeistTab.FAMILY
+                                "CLOCK", "WORK" -> GeistTab.WORK
+                                "DRIVING" -> GeistTab.DRIVING
+                                "COMMUTE" -> if (ans.headline.contains("Kia", ignoreCase = true) || ans.headline.contains("Oil", ignoreCase = true)) {
+                                    GeistTab.DRIVING
+                                } else {
+                                    GeistTab.WORK
+                                }
+                                "SCOUTING" -> GeistTab.SCOUTING
+                                "FAMILY" -> if (ans.headline.contains("Eagle", ignoreCase = true) || ans.headline.contains("Scout", ignoreCase = true) || ans.headline.contains("Aubree", ignoreCase = true) || ans.headline.contains("Chase", ignoreCase = true)) {
+                                    GeistTab.SCOUTING
+                                } else {
+                                    GeistTab.FAMILY
+                                }
                                 "JOURNAL" -> GeistTab.JOURNAL
                                 else -> GeistTab.RHYTHM
                             }
