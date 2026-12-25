@@ -92,6 +92,7 @@ import androidx.core.content.ContextCompat
 import com.geist.commandcenter.wearapp.model.WatchFormatters
 import com.geist.commandcenter.wearapp.model.WatchSidelineState
 import com.geist.commandcenter.wearapp.model.WatchSnapshot
+import com.geist.commandcenter.wearapp.ota.WatchOtaUpdater
 import com.geist.commandcenter.wearapp.store.WatchLocalStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -141,6 +142,7 @@ class WatchMainActivity : ComponentActivity() {
         WatchLocalStore.ensureLoaded(applicationContext)
         handleLaunchExtras(intent)
         WatchLocalStore.requestFreshSyncFromPhone(applicationContext)
+        WatchOtaUpdater.autoCheckOnLaunchIfDue(applicationContext)
 
         setContent {
             MaterialTheme(colorScheme = WatchColorScheme) {
@@ -157,6 +159,11 @@ class WatchMainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WatchOtaUpdater.refreshPermissionFlag(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -199,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v4.2.0)",
+                    text = "Geist Watch Companion (v4.3.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -511,8 +518,29 @@ private fun WatchTimeClockDeck(
     val activeNetSec = snapshot.activeNetSeconds(nowEpochMs)
     val todaySec = snapshot.todayTotalSeconds(nowEpochMs)
     val weekHours = snapshot.weekTotalHours(nowEpochMs)
+    val otaState by WatchOtaUpdater.state.collectAsState()
 
     RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        if (otaState.isNewerAvailable) {
+            item {
+                Surface(
+                    shape = CircleShape,
+                    color = WatchGold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onOpenClinics() },
+                ) {
+                    Text(
+                        text = "⬆ Update v${otaState.latestVersion} · Tap",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchInkDark,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
         // Clinic Selector / Status Pill
         item {
             Surface(
@@ -1519,6 +1547,96 @@ private fun WatchSyncAndClinicsDeck(
                         WatchLocalStore.requestFreshSyncFromPhone(context)
                     },
                 )
+            }
+        }
+
+        // Built-In Wrist OTA Auto-Updater Card (Direct GitHub HTTPS + Phone Wi-Fi Relay)
+        item {
+            val otaState by WatchOtaUpdater.state.collectAsState()
+            WatchCard(bgColor = if (otaState.isNewerAvailable) WatchForestElevated else WatchSlateSurface) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "WRIST OTA UPDATER",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (otaState.isNewerAvailable) WatchGold else WatchEmerald,
+                    )
+                    Text(
+                        text = "v${otaState.currentVersion}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WatchTextMuted,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = otaState.statusText,
+                    fontSize = 11.sp,
+                    color = WatchTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (otaState.downloading || otaState.installing) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { (otaState.downloadProgress / 100f).coerceIn(0.05f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CircleShape),
+                        color = WatchGold,
+                        trackColor = WatchBlack.copy(alpha = 0.45f),
+                    )
+                }
+                Spacer(Modifier.height(7.dp))
+                if (otaState.isNewerAvailable) {
+                    WatchPrimaryPillButton(
+                        text = when {
+                            otaState.downloading -> "Downloading ${otaState.downloadProgress}%…"
+                            otaState.installing -> "Installing…"
+                            otaState.needsInstallPermission -> "1. Allow Unknown Apps"
+                            else -> "Update to v${otaState.latestVersion}"
+                        },
+                        bgColor = WatchEmerald,
+                        textColor = WatchInkDark,
+                        icon = Icons.Default.CheckCircle,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            WatchOtaUpdater.downloadAndInstallOnWrist(context)
+                        },
+                    )
+                    Spacer(Modifier.height(5.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    WatchScoreChip(
+                        label = if (otaState.checking) "Checking…" else "Check OTA",
+                        bg = WatchForestSurface,
+                        textColor = WatchGold,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            WatchOtaUpdater.checkForUpdateAsync(context, silent = false)
+                        },
+                    )
+                    if (otaState.needsInstallPermission) {
+                        WatchScoreChip(
+                            label = "Perm",
+                            bg = WatchForestSurface,
+                            textColor = WatchTextPrimary,
+                            modifier = Modifier.weight(0.75f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                WatchOtaUpdater.openUnknownSourcesPermissionScreen(context)
+                            },
+                        )
+                    }
+                }
             }
         }
 

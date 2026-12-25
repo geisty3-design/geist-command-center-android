@@ -40,6 +40,11 @@ object PhoneWatchSyncManager {
     private val handledCommands = Collections.synchronizedSet(LinkedHashSet<String>())
     @Volatile private var lanServerRunning = false
     @Volatile private var latestCachedSnapshotJson: String = ""
+    @Volatile private var stagedWatchOtaVersion: String = ""
+
+    fun markStagedWatchOtaVersion(versionClean: String) {
+        stagedWatchOtaVersion = versionClean.trim().removePrefix("v").removePrefix("V")
+    }
 
     fun detectLocalWifiIpv4(): String {
         return runCatching {
@@ -84,7 +89,7 @@ object PhoneWatchSyncManager {
 
     private suspend fun handleLanClient(context: Context, socket: java.net.Socket) {
         runCatching {
-            socket.soTimeout = 4000
+            socket.soTimeout = 20_000
             socket.use { s ->
                 val reader = java.io.BufferedReader(java.io.InputStreamReader(s.getInputStream(), Charsets.UTF_8))
                 val requestLine = reader.readLine() ?: return
@@ -108,6 +113,52 @@ object PhoneWatchSyncManager {
                     body = String(buf, 0, offset)
                 }
 
+                val out = s.getOutputStream()
+                val stagedApkFile = java.io.File(java.io.File(context.cacheDir, "updates"), "Watch-GeistCommandCenter-PixelWatch4.apk")
+
+                // Endpoint 1: Watch OTA Relay Metadata
+                if (requestLine.startsWith("GET /geist/watch-ota-meta")) {
+                    val hasApk = stagedApkFile.exists() && stagedApkFile.length() > 50_000L
+                    val ver = stagedWatchOtaVersion.ifBlank { com.geist.commandcenter.BuildConfig.VERSION_NAME }
+                    val metaJson = "{\"staged\":$hasApk,\"version\":\"$ver\",\"sizeBytes\":${if (hasApk) stagedApkFile.length() else 0L}}"
+                    val metaBytes = metaJson.toByteArray(Charsets.UTF_8)
+                    val headers = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/json; charset=utf-8\r\n" +
+                        "X-Geist-Bridge: 1\r\n" +
+                        "Content-Length: ${metaBytes.size}\r\n" +
+                        "Connection: close\r\n\r\n"
+                    out.write(headers.toByteArray(Charsets.UTF_8))
+                    out.write(metaBytes)
+                    out.flush()
+                    return
+                }
+
+                // Endpoint 2: Watch OTA Binary APK Fast Wi-Fi Stream
+                if (requestLine.startsWith("GET /geist/watch-latest.apk")) {
+                    if (!stagedApkFile.exists() || stagedApkFile.length() <= 50_000L) {
+                        val err = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        out.write(err.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                        return
+                    }
+                    val headers = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/vnd.android.package-archive\r\n" +
+                        "X-Geist-Bridge: 1\r\n" +
+                        "Content-Length: ${stagedApkFile.length()}\r\n" +
+                        "Connection: close\r\n\r\n"
+                    out.write(headers.toByteArray(Charsets.UTF_8))
+                    java.io.FileInputStream(stagedApkFile).use { fis ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val r = fis.read(buf)
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                        }
+                    }
+                    out.flush()
+                    return
+                }
+
                 if (requestLine.startsWith("POST /geist/command") && body.isNotBlank()) {
                     executeWatchCommand(context, body)
                 }
@@ -115,7 +166,6 @@ object PhoneWatchSyncManager {
                 val dao = GeistDatabase.getInstance(context).dao()
                 val respJson = latestCachedSnapshotJson.ifBlank { buildSnapshotJsonFromDao(dao) }
                 val respBytes = respJson.toByteArray(Charsets.UTF_8)
-                val out = s.getOutputStream()
                 val headers = "HTTP/1.1 200 OK\r\n" +
                     "Content-Type: application/json; charset=utf-8\r\n" +
                     "X-Geist-Bridge: 1\r\n" +

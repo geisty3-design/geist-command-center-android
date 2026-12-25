@@ -204,15 +204,15 @@ fun PixelWatchCompanionModalSheet(
                 }
             }
 
-            // Install & Beam Watch APK Directly from Pixel Phone (No Computer Required)
+            // Built-In Wrist OTA Auto-Updater (v4.3.0+) + First-Time Beam Setup
             BentoCard {
                 Text(
-                    text = "Install on Pixel Watch 4 (No Computer Needed)",
+                    text = "Built-In Wrist OTA Auto-Updater (v4.3.0+)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    text = "Tap below to download the signed Pixel Watch 4 APK onto your Pixel phone and open Android's Share menu so you can beam it straight to your watch with Wear Installer 2 or Bugjaeger.",
+                    text = "Once your Pixel Watch 4 is on v4.3.0+, it has its own built-in Wrist OTA Auto-Updater inside the 'Clinics & Sync' deck! It checks GitHub Releases directly from your watch — OR you can stage the update below to stream it over local Wi-Fi in seconds.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -228,8 +228,19 @@ fun PixelWatchCompanionModalSheet(
                     )
                 }
 
+                ExpressivePrimaryButton(
+                    text = if (watchState.downloadingWatchApk) {
+                        "Staging Watch OTA (${watchState.downloadProgress}%)…"
+                    } else {
+                        "Stage Watch Update on Wi-Fi Relay"
+                    },
+                    onClick = { viewModel.downloadAndShareWatchApk(context, stageOnlyForWristOta = true) },
+                    icon = Icons.Default.Download,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
                 OutlinedButton(
-                    onClick = { viewModel.downloadAndShareWatchApk(context) },
+                    onClick = { viewModel.downloadAndShareWatchApk(context, stageOnlyForWristOta = false) },
                     enabled = !watchState.downloadingWatchApk,
                     shape = CircleShape,
                     modifier = Modifier
@@ -246,7 +257,7 @@ fun PixelWatchCompanionModalSheet(
                         text = if (watchState.downloadingWatchApk) {
                             "Downloading Watch APK (${watchState.downloadProgress}%)…"
                         } else {
-                            "Download & Beam Pixel Watch 4 APK"
+                            "First-Time Setup: Download & Beam to Wear Installer 2"
                         },
                         fontWeight = FontWeight.ExtraBold,
                     )

@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:allowBackup="true"
@@ -41,6 +43,16 @@
                 <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_TOGGLE_BREAK" />
                 <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_CLOCK_OUT" />
                 <action android:name="com.geist.commandcenter.wear.ACTION_WATCH_PRE_LEAVE_TAP" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Built-In Wrist OTA PackageInstaller Session & Post-Update Tile Refresh Receiver -->
+        <receiver
+            android:name=".ota.WatchOtaInstallReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.geist.commandcenter.watch.ACTION_OTA_INSTALL_COMMIT" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

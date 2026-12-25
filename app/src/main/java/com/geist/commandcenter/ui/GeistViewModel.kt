@@ -2926,20 +2926,26 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun downloadAndShareWatchApk(context: Context) {
+    fun downloadAndShareWatchApk(context: Context, stageOnlyForWristOta: Boolean = false) {
         if (_watchState.value.downloadingWatchApk) return
         viewModelScope.launch(Dispatchers.IO) {
             _watchState.value = _watchState.value.copy(
                 downloadingWatchApk = true,
                 downloadProgress = 5,
-                lastSyncMessage = "Fetching Pixel Watch 4 APK from GitHub Release…",
+                lastSyncMessage = if (stageOnlyForWristOta) {
+                    "Staging latest Pixel Watch 4 OTA APK on local Wi-Fi Relay…"
+                } else {
+                    "Fetching Pixel Watch 4 APK from GitHub Release…"
+                },
             )
             val repo = uiState.value.settings["updateRepoSlug"].orEmpty().ifBlank {
                 "geisty3-design/geist-command-center-android"
             }
-            val watchUrl = _updateState.value.latestInfo?.watchApkDownloadUrl?.takeIf { it.isNotBlank() }
-                ?: AppUpdater.checkLatestRelease(repo, BuildConfig.VERSION_NAME)
-                    .getOrNull()?.watchApkDownloadUrl
+            val checkedInfo = _updateState.value.latestInfo
+                ?: AppUpdater.checkLatestRelease(repo, BuildConfig.VERSION_NAME).getOrNull()
+            val resolvedVersion = checkedInfo?.versionClean?.ifBlank { BuildConfig.VERSION_NAME }
+                ?: BuildConfig.VERSION_NAME
+            val watchUrl = checkedInfo?.watchApkDownloadUrl?.takeIf { it.isNotBlank() }
                 ?: "https://github.com/$repo/releases/latest/download/Watch-GeistCommandCenter-PixelWatch4.apk"
 
             AppUpdater.downloadApkToCache(
@@ -2951,13 +2957,21 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 targetFilename = "Watch-GeistCommandCenter-PixelWatch4.apk",
             ).fold(
                 onSuccess = { file ->
+                    com.geist.commandcenter.wear.PhoneWatchSyncManager.markStagedWatchOtaVersion(resolvedVersion)
+                    com.geist.commandcenter.wear.PhoneWatchSyncManager.startLanSyncServerIfNeeded(context.applicationContext)
                     _watchState.value = _watchState.value.copy(
                         downloadingWatchApk = false,
                         downloadProgress = 100,
-                        lastSyncMessage = "Pixel Watch 4 APK downloaded — pick Wear Installer 2, Bugjaeger, or Save to Files!",
+                        lastSyncMessage = if (stageOnlyForWristOta) {
+                            "✓ Staged Watch v$resolvedVersion on Wi-Fi Relay! On Pixel Watch 4 open Clinics & Sync → Check OTA → Update."
+                        } else {
+                            "Pixel Watch 4 APK downloaded & staged on Wi-Fi Relay — pick Wear Installer 2 or Bugjaeger for first install!"
+                        },
                     )
-                    kotlinx.coroutines.withContext(Dispatchers.Main) {
-                        AppUpdater.shareWatchApkToInstaller(context, file)
+                    if (!stageOnlyForWristOta) {
+                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            AppUpdater.shareWatchApkToInstaller(context, file)
+                        }
                     }
                 },
                 onFailure = { err ->

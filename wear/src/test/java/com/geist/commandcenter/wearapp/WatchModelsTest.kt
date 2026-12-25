@@ -89,4 +89,49 @@ class WatchModelsTest {
         assertTrue(clinics.getValue("lancaster").reimbursable)
         assertTrue(clinics.getValue("kutztown").reimbursable)
     }
+
+    @Test
+    fun watchOtaUpdaterVersionComparisonGitHubAssetExtractionAndPhoneLanRelayWork() {
+        // 1. Semantic version comparison
+        assertTrue(com.geist.commandcenter.wearapp.ota.WatchOtaUpdater.isRemoteVersionNewer("4.3.1", "4.3.0"))
+        assertTrue(com.geist.commandcenter.wearapp.ota.WatchOtaUpdater.isRemoteVersionNewer("v4.4.0", "4.3.0"))
+        assertFalse(com.geist.commandcenter.wearapp.ota.WatchOtaUpdater.isRemoteVersionNewer("4.3.0", "4.3.0"))
+        assertFalse(com.geist.commandcenter.wearapp.ota.WatchOtaUpdater.isRemoteVersionNewer("4.2.0", "4.3.0"))
+
+        // 2. GitHub Releases JSON Watch APK asset extraction (must pick Watch APK, not Phone APK!)
+        val sampleReleaseJson = """
+            {
+              "tag_name": "v4.4.0",
+              "assets": [
+                {
+                  "name": "GeistCommandCenter.apk",
+                  "browser_download_url": "https://github.com/geisty3-design/geist-command-center-android/releases/download/v4.4.0/GeistCommandCenter.apk"
+                },
+                {
+                  "name": "Watch-GeistCommandCenter-PixelWatch4.apk",
+                  "browser_download_url": "https://github.com/geisty3-design/geist-command-center-android/releases/download/v4.4.0/Watch-GeistCommandCenter-PixelWatch4.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val (ver, url) = com.geist.commandcenter.wearapp.ota.WatchOtaUpdater.extractWatchApkUrlFromReleaseJson(sampleReleaseJson)
+        assertEquals("4.4.0", ver)
+        assertTrue(url.endsWith("Watch-GeistCommandCenter-PixelWatch4.apk"))
+
+        // 3. Phone Wi-Fi LAN Relay metadata parser
+        val relay = com.geist.commandcenter.wearapp.ota.WatchOtaUpdater.parsePhoneRelayMetaJson(
+            metaJson = """{"staged":true,"version":"4.4.0","sizeBytes":8450000}""",
+            phoneIp = "192.168.1.42",
+        )
+        assertTrue(relay != null)
+        assertEquals("4.4.0", relay!!.first)
+        assertEquals("http://192.168.1.42:19508/geist/watch-latest.apk", relay.second)
+
+        val unstaged = com.geist.commandcenter.wearapp.ota.WatchOtaUpdater.parsePhoneRelayMetaJson(
+            metaJson = """{"staged":false,"version":"4.4.0","sizeBytes":0}""",
+            phoneIp = "192.168.1.42",
+        )
+        assertEquals(null, unstaged)
+    }
 }
+
