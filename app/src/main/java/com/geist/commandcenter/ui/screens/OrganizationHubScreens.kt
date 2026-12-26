@@ -435,6 +435,13 @@ private fun KidsScoutingSubScreen(
         }
 
         item {
+            CampoutFamilyPackingLoadoutCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
             CourtOfHonorPhotographicWall(state = state)
         }
     }

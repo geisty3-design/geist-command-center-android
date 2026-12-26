@@ -37,6 +37,9 @@ object CoCaptainCloudRoomEngine {
         "v50EagleWorkbook_aubree_json",
         "v50EagleWorkbook_chase_json",
         "v50LastParkedKiaJson",
+        "drivingFuelAndTollsLedger_v52",
+        "scoutingPackingChecks_v52",
+        "bicyflLiveScoreboard_v52",
     )
 }
 

@@ -867,6 +867,13 @@ fun WeeklyRhythmScreen(
         }
 
         item {
+            SundayWeekLockInWizardCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
             MorningBriefingWeatherAndVoiceCard(
                 state = state,
                 viewModel = viewModel,
@@ -889,6 +896,11 @@ fun WeeklyRhythmScreen(
         }
 
         if (isScoutingBadges) {
+            item {
+                YptSafePrerequisiteMessageCard(
+                    state = state,
+                )
+            }
             item {
                 ClinicTrailStepAndFitnessTimerCard(
                     state = state,

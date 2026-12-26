@@ -66,6 +66,7 @@ data class WatchSnapshot(
     val parkedKiaTime12h: String = "",
     val parkedKiaLat: Double = 0.0,
     val parkedKiaLon: Double = 0.0,
+    val isScheduledWorkDayToday: Boolean = true,
     val checklist: List<WatchChecklistItem> = emptyList(),
     val clinics: List<WatchClinicOption> = defaultClinics(),
 ) {
@@ -167,6 +168,7 @@ data class WatchSnapshot(
         obj.put("parkedKiaTime12h", parkedKiaTime12h)
         obj.put("parkedKiaLat", parkedKiaLat)
         obj.put("parkedKiaLon", parkedKiaLon)
+        obj.put("isScheduledWorkDayToday", isScheduledWorkDayToday)
 
         val clArr = JSONArray()
         checklist.forEach { item ->
@@ -303,6 +305,11 @@ data class WatchSnapshot(
                     parkedKiaTime12h = obj.optString("parkedKiaTime12h", ""),
                     parkedKiaLat = obj.optDouble("parkedKiaLat", 0.0),
                     parkedKiaLon = obj.optDouble("parkedKiaLon", 0.0),
+                    isScheduledWorkDayToday = obj.optBoolean(
+                        "isScheduledWorkDayToday",
+                        obj.optBoolean("isClockedIn", false) ||
+                            obj.optString("nextShiftDateIso", "") == LocalDate.now().toString(),
+                    ),
                     checklist = clList,
                     clinics = clinList.ifEmpty { defaultClinics() },
                 )

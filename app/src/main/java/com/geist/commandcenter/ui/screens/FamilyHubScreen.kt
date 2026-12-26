@@ -378,6 +378,17 @@ fun FamilyHubScreen(
 
         if (familySection == "sports") {
             item {
+                BicyflSidelineScoreboardConsoleCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                PasteAnyScheduleImporterCard(
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 SeasonScheduleImporterAndCarpoolSolverCard(
                     state = state,
                     viewModel = viewModel,

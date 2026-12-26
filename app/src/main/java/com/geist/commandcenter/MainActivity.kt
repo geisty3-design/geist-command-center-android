@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
                     when (uri.lastPathSegment) {
                         "scan" -> vm.requestOpenWave2Sheet("scan")
                         "quick-punch" -> vm.handleQuickPunchShortcut()
+                        "pin-kia" -> vm.requestNavigateTab("DRIVING")
+                        "brain-dump" -> vm.requestNavigateTab("RHYTHM")
                     }
                 }
             }

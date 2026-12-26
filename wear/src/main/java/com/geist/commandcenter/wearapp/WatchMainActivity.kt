@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v5.1.0)",
+                    text = "Geist Watch Companion (v5.2.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -249,7 +249,30 @@ fun GeistPixelWatchApp(
     val selectedClinicId by WatchLocalStore.selectedClinicId.collectAsState()
     val connectionStatus by WatchLocalStore.connectionStatus.collectAsState()
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { WatchDeck.entries.size })
+    val defaultInitialPage = remember {
+        val snap = WatchLocalStore.snapshot.value
+        if (snap.isClockedIn || snap.isScheduledWorkDayToday) {
+            WatchDeck.CLOCK.ordinal
+        } else {
+            WatchDeck.BRIEFING.ordinal
+        }
+    }
+    val pagerState = rememberPagerState(initialPage = defaultInitialPage, pageCount = { WatchDeck.entries.size })
+    var appliedAutoDayMode by remember { mutableStateOf(false) }
+
+    LaunchedEffect(snapshot.updatedAtEpochMs, snapshot.isScheduledWorkDayToday, snapshot.isClockedIn) {
+        if (!appliedAutoDayMode && requestedDeckKey == null) {
+            appliedAutoDayMode = true
+            val targetIdx = if (snapshot.isClockedIn || snapshot.isScheduledWorkDayToday) {
+                WatchDeck.CLOCK.ordinal
+            } else {
+                WatchDeck.BRIEFING.ordinal
+            }
+            if (pagerState.currentPage != targetIdx) {
+                pagerState.scrollToPage(targetIdx)
+            }
+        }
+    }
 
     // Live 1-second ticker for active shift timer & bezel clock
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -325,6 +348,14 @@ fun GeistPixelWatchApp(
                 WatchDeck.BRIEFING -> WatchBriefingDeck(
                     snapshot = snapshot,
                     isActivePage = pagerState.currentPage == page,
+                    onOpenSideline = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scope.launch { pagerState.animateScrollToPage(WatchDeck.SIDELINE.ordinal) }
+                    },
+                    onOpenClock = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scope.launch { pagerState.animateScrollToPage(WatchDeck.CLOCK.ordinal) }
+                    },
                 )
                 WatchDeck.SIDELINE -> WatchSidelineDeck(
                     sideline = sideline,
@@ -879,10 +910,59 @@ private fun WatchTimeClockDeck(
 private fun WatchBriefingDeck(
     snapshot: WatchSnapshot,
     isActivePage: Boolean,
+    onOpenSideline: () -> Unit = {},
+    onOpenClock: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        // v5.2.0: Day-Aware Wrist Organization Banner (Work Shift Day vs Off-Day Driving & Family)
+        item {
+            WatchCard(
+                bgColor = if (snapshot.isClockedIn || snapshot.isScheduledWorkDayToday) WatchForestElevated else WatchSlateSurface,
+            ) {
+                Text(
+                    text = if (snapshot.isClockedIn || snapshot.isScheduledWorkDayToday) {
+                        "🏥 WORK SHIFT MODE"
+                    } else {
+                        "🚗 OFF-DAY DRIVING & FAMILY"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (snapshot.isClockedIn || snapshot.isScheduledWorkDayToday) WatchEmerald else WatchGold,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = if (snapshot.isClockedIn || snapshot.isScheduledWorkDayToday) {
+                        "Work Clock prioritized · ${snapshot.nextShiftClinicName.ifBlank { snapshot.activeClinicName }}"
+                    } else {
+                        "No clinic shift today · Kia Trip, Errands & Family prioritized"
+                    },
+                    fontSize = 11.sp,
+                    color = WatchTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    WatchScoreChip(
+                        label = "🏈 Sideline",
+                        bg = WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenSideline,
+                    )
+                    WatchScoreChip(
+                        label = "⏱️ Clock",
+                        bg = WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenClock,
+                    )
+                }
+            }
+        }
+
         // v5.0.0: Live Kia GPS Drive Telemetry or Parked Kia GPS Pin + 1-Tap Walk-to-Car Wear OS Maps
         if (snapshot.isGpsDriving) {
             item {
@@ -1143,6 +1223,17 @@ private fun WatchSidelineDeck(
                                 fontFamily = FontFamily.SansSerif,
                                 fontWeight = FontWeight.ExtraBold,
                             )
+                            Text(
+                                text = "TO ${"●".repeat(sideline.homeTimeouts)}${"○".repeat((3 - sideline.homeTimeouts).coerceAtLeast(0))}",
+                                fontSize = 9.sp,
+                                color = WatchTextMuted,
+                                modifier = Modifier.clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    WatchLocalStore.updateSideline(context) {
+                                        it.copy(homeTimeouts = if (it.homeTimeouts <= 0) 3 else it.homeTimeouts - 1)
+                                    }
+                                },
+                            )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Surface(
@@ -1186,18 +1277,29 @@ private fun WatchSidelineDeck(
                                 fontFamily = FontFamily.SansSerif,
                                 fontWeight = FontWeight.ExtraBold,
                             )
+                            Text(
+                                text = "TO ${"●".repeat(sideline.awayTimeouts)}${"○".repeat((3 - sideline.awayTimeouts).coerceAtLeast(0))}",
+                                fontSize = 9.sp,
+                                color = WatchTextMuted,
+                                modifier = Modifier.clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    WatchLocalStore.updateSideline(context) {
+                                        it.copy(awayTimeouts = if (it.awayTimeouts <= 0) 3 else it.awayTimeouts - 1)
+                                    }
+                                },
+                            )
                         }
                     }
                 }
             }
 
-            // Home Scoring Row
+            // Home Scoring Row (+6 TD, +1 PAT, +2 2PT/Safety, +3 FG, -1)
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    listOf(6 to "H+6", 1 to "H+1", 3 to "H+3", -1 to "H-1").forEach { (pts, lbl) ->
+                    listOf(6 to "H+6", 1 to "H+1", 2 to "H+2", 3 to "H+3", -1 to "H-1").forEach { (pts, lbl) ->
                         WatchScoreChip(
                             label = lbl,
                             bg = WatchForestElevated,
@@ -1213,13 +1315,13 @@ private fun WatchSidelineDeck(
                 }
             }
 
-            // Away Scoring Row
+            // Away Scoring Row (+6 TD, +1 PAT, +2 2PT/Safety, +3 FG, -1)
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    listOf(6 to "A+6", 1 to "A+1", 3 to "A+3", -1 to "A-1").forEach { (pts, lbl) ->
+                    listOf(6 to "A+6", 1 to "A+1", 2 to "A+2", 3 to "A+3", -1 to "A-1").forEach { (pts, lbl) ->
                         WatchScoreChip(
                             label = lbl,
                             bg = WatchSlateSurface,

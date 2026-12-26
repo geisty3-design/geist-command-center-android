@@ -363,11 +363,17 @@ object PhoneWatchSyncManager {
         val parkedPin = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.parseParkedPinJson(
             settings[com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.SETTINGS_KEY_LAST_PARKED_KIA_JSON]
         )
+        val isWorkDayToday = com.geist.commandcenter.data.OrganizationSectionEngine.isScheduledToWorkOnDate(
+            dateIso = todayIso,
+            shifts = shifts,
+            timeEntries = timeEntries,
+        )
         obj.put("isGpsDriving", liveDrive != null)
         obj.put("activeGpsDriveMiles", liveDrive?.totalMiles ?: 0.0)
         obj.put("activeGpsSpeedMph", liveDrive?.currentSpeedMph ?: 0.0)
         obj.put("parkedKiaLabel", parkedPin?.vehicleLabel.orEmpty())
         obj.put("parkedKiaPlace", parkedPin?.placeLabel.orEmpty())
+        obj.put("isScheduledWorkDayToday", isWorkDayToday)
         obj.put("parkedKiaTime12h", parkedPin?.parkedTime12h.orEmpty())
         obj.put("parkedKiaLat", parkedPin?.lat ?: 0.0)
         obj.put("parkedKiaLon", parkedPin?.lon ?: 0.0)

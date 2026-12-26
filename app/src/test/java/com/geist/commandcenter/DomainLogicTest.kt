@@ -2209,5 +2209,130 @@ class DomainLogicTest {
             )
         )
     }
+
+    @Test
+    fun version52AllSevenSectionEnginesWork() {
+        val clinics = SeedData.clinics()
+        val lancaster = clinics.first { it.id == "lancaster" }
+        val exeter = clinics.first { it.id == "exeter" }
+
+        // 1. Work Section: Float Shift "Worth It?" Swap Calculator (locked $21.96/hr, 1.5x OT $32.94/hr, $0.76/mi - 6.9 mi)
+        val floatEval = com.geist.commandcenter.data.FloatShiftWorthItEngine.evaluateShift(
+            clinic = lancaster,
+            shiftHours = 8.0,
+            existingWeekWorkedHours = 36.0, // 4h regular + 4h OT!
+            hourlyRate = 21.96,
+            mileRate = 0.76,
+            deductionMiles = 6.9,
+            kiaMpg = 31.0,
+            gasPricePerGallon = 3.35,
+            roundTripTollsUsd = 0.0,
+        )
+        assertEquals(4.0, floatEval.regularHours, 0.001)
+        assertEquals(4.0, floatEval.overtimeHours, 0.001)
+        assertEquals((4.0 * 21.96) + (4.0 * 32.94), floatEval.grossWageUsd, 0.01)
+        assertTrue(floatEval.taxFreeMileageUsd > 30.0)
+        assertTrue(floatEval.netMileageProfitUsd > 20.0)
+
+        val localEval = com.geist.commandcenter.data.FloatShiftWorthItEngine.evaluateShift(
+            clinic = exeter,
+            shiftHours = 8.0,
+        )
+        assertTrue(localEval.isLocalZeroReimbOffice)
+        assertEquals(0.0, localEval.taxFreeMileageUsd, 0.001)
+
+        // 2. Today Section: Sunday Week Lock-In Wizard Engine
+        val monday = LocalDate.of(2026, 12, 28)
+        val lockIn = com.geist.commandcenter.data.WeekLockInWizardEngine.buildSummary(
+            mondayDate = monday,
+            shifts = emptyList(),
+            clinics = clinics,
+            mbSessions = emptyList(),
+            familyItems = emptyList(),
+            draftOverrides = mapOf("2026-12-28" to "lancaster", "2026-12-29" to "exeter"),
+        )
+        assertEquals(2, lockIn.scheduledWorkDays)
+        assertEquals(3, lockIn.openMbSlotDates.size) // Mon, Tue, Sat open
+        assertTrue(lockIn.coCaptainSmsDraft.contains("Lancaster"))
+
+        // 3. Driving Section: PA Turnpike / Fuel Profit & Birdsboro 19508 Corridor Weather
+        val rawExpenses = com.geist.commandcenter.data.DrivingFuelTollAndCorridorEngine.encodeEntries(
+            listOf(
+                com.geist.commandcenter.data.DrivingExpenseEntry(
+                    id = "e1",
+                    dateIso = "2026-12-26",
+                    vehicleId = "kia-2023",
+                    kind = "fuel",
+                    corridorOrStation = "Sheetz Birdsboro 422",
+                    amountUsd = 32.50,
+                    gallons = 9.7,
+                ),
+                com.geist.commandcenter.data.DrivingExpenseEntry(
+                    id = "e2",
+                    dateIso = "2026-12-26",
+                    vehicleId = "kia-2023",
+                    kind = "toll",
+                    corridorOrStation = "I-176 / PA Turnpike Morgantown",
+                    amountUsd = 4.40,
+                ),
+            )
+        )
+        val parsedExpenses = com.geist.commandcenter.data.DrivingFuelTollAndCorridorEngine.parseEntries(rawExpenses)
+        assertEquals(2, parsedExpenses.size)
+        val profit = com.geist.commandcenter.data.DrivingFuelTollAndCorridorEngine.summarizeProfit(
+            entries = parsedExpenses,
+            totalReimbursementEarnedUsd = 100.00,
+            totalCarMilesLogged = 200.0,
+        )
+        assertEquals(63.10, profit.netTaxFreeSurplusUsd, 0.01)
+
+        val winterCorridors = com.geist.commandcenter.data.DrivingFuelTollAndCorridorEngine.evaluateBirdsboroCorridors(
+            tempFahrenheit = 28.0,
+            precipProbabilityPct = 70,
+            weatherLabel = "Light Snow",
+        )
+        assertTrue(winterCorridors.all { it.extraBufferMinutes >= 15 })
+
+        // 4. Scouting Section: YPT 2-Deep Prerequisite Message & Campout Packing Loadouts
+        val firstAid = SeedData.meritBadges().first { it.id == "first-aid" }
+        val yptDraft = com.geist.commandcenter.data.ScoutingYptMessageAndLoadoutEngine.buildTwoDeepPrerequisiteMessage(
+            badge = firstAid,
+            scoutName = "Evan",
+            troopLabel = "Troop 595",
+            parentOrLeaderName = "Sarah (Mom)",
+            fromDate = LocalDate.of(2026, 12, 27), // Sunday -> next open Mon/Tue/Sat
+        )
+        assertTrue(yptDraft.messageBody.contains("Hi Evan and Sarah (Mom)"))
+        assertTrue(yptDraft.messageBody.contains("Youth Protection two-deep"))
+        assertEquals(4, yptDraft.openSlotDates.size)
+
+        var packPipe = com.geist.commandcenter.data.ScoutingYptMessageAndLoadoutEngine.toggleCheckedKey("", "weekend_tent:aubree:0")
+        packPipe = com.geist.commandcenter.data.ScoutingYptMessageAndLoadoutEngine.toggleCheckedKey(packPipe, "weekend_tent:chase:0")
+        assertEquals(2, com.geist.commandcenter.data.ScoutingYptMessageAndLoadoutEngine.parseCheckedKeys(packPipe).size)
+
+        // 5. Family Section: BICYFL Live Scoreboard & Paste-Any-Schedule Importer
+        var game = com.geist.commandcenter.data.BicyflLiveGameState(homeTeam = "Birdsboro", awayTeam = "Exeter")
+        game = com.geist.commandcenter.data.BicyflScoreboardAndSchedulePasteEngine.applyScore(game, true, 6, "TD")
+        game = com.geist.commandcenter.data.BicyflScoreboardAndSchedulePasteEngine.applyScore(game, true, 2, "2PT")
+        val roundTripGame = com.geist.commandcenter.data.BicyflScoreboardAndSchedulePasteEngine.parseGame(
+            com.geist.commandcenter.data.BicyflScoreboardAndSchedulePasteEngine.encodeGame(game)
+        )
+        assertEquals(8, roundTripGame.homeScore)
+
+        val pastedRows = com.geist.commandcenter.data.BicyflScoreboardAndSchedulePasteEngine.parsePastedSchedule(
+            rawText = """
+                5/12 vs Exeter Fastpitch 6:00 PM
+                May 16 @ Twin Valley Doubleheader 10:00 AM
+                2027-05-20 Home vs Governor Mifflin 5:30 PM
+            """.trimIndent(),
+            defaultSubtag = "Softball",
+            referenceYear = 2027,
+        )
+        assertEquals(3, pastedRows.size)
+        assertEquals("2027-05-12", pastedRows[0].dateIso)
+        assertEquals("2027-05-16", pastedRows[1].dateIso)
+        assertEquals("2027-05-20", pastedRows[2].dateIso)
+    }
 }
+
 

@@ -350,6 +350,24 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+
+            // v5.2.0: PA Turnpike E-ZPass / Fuel Profit Tracker & Birdsboro 19508 Corridor Weather Strip
+            item {
+                PaTurnpikeFuelProfitAndCorridorCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+        }
+
+        if (showWorkShifts || showWorkPay) {
+            // v5.2.0: Float Shift "Worth It?" Swap Calculator (51 Clinics)
+            item {
+                FloatShiftWorthItCalculatorCard(
+                    state = state,
+                    defaultClinicId = selectedClinic?.id ?: "lancaster",
+                )
+            }
         }
 
         if (showWorkShifts) {
