@@ -179,18 +179,27 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
             }
             .build()
 
-        val punchTitle = if (activeEntry != null) {
-            "Clock Out"
+        val isOffDayMode = hopSnap.todayShift == null && activeEntry == null
+        val secondaryAction = if (isOffDayMode) {
+            Action.Builder()
+                .setTitle("Camps & Fields")
+                .setOnClickListener {
+                    screenManager.push(GeistOffDayDestinationsCarScreen(carContext, data.settings))
+                }
+                .build()
         } else {
-            "Clock In · ${(hopSnap.clinic?.name ?: "Exeter").take(12)}"
-        }
-
-        val punchAction = Action.Builder()
-            .setTitle(punchTitle)
-            .setOnClickListener {
-                performCarPunch(activeEntry, hopSnap.clinic?.id ?: "exeter")
+            val punchTitle = if (activeEntry != null) {
+                "Clock Out"
+            } else {
+                "Clock In · ${(hopSnap.clinic?.name ?: "Exeter").take(12)}"
             }
-            .build()
+            Action.Builder()
+                .setTitle(punchTitle)
+                .setOnClickListener {
+                    performCarPunch(activeEntry, hopSnap.clinic?.id ?: "exeter")
+                }
+                .build()
+        }
 
         val pane = Pane.Builder()
             .addRow(
@@ -208,11 +217,14 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
             .addRow(
                 Row.Builder()
                     .setTitle(kiaLine)
-                    .addText("Tap 'Speak' above for audio briefing · '7-Day' for rotation")
+                    .addText(
+                        if (isOffDayMode) "Off-Day Kia Mode · Tap 'Camps & Fields' for 1-tap routing"
+                        else "Tap 'Speak' above for audio briefing · '7-Day' for rotation"
+                    )
                     .build()
             )
             .addAction(navAction)
-            .addAction(punchAction)
+            .addAction(secondaryAction)
             .build()
 
         val actionStrip = ActionStrip.Builder()
@@ -229,7 +241,7 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
                 Action.Builder()
                     .setTitle("7-Day")
                     .setOnClickListener {
-                        screenManager.push(GeistUpcomingWeekCarScreen(carContext, data.shifts, data.clinics))
+                        screenManager.push(GeistUpcomingWeekCarScreen(carContext, data.shifts, data.clinics, data.settings))
                     }
                     .build()
             )
@@ -295,10 +307,48 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
     }
 }
 
+class GeistOffDayDestinationsCarScreen(
+    carContext: CarContext,
+    private val settings: Map<String, String>,
+) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val stops = com.geist.commandcenter.data.OffDayKiaDestinationsEngine.mergedDestinations(
+            customStopsRaw = settings[com.geist.commandcenter.data.OffDayKiaDestinationsEngine.SETTINGS_KEY_CUSTOM_STOPS],
+            awayFieldsRaw = settings[com.geist.commandcenter.data.AwayGameFieldDirectoryEngine.SETTINGS_KEY],
+        ).take(6) // Android Auto driving-safe 6-item list cap
+
+        val itemList = ItemList.Builder()
+        stops.forEach { stop ->
+            val dest = stop.address.ifBlank { stop.name }
+            itemList.addItem(
+                Row.Builder()
+                    .setTitle(stop.name)
+                    .addText("${stop.category} · ~${stop.roundTripMilesFrom19508} mi RT${if (stop.notes.isNotBlank()) " · ${stop.notes.take(36)}" else ""}")
+                    .setOnClickListener {
+                        runCatching {
+                            val nav = Intent(CarContext.ACTION_NAVIGATE, Uri.parse("geo:0,0?q=${Uri.encode(dest)}"))
+                            carContext.startCarApp(nav)
+                        }.onFailure {
+                            CarToast.makeText(carContext, "Routing to ${stop.name}", CarToast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .build()
+            )
+        }
+
+        return ListTemplate.Builder()
+            .setTitle("Off-Day Camps & Fields")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(itemList.build())
+            .build()
+    }
+}
+
 class GeistUpcomingWeekCarScreen(
     carContext: CarContext,
     private val shifts: List<ShiftEntity>,
     private val clinics: List<ClinicEntity>,
+    private val settings: Map<String, String> = emptyMap(),
 ) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
@@ -332,8 +382,11 @@ class GeistUpcomingWeekCarScreen(
             } else {
                 itemList.addItem(
                     Row.Builder()
-                        .setTitle("$dayName · No Clinic Shift")
-                        .addText("Scouting Rhythm: ${guardrail.label}")
+                        .setTitle("$dayName · Off-Day Kia Mode")
+                        .addText("${guardrail.label} · Tap for Camps & Fields")
+                        .setOnClickListener {
+                            screenManager.push(GeistOffDayDestinationsCarScreen(carContext, settings))
+                        }
                         .build()
                 )
             }

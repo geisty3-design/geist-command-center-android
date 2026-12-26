@@ -385,6 +385,12 @@ fun FamilyHubScreen(
 
         if (familySection == "sports") {
             item {
+                AwayGameFieldDirectoryCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 BicyflSidelineScoreboardConsoleCard(
                     state = state,
                     viewModel = viewModel,
@@ -471,6 +477,12 @@ fun FamilyHubScreen(
             if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU ||
                 activeProfile == com.geist.commandcenter.data.FamilyProfile.ALYSSA
             ) {
+                item {
+                    MomRideAndTellDannyQueueCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
                 item {
                     ZeroTapCoCaptainCloudRoomCard(
                         state = state,

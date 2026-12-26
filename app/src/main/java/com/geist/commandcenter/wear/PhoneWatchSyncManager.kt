@@ -586,6 +586,43 @@ object PhoneWatchSyncManager {
             "WRIST_BRAIN_DUMP" -> {
                 val transcript = obj.optString("notes").trim().ifBlank { obj.optString("title").trim() }
                 if (transcript.isNotBlank()) {
+                    val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+                    val (wristBucket, cleanedBody) = com.geist.commandcenter.data.WristAutoRouterAndKiaBearingMath.classifyTranscript(transcript)
+                    if (wristBucket == com.geist.commandcenter.data.WristAutoRouteBucket.GROCERY) {
+                        val existingGroceries = com.geist.commandcenter.data.BusyNightDinnerAndGroceryEngine.parseGroceries(
+                            settingsMap[com.geist.commandcenter.data.BusyNightDinnerAndGroceryEngine.SETTINGS_KEY_GROCERIES]
+                        )
+                        val addedItem = com.geist.commandcenter.data.SharedGroceryItem(
+                            id = UUID.randomUUID().toString(),
+                            title = cleanedBody,
+                            category = "Produce & Meat",
+                            storeTag = "Giant",
+                            completed = false,
+                        )
+                        dao.upsertSetting(
+                            com.geist.commandcenter.data.SettingEntity(
+                                com.geist.commandcenter.data.BusyNightDinnerAndGroceryEngine.SETTINGS_KEY_GROCERIES,
+                                com.geist.commandcenter.data.BusyNightDinnerAndGroceryEngine.encodeGroceries(listOf(addedItem) + existingGroceries),
+                            )
+                        )
+                    } else if (wristBucket == com.geist.commandcenter.data.WristAutoRouteBucket.TELL_DANNY) {
+                        val existingDanny = com.geist.commandcenter.data.MomRideAndTellDannyEngine.parseDannyQueue(
+                            settingsMap[com.geist.commandcenter.data.MomRideAndTellDannyEngine.SETTINGS_KEY_DANNY_QUEUE]
+                        )
+                        val addedTopic = com.geist.commandcenter.data.TellDannyTopic(
+                            id = UUID.randomUUID().toString(),
+                            addedDateIso = todayIso,
+                            category = "Family",
+                            topicText = cleanedBody,
+                            discussed = false,
+                        )
+                        dao.upsertSetting(
+                            com.geist.commandcenter.data.SettingEntity(
+                                com.geist.commandcenter.data.MomRideAndTellDannyEngine.SETTINGS_KEY_DANNY_QUEUE,
+                                com.geist.commandcenter.data.MomRideAndTellDannyEngine.encodeDannyQueue(listOf(addedTopic) + existingDanny),
+                            )
+                        )
+                    } else {
                     val activeEntry = dao.getActiveTimeEntry()
                     val todayShift = dao.observeShifts().first().firstOrNull { it.dateIso == todayIso }
                     val defaultCid = activeEntry?.clinicId ?: todayShift?.clinicId ?: "exeter"
@@ -596,7 +633,6 @@ object PhoneWatchSyncManager {
                         defaultClinicId = defaultCid,
                     )
                     val playbooksMap = dao.observeClinicPlaybooks().first().associateBy { it.clinicId }.toMutableMap()
-                    val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
                     val shelfList = com.geist.commandcenter.data.DreambeansPixelJournalBridge
                         .parseShelfJson(settingsMap[com.geist.commandcenter.data.DreambeansPixelJournalBridge.SETTINGS_KEY_SHELF_JSON])
                         .toMutableList()
@@ -695,6 +731,7 @@ object PhoneWatchSyncManager {
                                 com.geist.commandcenter.data.DreambeansPixelJournalBridge.encodeShelfJson(shelfList),
                             )
                         )
+                    }
                     }
                 }
             }

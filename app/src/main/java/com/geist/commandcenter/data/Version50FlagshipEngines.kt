@@ -45,6 +45,10 @@ object CoCaptainCloudRoomEngine {
         "v53PaKiaCompliance",
         "v53BorMasteredPipe",
         "v53EagleRefsLedger",
+        "v54CustomOffDayStops",
+        "v54AwayFieldDirectory",
+        "v54MomAppointments",
+        "v54TellDannyQueue",
     )
 }
 

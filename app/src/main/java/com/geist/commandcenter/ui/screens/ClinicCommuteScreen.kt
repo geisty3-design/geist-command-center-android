@@ -366,6 +366,23 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+
+            // v5.4.0: 2023 Kia Soul Off-Day Family, Camp & Sideline Destinations
+            item {
+                OffDayKiaDestinationsCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+        }
+
+        if (showWorkShifts) {
+            item {
+                ClockOutWrapUpAndTomorrowPrepCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showWorkShifts || showWorkPay) {

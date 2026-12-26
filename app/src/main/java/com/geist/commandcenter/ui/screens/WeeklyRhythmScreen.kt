@@ -852,6 +852,14 @@ fun WeeklyRhythmScreen(
         }
 
         item {
+            FirstUnlockMorningBriefingCard(
+                state = state,
+                viewModel = viewModel,
+                onNavigateTab = onNavigateTab,
+            )
+        }
+
+        item {
             V4AdaptiveCommandDeckAndAskCard(
                 state = state,
                 viewModel = viewModel,
@@ -905,6 +913,12 @@ fun WeeklyRhythmScreen(
             item {
                 YptSafePrerequisiteMessageCard(
                     state = state,
+                )
+            }
+            item {
+                PostSessionBlueCardSenderCard(
+                    state = state,
+                    viewModel = viewModel,
                 )
             }
             item {

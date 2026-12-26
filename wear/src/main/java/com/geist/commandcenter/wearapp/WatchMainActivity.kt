@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v5.3.0)",
+                    text = "Geist Watch Companion (v5.4.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -805,9 +805,11 @@ private fun WatchTimeClockDeck(
             }
         }
 
-        // v4.0.0: Live Birdsboro 19508 Leave-By Countdown + 1-Tap Wrist Voice Brain-Dump
+        // v5.4.0: Live Birdsboro 19508 Leave-By Countdown + Wrist Voice Auto-Router
         item {
             var wristVoiceStatus by remember { mutableStateOf("") }
+            var voicePrefix by remember { mutableStateOf("") }
+            val recentRoutes by WatchLocalStore.recentVoiceRoutes.collectAsState()
             val voiceLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartActivityForResult()
             ) { result ->
@@ -815,10 +817,28 @@ private fun WatchTimeClockDeck(
                 val spoken = matches?.firstOrNull()?.trim().orEmpty()
                 if (spoken.isNotBlank()) {
                     view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                    WatchLocalStore.beamWristBrainDumpToPhone(context, spoken) { msg ->
+                    val fullNote = if (voicePrefix.isNotBlank()) "$voicePrefix $spoken" else spoken
+                    WatchLocalStore.beamWristBrainDumpToPhone(context, fullNote) { msg ->
                         wristVoiceStatus = msg
                     }
                 }
+            }
+
+            fun launchWristSpeech(prefix: String, promptLabel: String) {
+                voicePrefix = prefix
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                val speechIntent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                    )
+                    putExtra(
+                        android.speech.RecognizerIntent.EXTRA_PROMPT,
+                        promptLabel,
+                    )
+                }
+                runCatching { voiceLauncher.launch(speechIntent) }
+                    .onFailure { wristVoiceStatus = "Voice input unavailable" }
             }
 
             val leaveCountdownLabel = remember(snapshot.nextShiftDateIso, snapshot.nextShiftLeaveBy24, nowEpochMs / 30_000L) {
@@ -863,29 +883,41 @@ private fun WatchTimeClockDeck(
                         .height(38.dp)
                         .clip(CircleShape)
                         .clickable {
-                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                            val speechIntent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(
-                                    android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                                )
-                                putExtra(
-                                    android.speech.RecognizerIntent.EXTRA_PROMPT,
-                                    "Clinic, Family, Scout or Journal note…",
-                                )
-                            }
-                            runCatching { voiceLauncher.launch(speechIntent) }
-                                .onFailure { wristVoiceStatus = "Voice input unavailable" }
+                            launchWristSpeech("", "Auto-routes Work, Grocery, Danny, Scout or Win…")
                         },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "🎙️ Wrist Brain Dump",
+                            text = "🎙️ Voice Auto-Router",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = WatchGold,
                         )
                     }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    WatchScoreChip(
+                        label = "🛒 List",
+                        bg = WatchSlateSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = { launchWristSpeech("grocery", "Speak grocery item…") },
+                    )
+                    WatchScoreChip(
+                        label = "📞 Danny",
+                        bg = WatchSlateSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = { launchWristSpeech("tell danny", "Speak Tell Danny topic…") },
+                    )
+                    WatchScoreChip(
+                        label = "🏥 Work",
+                        bg = WatchSlateSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = { launchWristSpeech("clinic", "Speak clinic note…") },
+                    )
                 }
 
                 if (wristVoiceStatus.isNotBlank()) {
@@ -895,6 +927,14 @@ private fun WatchTimeClockDeck(
                         fontWeight = FontWeight.Bold,
                         color = WatchEmerald,
                         textAlign = TextAlign.Center,
+                    )
+                } else if (recentRoutes.isNotEmpty()) {
+                    Text(
+                        text = "Last: ${recentRoutes.first()}",
+                        fontSize = 9.sp,
+                        color = WatchTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -984,6 +1024,46 @@ private fun WatchBriefingDeck(
             }
         } else if (snapshot.parkedKiaLat != 0.0 || snapshot.parkedKiaLon != 0.0) {
             item {
+                var locTick by remember { mutableStateOf(0) }
+                val locPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestMultiplePermissions()
+                ) {
+                    locTick++
+                }
+
+                val walkVector = remember(snapshot.parkedKiaLat, snapshot.parkedKiaLon, locTick) {
+                    runCatching {
+                        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        if (!hasFine && !hasCoarse) return@runCatching null
+                        val lm = context.getSystemService(android.location.LocationManager::class.java) ?: return@runCatching null
+                        val best = listOf(
+                            android.location.LocationManager.GPS_PROVIDER,
+                            android.location.LocationManager.NETWORK_PROVIDER,
+                            android.location.LocationManager.PASSIVE_PROVIDER,
+                        ).mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+                            .maxByOrNull { it.time }
+                            ?: return@runCatching null
+
+                        val earthR = 6_371_000.0
+                        val dLat = Math.toRadians(snapshot.parkedKiaLat - best.latitude)
+                        val dLon = Math.toRadians(snapshot.parkedKiaLon - best.longitude)
+                        val lat1 = Math.toRadians(best.latitude)
+                        val lat2 = Math.toRadians(snapshot.parkedKiaLat)
+                        val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+                            kotlin.math.cos(lat1) * kotlin.math.cos(lat2) * kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+                        val meters = (earthR * 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1.0 - a))).coerceAtLeast(0.0)
+                        val yards = kotlin.math.round(meters * 1.09361).toInt()
+                        val y = kotlin.math.sin(dLon) * kotlin.math.cos(lat2)
+                        val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) - kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(dLon)
+                        val bearing = ((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0)
+                        val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+                        val dir = dirs[(((bearing + 22.5) % 360.0) / 45.0).toInt().coerceIn(0, 7)]
+                        val ringProg = (1.0 - ((meters - 10.0).coerceAtLeast(0.0) / 490.0)).toFloat().coerceIn(0.14f, 1.0f)
+                        Triple(yards, dir, ringProg)
+                    }.getOrNull()
+                }
+
                 WatchCard(bgColor = WatchForestElevated) {
                     Text(
                         text = "🅿️ PARKED · ${snapshot.parkedKiaLabel.ifBlank { "2023 Kia Soul" }.uppercase(Locale.US)}",
@@ -1001,6 +1081,75 @@ private fun WatchBriefingDeck(
                         fontWeight = FontWeight.Bold,
                         color = WatchTextPrimary,
                     )
+
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier.size(44.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val prog = walkVector?.third ?: 0.55f
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawArc(
+                                    color = Color(0xFF0C1A13),
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+                                )
+                                drawArc(
+                                    color = if (walkVector != null) WatchEmerald else WatchGold,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * prog,
+                                    useCenter = false,
+                                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+                                )
+                            }
+                            Text(
+                                text = walkVector?.second ?: "GPS",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WatchGoldSoft,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (walkVector != null) {
+                                    "${walkVector.first} yd ${walkVector.second} to Kia"
+                                } else {
+                                    "Tap to measure distance"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WatchEmerald,
+                            )
+                            Text(
+                                text = "📍 Refresh Distance Ring",
+                                fontSize = 10.sp,
+                                color = WatchGoldSoft,
+                                modifier = Modifier.clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (hasLoc) {
+                                        locTick++
+                                    } else {
+                                        locPermLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            )
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+
                     Spacer(Modifier.height(6.dp))
                     Surface(
                         shape = CircleShape,

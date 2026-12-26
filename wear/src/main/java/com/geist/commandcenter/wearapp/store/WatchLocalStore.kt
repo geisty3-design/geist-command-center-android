@@ -51,6 +51,9 @@ object WatchLocalStore {
     private val _connectionStatus = MutableStateFlow("Ready · Standalone + Pixel Sync")
     val connectionStatus: StateFlow<String> = _connectionStatus.asStateFlow()
 
+    private val _recentVoiceRoutes = MutableStateFlow<List<String>>(emptyList())
+    val recentVoiceRoutes: StateFlow<List<String>> = _recentVoiceRoutes.asStateFlow()
+
     private var initialized = false
 
     fun ensureLoaded(context: Context) {
@@ -60,9 +63,11 @@ object WatchLocalStore {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val snapRaw = prefs.getString(KEY_SNAPSHOT, "").orEmpty()
             val sideRaw = prefs.getString(KEY_SIDELINE, "").orEmpty()
+            val routesRaw = prefs.getString("recent_voice_routes", "").orEmpty()
             val parsedSnap = WatchSnapshot.fromJson(snapRaw)
             _snapshot.value = parsedSnap
             _sideline.value = WatchSidelineState.fromJson(sideRaw)
+            _recentVoiceRoutes.value = routesRaw.split(";;").map { it.trim() }.filter { it.isNotBlank() }
             val initialClinic = prefs.getString(KEY_SELECTED_CLINIC, null)
                 ?: parsedSnap.nextShiftClinicId.ifBlank { parsedSnap.activeClinicId.ifBlank { "exeter" } }
             _selectedClinicId.value = initialClinic
@@ -264,20 +269,46 @@ object WatchLocalStore {
         }
     }
 
+    fun classifyWristRouteBadge(rawTranscript: String): String {
+        val low = rawTranscript.trim().lowercase(java.util.Locale.US)
+        return when {
+            low.startsWith("grocery ") || low.startsWith("groceries ") ||
+                low.startsWith("buy ") || low.contains("grocery list") ||
+                low.contains("redner") || low.contains("giant ") || low.contains("weis ") -> "Grocery"
+            low.contains("tell danny") || low.startsWith("danny ") || low.contains("brother danny") -> "Tell Danny"
+            low.startsWith("mom ") || low.startsWith("donna ") || low.contains("for mom") -> "Mom Support"
+            low.contains("merit badge") || low.contains("roundtable") || low.contains("troop") ||
+                low.contains("pack ") || low.contains("eagle") || low.contains("blue card") || low.contains("scout") -> "Scouting"
+            low.contains("biopsy") || low.contains("glove") || low.contains("clinic") ||
+                low.contains("door code") || low.contains("rooming") || low.contains("tray") || low.contains("provider") -> "Clinic Work"
+            else -> "Anchor Win"
+        }
+    }
+
     fun beamWristBrainDumpToPhone(context: Context, transcript: String, onSaved: (String) -> Unit) {
         ensureLoaded(context)
         val cleaned = transcript.trim()
         if (cleaned.isBlank()) return
+        val badge = classifyWristRouteBadge(cleaned)
+        val summaryLine = "[$badge] ${cleaned.take(36)}"
+        val updatedRoutes = (listOf(summaryLine) + _recentVoiceRoutes.value).distinct().take(4)
+        _recentVoiceRoutes.value = updatedRoutes
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("recent_voice_routes", updatedRoutes.joinToString(";;"))
+            .apply()
+
         val cmd = WatchActionCommand(
             type = "WRIST_BRAIN_DUMP",
-            title = "Wrist Brain Dump",
+            title = "Wrist Auto-Router ($badge)",
             subtag = "Pixel Watch 4 Voice",
             notes = cleaned,
         )
         ioScope.launch {
             val delivered = dispatchToPhone(context.applicationContext, cmd)
             kotlinx.coroutines.withContext(Dispatchers.Main) {
-                onSaved(if (delivered) "Smart-Routed to Pixel Phone!" else "Queued on Watch for Phone Sync")
+                onSaved(if (delivered) "Routed → $badge on Pixel!" else "Queued → $badge (will sync)")
             }
         }
     }

@@ -535,6 +535,14 @@ fun TimeClockScreen(
             }
         }
 
+        // v5.4.0: Clock-Out Wrap-Up & Tomorrow Prep Prompt
+        item {
+            ClockOutWrapUpAndTomorrowPrepCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // v4.2.0: GPS Clinic Arrival Auto-Clock-In / Clock-Out Prompt + Unified Shift-Mileage Linker
         item {
             GpsAutoClockInAndShiftMileageLinkerCard(

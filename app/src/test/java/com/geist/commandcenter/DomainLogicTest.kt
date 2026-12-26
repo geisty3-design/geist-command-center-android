@@ -2478,6 +2478,156 @@ class DomainLogicTest {
         val parsedTargets = com.geist.commandcenter.data.JournalRollupAndDynastyBoardEngine.parseTargets(targetsRaw)
         assertEquals("Marcus Vance", parsedTargets.first().prospectName)
     }
+
+    @Test
+    fun version54Wave2AllSevenEnginesWork() {
+        val clinics = SeedData.clinics()
+        val badges = SeedData.meritBadges()
+        val vehicles = listOf(
+            com.geist.commandcenter.data.VehicleEntity(
+                id = "kia-2023",
+                name = "2023 Kia Soul",
+                owner = "Chad",
+                year = 2023,
+                odometer = 29400,
+                lastOilOdometer = 25000,
+                oilIntervalMiles = 5000,
+                lastTireOdometer = 25000,
+                tireIntervalMiles = 6000,
+                inspectionDue = "2027-05",
+                notes = "",
+            )
+        )
+
+        // 1. Today: First-Unlock Morning Briefing (after 5:00 AM, dismissible per day)
+        assertFalse(com.geist.commandcenter.data.FirstUnlockMorningBriefingEngine.shouldSurfaceMorningCard("2026-12-26", 4, null))
+        assertTrue(com.geist.commandcenter.data.FirstUnlockMorningBriefingEngine.shouldSurfaceMorningCard("2026-12-26", 6, null))
+        assertFalse(com.geist.commandcenter.data.FirstUnlockMorningBriefingEngine.shouldSurfaceMorningCard("2026-12-26", 6, "2026-12-26"))
+
+        val satShift = com.geist.commandcenter.data.ShiftEntity(
+            id = "s-lanc",
+            dateIso = "2026-12-26",
+            clinicId = "lancaster",
+            startTime = "08:00",
+            endTime = "16:30",
+            bufferMinutes = 15,
+            vehicleId = "kia-2023",
+            roundTripMiles = 68.0,
+            leaveBy = "07:01",
+            mileageApplied = false,
+            notes = "",
+        )
+        val sunShift = satShift.copy(id = "s-exeter", dateIso = "2026-12-27", clinicId = "exeter", roundTripMiles = 14.0, leaveBy = "07:30")
+        val amBrief = com.geist.commandcenter.data.FirstUnlockMorningBriefingEngine.buildDigest(
+            todayIso = "2026-12-26",
+            clinics = clinics,
+            shifts = listOf(satShift),
+            vehicles = vehicles,
+            activeVehicleId = "kia-2023",
+            mbSessions = emptyList(),
+            meritBadges = badges,
+            familyItems = emptyList(),
+            journalEntries = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(amBrief.isWorkDayToday)
+        assertTrue(amBrief.headline.contains("Lancaster"))
+        assertTrue(amBrief.spokenScript.contains("Good morning Chad"))
+
+        // 2. Work: Clock-Out Wrap-Up ($21.96/hr + $0.76/mi - 6.9 mi) & Tomorrow Prep
+        val satPunch = com.geist.commandcenter.data.TimeEntryEntity(
+            id = "te-sat",
+            dateIso = "2026-12-26",
+            clinicId = "lancaster",
+            clockInTime = "08:00",
+            clockOutTime = "16:30",
+            clockInEpochMs = 1_000_000L,
+            clockOutEpochMs = 1_000_000L + (8L * 3600_000L) + (30L * 60_000L),
+            breakMinutes = 30,
+            breakStartEpochMs = 0L,
+            notes = "",
+        )
+        val prepPipe = com.geist.commandcenter.data.ClockOutWrapUpAndTomorrowPrepEngine.togglePrepCheck(null, "2026-12-27", "scrubs")
+        val wrapDigest = com.geist.commandcenter.data.ClockOutWrapUpAndTomorrowPrepEngine.buildDigest(
+            todayIso = "2026-12-26",
+            clinics = clinics,
+            shifts = listOf(satShift, sunShift),
+            timeEntries = listOf(satPunch),
+            settings = mapOf(com.geist.commandcenter.data.ClockOutWrapUpAndTomorrowPrepEngine.SETTINGS_KEY_PREP_PIPE to prepPipe),
+        )
+        assertEquals(8.0, wrapDigest.todayWorkedHours, 0.01)
+        assertEquals(8.0 * 21.96, wrapDigest.todayEstHourlyUsd, 0.01)
+        // Lancaster 68.0 mi RT - 6.9 mi = 61.1 mi * $0.76 = $46.436
+        assertEquals((68.0 - 6.9) * 0.76, wrapDigest.todayEstMileageUsd, 0.02)
+        assertTrue(wrapDigest.isNextShiftTomorrow)
+        assertTrue(wrapDigest.nextClinicName.contains("Exeter"))
+        assertTrue(wrapDigest.prepChecklist.first { it.key == "scrubs" }.checked)
+
+        // 3 & 4. Off-Day Kia Destinations + Away-Game Field Directory round-trip
+        val customField = com.geist.commandcenter.data.AwayGameFieldVenue(
+            id = "f-1",
+            venueName = "Gov. Mifflin Stadium",
+            sportTag = "BICYFL Football",
+            addressOrTown = "101 S Waverly St, Shillington, PA",
+            fieldNumber = "Main Turf",
+            parkingTip = "South lot off Waverly",
+            chairCanopyRule = "Home/visitor bleachers",
+            estOneWayMiles = 11.0,
+        )
+        val fieldsRaw = com.geist.commandcenter.data.AwayGameFieldDirectoryEngine.encodeVenues(listOf(customField))
+        assertEquals("Gov. Mifflin Stadium", com.geist.commandcenter.data.AwayGameFieldDirectoryEngine.parseVenues(fieldsRaw).first().venueName)
+        val mergedStops = com.geist.commandcenter.data.OffDayKiaDestinationsEngine.mergedDestinations(null, fieldsRaw)
+        assertTrue(mergedStops.any { it.name.contains("Hawk Mountain Scout Reservation") })
+        assertTrue(mergedStops.any { it.name.contains("Gov. Mifflin Stadium") })
+
+        // 5. Scouting -> 18 Badges: YPT 2-Deep Post-Session Summary & Blue Card Sender
+        val yptMsg = com.geist.commandcenter.data.PostSessionBlueCardSummaryEngine.buildYptBlueCardSummary(
+            scoutFirstName = "Liam K.",
+            troopLabel = "Troop 595",
+            badgeName = "First Aid",
+            isEagleRequired = true,
+            sessionDateIso = "2026-12-26",
+            sessionFormat = "In-Person",
+            statusLabel = "Partial",
+            completedReqs = "Req 1, 2, 5",
+            remainingReqs = "Req 7 CPR demonstration",
+            nextStepNote = "",
+        )
+        assertTrue(yptMsg.contains("YPT Two-Deep Notice"))
+        assertTrue(yptMsg.contains("First Aid (Eagle-Required)"))
+        assertTrue(yptMsg.contains("PARTIAL"))
+
+        // 6. Family -> Mom & Danny: Mom Ride Tracker & Tell Danny Queue
+        val momRaw = com.geist.commandcenter.data.MomRideAndTellDannyEngine.encodeMomRides(
+            listOf(
+                com.geist.commandcenter.data.MomAppointmentRide("m1", "2026-12-28", "9:30 AM", "Reading Lab", "West Reading", "Alyssa", 25, false)
+            )
+        )
+        assertEquals("Alyssa", com.geist.commandcenter.data.MomRideAndTellDannyEngine.parseMomRides(momRaw).first().driverAssigned)
+        val dannyRaw = com.geist.commandcenter.data.MomRideAndTellDannyEngine.encodeDannyQueue(
+            listOf(
+                com.geist.commandcenter.data.TellDannyTopic("d1", "2026-12-26", "Philly Sports", "Eagles playoff seeding", false)
+            )
+        )
+        assertEquals("Eagles playoff seeding", com.geist.commandcenter.data.MomRideAndTellDannyEngine.parseDannyQueue(dannyRaw).first().topicText)
+
+        // 7. Pixel Watch 4: Wrist Voice Auto-Router & Walk-to-Kia Distance/Bearing Ring
+        val (groceryBucket, groceryClean) = com.geist.commandcenter.data.WristAutoRouterAndKiaBearingMath.classifyTranscript("Grocery buy milk and sourdough bread")
+        assertEquals(com.geist.commandcenter.data.WristAutoRouteBucket.GROCERY, groceryBucket)
+        assertEquals("milk and sourdough bread", groceryClean)
+        val (dannyBucket, dannyClean) = com.geist.commandcenter.data.WristAutoRouterAndKiaBearingMath.classifyTranscript("Tell Danny Chase hit a double")
+        assertEquals(com.geist.commandcenter.data.WristAutoRouteBucket.TELL_DANNY, dannyBucket)
+        assertEquals("Chase hit a double", dannyClean)
+
+        val walkVec = com.geist.commandcenter.data.WristAutoRouterAndKiaBearingMath.computeWalkToKia(
+            currentLat = 40.2637,
+            currentLon = -75.8041,
+            parkedLat = 40.2647,
+            parkedLon = -75.8041,
+        )
+        assertEquals("N", walkVec.cardinal8)
+        assertTrue(walkVec.distanceYards in 115..130)
+    }
 }
 
 
