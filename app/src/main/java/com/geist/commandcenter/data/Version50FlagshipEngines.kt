@@ -40,6 +40,11 @@ object CoCaptainCloudRoomEngine {
         "drivingFuelAndTollsLedger_v52",
         "scoutingPackingChecks_v52",
         "bicyflLiveScoreboard_v52",
+        "v53WeeklyDinnerPlan",
+        "v53SharedGroceryList",
+        "v53PaKiaCompliance",
+        "v53BorMasteredPipe",
+        "v53EagleRefsLedger",
     )
 }
 

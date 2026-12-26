@@ -2333,6 +2333,152 @@ class DomainLogicTest {
         assertEquals("2027-05-16", pastedRows[1].dateIso)
         assertEquals("2027-05-20", pastedRows[2].dateIso)
     }
+
+    @Test
+    fun version53Wave1AllSixEnginesWork() {
+        val clinics = SeedData.clinics()
+        val kia2023 = com.geist.commandcenter.data.VehicleEntity(
+            id = "kia-2023",
+            name = "2023 Kia Soul",
+            owner = "Chad",
+            year = 2023,
+            odometer = 24_500,
+            lastOilOdometer = 21_500,
+            oilIntervalMiles = 5_000,
+            lastTireOdometer = 20_000,
+            tireIntervalMiles = 6_000,
+            inspectionDue = "2027-04",
+            notes = "",
+        )
+
+        // 1. Work: Per-Clinic Provider Tray & Rooming Preferences (Zero-PHI)
+        val encodedPrefs = com.geist.commandcenter.data.ProviderTrayPreferencesEngine.encodeAll(
+            listOf(
+                com.geist.commandcenter.data.ProviderTrayPreference(
+                    id = "p1",
+                    clinicId = "lancaster",
+                    providerName = "Dr. Miller",
+                    gloveSize = "7.5",
+                    traySetupNotes = "Shave biopsy setup + 30g needle",
+                    cryoAndPathologyNotes = "Top off LN2 before 8am",
+                    roomingFlowNotes = "Paper gown for full-body checks",
+                )
+            )
+        )
+        val parsedPrefs = com.geist.commandcenter.data.ProviderTrayPreferencesEngine.parseAll(encodedPrefs)
+        assertEquals(1, parsedPrefs.size)
+        assertEquals("Dr. Miller", parsedPrefs.first().providerName)
+
+        // 2. Family: Busy-Night Dinner & Shared Grocery Run Board
+        val monday = LocalDate.of(2026, 12, 28)
+        val dinnerBoard = com.geist.commandcenter.data.BusyNightDinnerAndGroceryEngine.buildWeekDinnerBoard(
+            mondayDate = monday,
+            shifts = listOf(
+                com.geist.commandcenter.data.ShiftEntity(
+                    id = "s1",
+                    dateIso = "2026-12-28",
+                    clinicId = "lancaster",
+                    startTime = "08:00",
+                    endTime = "16:30",
+                    bufferMinutes = 15,
+                    vehicleId = "kia-2023",
+                    roundTripMiles = 70.0,
+                    leaveBy = "06:55",
+                    mileageApplied = false,
+                    notes = "",
+                )
+            ),
+            clinics = clinics,
+            familyItems = emptyList(),
+            savedMeals = mapOf("2026-12-30" to "Crockpot Chili"),
+        )
+        assertEquals(7, dinnerBoard.size)
+        assertTrue(dinnerBoard[0].isBusyNight) // Monday long Lancaster float (70 mi RT)
+        assertTrue(dinnerBoard[2].isBusyNight) // Wednesday Frontier Roundtable
+        assertEquals("Crockpot Chili", dinnerBoard[2].plannedMeal)
+        assertTrue(dinnerBoard[3].isBusyNight) // Thursday Scouts Night
+
+        val encodedGroceries = com.geist.commandcenter.data.BusyNightDinnerAndGroceryEngine.encodeGroceries(
+            listOf(
+                com.geist.commandcenter.data.SharedGroceryItem(
+                    id = "g1",
+                    title = "Ground Turkey",
+                    category = "Produce & Meat",
+                    storeTag = "Giant",
+                    completed = false,
+                )
+            )
+        )
+        assertEquals(1, com.geist.commandcenter.data.BusyNightDinnerAndGroceryEngine.parseGroceries(encodedGroceries).size)
+
+        // 3. Driving: PA Inspection / Registration Radar & Service Pace Predictor
+        val kiaPred = com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.predictForVehicle(
+            vehicle = kia2023,
+            config = com.geist.commandcenter.data.KiaComplianceConfig(
+                vehicleId = "kia-2023",
+                inspectionDueYm = "2027-04",
+                registrationDueYm = "2027-06",
+                estimatedWeeklyMiles = 350,
+            ),
+            shifts = emptyList(),
+            today = LocalDate.of(2026, 12, 26),
+        )
+        assertEquals(4L, kiaPred.inspectionMonthsLeft)
+        assertEquals(350, kiaPred.weeklyMilesPace)
+        assertTrue(kiaPred.nextMajorMilestoneMiles > kia2023.odometer)
+
+        // 4. Scouting (Kids): BOR Coach & Eagle Reference Letter Tracker
+        assertTrue(com.geist.commandcenter.data.BoardOfReviewAndEagleRefsEngine.questionsForScout("aubree").isNotEmpty())
+        assertTrue(com.geist.commandcenter.data.BoardOfReviewAndEagleRefsEngine.questionsForScout("chase").isNotEmpty())
+        val defaultRefs = com.geist.commandcenter.data.BoardOfReviewAndEagleRefsEngine.parseRefs("")
+        assertEquals(6, defaultRefs.size)
+        assertEquals("Requested", com.geist.commandcenter.data.BoardOfReviewAndEagleRefsEngine.nextRefStatus("Not Requested"))
+
+        // 5. Scouting (Frontier): Unit-Visit Rotation Planner
+        val unitRows = com.geist.commandcenter.data.FrontierUnitVisitAndRoundtableEngine.evaluateVisitRotation(
+            units = listOf(
+                com.geist.commandcenter.data.AssignedFrontierUnit("u1", "Troop 595", "Thu 7pm", "Birdsboro", "SM"),
+                com.geist.commandcenter.data.AssignedFrontierUnit("u2", "Pack 543", "Tue 6:30pm", "Douglassville", "CM"),
+            ),
+            logs = listOf(
+                com.geist.commandcenter.data.CommissionerLogEntity("l1", "Troop 595", "2026-12-20", "Unit Visit", "Strong", "")
+            ),
+            today = LocalDate.of(2026, 12, 26),
+        )
+        assertEquals("Pack 543", unitRows.first().unit.unitName) // Overdue sorts first
+        assertTrue(unitRows.first().isOverdue)
+        assertFalse(unitRows.last().isOverdue)
+
+        // 6. Journal & Downtime: Weekly Rollup & CFB 26 / Madden 26 Prospect Board
+        val digest = com.geist.commandcenter.data.JournalRollupAndDynastyBoardEngine.buildWeeklyDigest(
+            entries = listOf(
+                com.geist.commandcenter.data.JournalEntryEntity(
+                    id = "j1",
+                    entryDateIso = "2026-12-25",
+                    mode = "evening",
+                    prompt1 = "Great Christmas family dinner",
+                    prompt2 = "",
+                    prompt3 = "",
+                    prompt4 = "Alyssa, Aubree & Chase",
+                    prompt5 = "",
+                    updatedAt = 1L,
+                )
+            ),
+            today = LocalDate.of(2026, 12, 26),
+        )
+        assertEquals(1, digest.entriesThisWeek)
+        assertEquals(1, digest.winsAndHighlights.size)
+        assertEquals(1, digest.gratitudes.size)
+
+        val targetsRaw = com.geist.commandcenter.data.JournalRollupAndDynastyBoardEngine.encodeTargets(
+            listOf(
+                com.geist.commandcenter.data.DynastyProspectTarget("t1", "cfb26", "Marcus Vance", "QB", "5★ PA", "Offered")
+            )
+        )
+        val parsedTargets = com.geist.commandcenter.data.JournalRollupAndDynastyBoardEngine.parseTargets(targetsRaw)
+        assertEquals("Marcus Vance", parsedTargets.first().prospectName)
+    }
 }
+
 
 

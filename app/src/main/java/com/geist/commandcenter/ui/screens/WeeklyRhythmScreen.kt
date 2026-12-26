@@ -874,6 +874,12 @@ fun WeeklyRhythmScreen(
         }
 
         item {
+            PixelQuickSettingsTileBannerCard(
+                isWorkDayToday = isWorkDayToday,
+            )
+        }
+
+        item {
             MorningBriefingWeatherAndVoiceCard(
                 state = state,
                 viewModel = viewModel,
@@ -1834,6 +1840,14 @@ fun WeeklyRhythmScreen(
             // Wave 6: Frontier District Unit Health Pulse Radar (Commissioner Tools Upgrade)
             item {
                 FrontierUnitHealthRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // v5.3.0 (Wave 1): Unit-Visit Rotation Planner & Wednesday Roundtable Talking-Points Pad
+            item {
+                FrontierUnitVisitAndRoundtablePadCard(
                     state = state,
                     viewModel = viewModel,
                 )

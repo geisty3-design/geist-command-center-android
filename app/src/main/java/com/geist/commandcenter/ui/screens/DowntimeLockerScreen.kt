@@ -91,6 +91,14 @@ fun DowntimeLockerScreen(
             }
         }
 
+        // v5.3.0 (Wave 1): CFB 26 Recruiting Class & Madden 26 Draft / Cap Board
+        item {
+            DynastyRecruitingAndDraftBoardCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Philly Sports Scoreboard Header
         item {
             Row(

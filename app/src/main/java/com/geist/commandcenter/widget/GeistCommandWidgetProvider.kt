@@ -46,6 +46,7 @@ class GeistCommandWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun refreshAllWidgets(context: Context) {
+            com.geist.commandcenter.tile.GeistQuickClockTileService.requestListeningUpdate(context)
             GeistCompactClockWidgetProvider.refreshAllWidgets(context)
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching {

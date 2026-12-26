@@ -378,6 +378,14 @@ private fun KidsScoutingSubScreen(
             )
         }
 
+        item {
+            BoardOfReviewCoachAndEagleRefsCard(
+                state = state,
+                viewModel = viewModel,
+                selectedKid = selectedKid,
+            )
+        }
+
         if (selectedKid == "chase") {
             item {
                 ChaseScoutingRankBoardCard(

@@ -358,6 +358,14 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+
+            // v5.3.0: PA State Inspection / Reg Radar & Service Pace Predictor
+            item {
+                PaInspectionAndMilestonePaceCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showWorkShifts || showWorkPay) {
@@ -371,6 +379,15 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkShifts) {
+            // v5.3.0: Per-Clinic Provider Tray & Rooming Preferences (Zero-PHI)
+            item {
+                ProviderTrayAndRoomingPrefsCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
+
             // v5.0.0: Batch Monthly Clinic Rotation Painter + Next-Month Pay & Mileage Forecaster
             item {
                 MonthlyClinicRotationPainterCard(

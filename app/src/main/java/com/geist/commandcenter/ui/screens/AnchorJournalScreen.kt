@@ -230,6 +230,8 @@ fun AnchorJournalScreen(
                     currentStreak = streaks.currentStreak,
                     bestStreak = streaks.bestStreak,
                 )
+
+                WeeklyJournalRollupCard(state = state)
             }
         }
 
