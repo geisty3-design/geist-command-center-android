@@ -15,8 +15,8 @@ android {
         applicationId = "com.geist.commandcenter.watch"
         minSdk = 30
         targetSdk = 35
-        versionCode = 504
-        versionName = "5.4.0"
+        versionCode = 505
+        versionName = "5.5.0"
         buildConfigField("Boolean", "WEAR_SDK_ENABLED", wearSdkEnabled.toString())
     }
 

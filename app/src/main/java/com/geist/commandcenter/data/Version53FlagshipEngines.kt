@@ -213,9 +213,15 @@ object BusyNightDinnerAndGroceryEngine {
 
 data class KiaComplianceConfig(
     val vehicleId: String,
-    val inspectionDueYm: String, // YYYY-MM
-    val registrationDueYm: String, // YYYY-MM
+    val inspectionDueYm: String, // YYYY-MM (e.g. 2027-10 for 10/2027)
+    val registrationDueYm: String, // YYYY-MM (e.g. 2027-09)
     val estimatedWeeklyMiles: Int,
+    val regValidFromIso: String = "", // e.g. 2026-10-09
+    val regExpiresIso: String = "", // e.g. 2027-09-30
+    val insuranceCarrierCycle: String = "", // e.g. State Farm (Monthly)
+    val insuranceEffectiveIso: String = "", // e.g. 2026-08-28
+    val insuranceSixMonthExpiresIso: String = "", // e.g. 2027-02-28
+    val nextGreaseOilDueDateIso: String = "", // Optional explicit sticker due date (YYYY-MM-DD)
 )
 
 data class KiaPacePrediction(
@@ -228,6 +234,16 @@ data class KiaPacePrediction(
     val inspectionStatusBadge: String,
     val registrationDueYm: String,
     val registrationMonthsLeft: Long,
+    val regValidFromIso: String,
+    val regExpiresIso: String,
+    val registrationWindowLabel: String,
+    val insuranceCarrierCycle: String,
+    val insuranceEffectiveIso: String,
+    val insuranceSixMonthExpiresIso: String,
+    val insuranceSixMonthDaysLeft: Long?,
+    val insuranceSummaryLine: String,
+    val nextGreaseOilDueOdometer: Int,
+    val nextGreaseOilCustomDateIso: String,
     val oilMilesRemaining: Int,
     val oilProjectedDateIso: String,
     val tireMilesRemaining: Int,
@@ -240,17 +256,39 @@ object PaVehicleComplianceAndPaceEngine {
     const val SETTINGS_KEY = "v53PaKiaCompliance"
     private val MAJOR_MILESTONES = listOf(30_000, 60_000, 75_000, 90_000, 100_000, 120_000, 150_000, 180_000, 200_000)
 
+    fun defaultConfigForKia2023(weeklyMiles: Int = 310): KiaComplianceConfig =
+        KiaComplianceConfig(
+            vehicleId = "kia-2023",
+            inspectionDueYm = "2027-10",
+            registrationDueYm = "2027-09",
+            estimatedWeeklyMiles = weeklyMiles,
+            regValidFromIso = "2026-10-09",
+            regExpiresIso = "2027-09-30",
+            insuranceCarrierCycle = "State Farm (Monthly)",
+            insuranceEffectiveIso = "2026-08-28",
+            insuranceSixMonthExpiresIso = "2027-02-28",
+            nextGreaseOilDueDateIso = "",
+        )
+
     fun parseConfigs(raw: String?): Map<String, KiaComplianceConfig> {
         if (raw.isNullOrBlank()) return emptyMap()
         val out = linkedMapOf<String, KiaComplianceConfig>()
         raw.split(";;").forEach { row ->
             val p = row.split("|")
             if (p.size >= 4 && p[0].isNotBlank()) {
-                out[p[0]] = KiaComplianceConfig(
-                    vehicleId = p[0],
-                    inspectionDueYm = p[1],
-                    registrationDueYm = p[2],
-                    estimatedWeeklyMiles = (p[3].toIntOrNull() ?: 250).coerceIn(25, 2500),
+                val vid = p[0]
+                val is2023 = vid == "kia-2023"
+                out[vid] = KiaComplianceConfig(
+                    vehicleId = vid,
+                    inspectionDueYm = p[1].ifBlank { if (is2023) "2027-10" else "" },
+                    registrationDueYm = p[2].ifBlank { if (is2023) "2027-09" else "" },
+                    estimatedWeeklyMiles = (p[3].toIntOrNull() ?: if (is2023) 310 else 140).coerceIn(25, 2500),
+                    regValidFromIso = p.getOrNull(4)?.takeIf { it.isNotBlank() } ?: if (is2023) "2026-10-09" else "",
+                    regExpiresIso = p.getOrNull(5)?.takeIf { it.isNotBlank() } ?: if (is2023) "2027-09-30" else "",
+                    insuranceCarrierCycle = p.getOrNull(6)?.takeIf { it.isNotBlank() } ?: if (is2023) "State Farm (Monthly)" else "",
+                    insuranceEffectiveIso = p.getOrNull(7)?.takeIf { it.isNotBlank() } ?: if (is2023) "2026-08-28" else "",
+                    insuranceSixMonthExpiresIso = p.getOrNull(8)?.takeIf { it.isNotBlank() } ?: if (is2023) "2027-02-28" else "",
+                    nextGreaseOilDueDateIso = p.getOrNull(9).orEmpty().trim(),
                 )
             }
         }
@@ -264,6 +302,12 @@ object PaVehicleComplianceAndPaceEngine {
                 cleanV53Token(c.inspectionDueYm),
                 cleanV53Token(c.registrationDueYm),
                 c.estimatedWeeklyMiles.toString(),
+                cleanV53Token(c.regValidFromIso),
+                cleanV53Token(c.regExpiresIso),
+                cleanV53Token(c.insuranceCarrierCycle),
+                cleanV53Token(c.insuranceEffectiveIso),
+                cleanV53Token(c.insuranceSixMonthExpiresIso),
+                cleanV53Token(c.nextGreaseOilDueDateIso),
             ).joinToString("|")
         }
 
@@ -291,13 +335,25 @@ object PaVehicleComplianceAndPaceEngine {
         shifts: List<ShiftEntity>,
         today: LocalDate = LocalDate.now(),
     ): KiaPacePrediction {
+        val is2023 = vehicle.id == "kia-2023"
         val currentYm = YearMonth.from(today)
-        val defaultInspYm = runCatching { YearMonth.parse(vehicle.inspectionDue.take(7)) }
-            .getOrElse { currentYm.plusMonths(4) }
+        val fallbackInspStr = if (is2023) "2027-10" else currentYm.plusMonths(4).toString()
+        val defaultInspYm = runCatching {
+            YearMonth.parse(vehicle.inspectionDue.take(7).ifBlank { fallbackInspStr })
+        }.getOrElse { YearMonth.parse(fallbackInspStr) }
+
         val inspYmStr = config?.inspectionDueYm?.takeIf { it.matches(Regex("""20\d{2}-\d{2}""")) }
             ?: defaultInspYm.toString()
+
+        val regValidFrom = config?.regValidFromIso?.takeIf { it.isNotBlank() }
+            ?: if (is2023) "2026-10-09" else ""
+        val regExpires = config?.regExpiresIso?.takeIf { it.isNotBlank() }
+            ?: if (is2023) "2027-09-30" else ""
+
+        val derivedRegYmFromExpires = regExpires.take(7).takeIf { it.matches(Regex("""20\d{2}-\d{2}""")) }
         val regYmStr = config?.registrationDueYm?.takeIf { it.matches(Regex("""20\d{2}-\d{2}""")) }
-            ?: defaultInspYm.plusMonths(2).toString()
+            ?: derivedRegYmFromExpires
+            ?: if (is2023) "2027-09" else defaultInspYm.plusMonths(2).toString()
 
         val inspYm = runCatching { YearMonth.parse(inspYmStr) }.getOrElse { defaultInspYm }
         val regYm = runCatching { YearMonth.parse(regYmStr) }.getOrElse { defaultInspYm }
@@ -312,6 +368,36 @@ object PaVehicleComplianceAndPaceEngine {
             else -> "In ${inspMonthsLeft} mo ($inspYmStr)"
         }
 
+        val regWindowLabel = when {
+            regValidFrom.isNotBlank() && regExpires.isNotBlank() ->
+                "Valid $regValidFrom → $regExpires"
+            regExpires.isNotBlank() ->
+                "Expires $regExpires"
+            else ->
+                regYmStr
+        }
+
+        val insCarrier = config?.insuranceCarrierCycle?.takeIf { it.isNotBlank() }
+            ?: if (is2023) "State Farm (Monthly)" else "State Farm"
+        val insEff = config?.insuranceEffectiveIso?.takeIf { it.isNotBlank() }
+            ?: if (is2023) "2026-08-28" else ""
+        val insExp = config?.insuranceSixMonthExpiresIso?.takeIf { it.isNotBlank() }
+            ?: if (is2023) "2027-02-28" else ""
+        val insDaysLeft = runCatching {
+            if (insExp.isNotBlank()) ChronoUnit.DAYS.between(today, LocalDate.parse(insExp)) else null
+        }.getOrNull()
+        val insSummary = buildString {
+            append(insCarrier)
+            if (insEff.isNotBlank() && insExp.isNotBlank()) {
+                append(" · 6-Mo Term $insEff → $insExp")
+                if (insDaysLeft != null) {
+                    append(if (insDaysLeft >= 0) " (${insDaysLeft}d left)" else " (Term ended)")
+                }
+            } else if (insExp.isNotBlank()) {
+                append(" · 6-Mo Expires $insExp")
+            }
+        }
+
         val weeklyPace = config?.estimatedWeeklyMiles
             ?: computeMeasuredWeeklyMiles(vehicle.id, shifts, today)
         val safePace = weeklyPace.coerceAtLeast(25)
@@ -322,7 +408,11 @@ object PaVehicleComplianceAndPaceEngine {
             return today.plusDays(days).toString()
         }
 
-        val oilRem = (vehicle.lastOilOdometer + vehicle.oilIntervalMiles) - vehicle.odometer
+        val nextOilDueOdo = vehicle.lastOilOdometer + vehicle.oilIntervalMiles
+        val oilRem = nextOilDueOdo - vehicle.odometer
+        val customOilDate = config?.nextGreaseOilDueDateIso.orEmpty().trim()
+        val effectiveOilDate = customOilDate.ifBlank { projectDateForMilesRemaining(oilRem) }
+
         val tireRem = (vehicle.lastTireOdometer + vehicle.tireIntervalMiles) - vehicle.odometer
         val nextMajor = MAJOR_MILESTONES.firstOrNull { it > vehicle.odometer }
             ?: (((vehicle.odometer / 30_000) + 1) * 30_000)
@@ -338,8 +428,18 @@ object PaVehicleComplianceAndPaceEngine {
             inspectionStatusBadge = inspBadge,
             registrationDueYm = regYmStr,
             registrationMonthsLeft = regMonthsLeft,
+            regValidFromIso = regValidFrom,
+            regExpiresIso = regExpires,
+            registrationWindowLabel = regWindowLabel,
+            insuranceCarrierCycle = insCarrier,
+            insuranceEffectiveIso = insEff,
+            insuranceSixMonthExpiresIso = insExp,
+            insuranceSixMonthDaysLeft = insDaysLeft,
+            insuranceSummaryLine = insSummary,
+            nextGreaseOilDueOdometer = nextOilDueOdo,
+            nextGreaseOilCustomDateIso = customOilDate,
             oilMilesRemaining = oilRem,
-            oilProjectedDateIso = projectDateForMilesRemaining(oilRem),
+            oilProjectedDateIso = effectiveOilDate,
             tireMilesRemaining = tireRem,
             tireProjectedDateIso = projectDateForMilesRemaining(tireRem),
             nextMajorMilestoneMiles = nextMajor,

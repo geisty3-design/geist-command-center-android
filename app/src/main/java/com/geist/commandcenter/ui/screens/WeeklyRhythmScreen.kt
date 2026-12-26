@@ -882,6 +882,13 @@ fun WeeklyRhythmScreen(
         }
 
         item {
+            BiweeklyPaydayAndRenewalRadarCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
             PixelQuickSettingsTileBannerCard(
                 isWorkDayToday = isWorkDayToday,
             )
@@ -1886,6 +1893,14 @@ fun WeeklyRhythmScreen(
             // Wave 8.6: Scouting America Volunteer Tax-Deduction Mileage Ledger ($0.14/mi IRS Charitable)
             item {
                 ScoutingVolunteerTaxMileageCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // v5.5.0 (Wave 3): Scouting Volunteer Out-of-Pocket Receipt + $0.14/mi Tax Vault
+            item {
+                ScoutingVolunteerReceiptVaultCard(
                     state = state,
                     viewModel = viewModel,
                 )

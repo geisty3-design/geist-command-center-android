@@ -326,6 +326,43 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 dao.upsertSetting(SettingEntity("reimbRatePerMile", "0.76"))
                 dao.upsertSetting(SettingEntity("ratesLocked_v311", "true"))
             }
+            if (bootSettings["kia2023ComplianceSeeded_v550"] != "true") {
+                dao.getVehicleById("kia-2023")?.let { kia23 ->
+                    if (kia23.inspectionDue.isBlank()) {
+                        dao.updateVehicle(kia23.copy(inspectionDue = "2027-10"))
+                    }
+                }
+                val existingComp = com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine
+                    .parseConfigs(bootSettings[com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.SETTINGS_KEY])
+                    .toMutableMap()
+                val prev23 = existingComp["kia-2023"]
+                existingComp["kia-2023"] = com.geist.commandcenter.data.KiaComplianceConfig(
+                    vehicleId = "kia-2023",
+                    inspectionDueYm = "2027-10",
+                    registrationDueYm = "2027-09",
+                    estimatedWeeklyMiles = prev23?.estimatedWeeklyMiles ?: 310,
+                    regValidFromIso = "2026-10-09",
+                    regExpiresIso = "2027-09-30",
+                    insuranceCarrierCycle = "State Farm (Monthly)",
+                    insuranceEffectiveIso = "2026-08-28",
+                    insuranceSixMonthExpiresIso = "2027-02-28",
+                    nextGreaseOilDueDateIso = prev23?.nextGreaseOilDueDateIso.orEmpty(),
+                )
+                dao.upsertSetting(
+                    SettingEntity(
+                        com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.SETTINGS_KEY,
+                        com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.encodeConfigs(existingComp),
+                    )
+                )
+                val gbKey = com.geist.commandcenter.data.KiaGloveboxAndFuelEngine.gloveboxKeyFor("kia-2023")
+                val curGb = com.geist.commandcenter.data.KiaGloveboxAndFuelEngine.parseGlovebox(bootSettings[gbKey], "kia-2023")
+                val nextGb = curGb.copy(
+                    registrationDueIso = curGb.registrationDueIso.ifBlank { "2027-09-30 (Valid from 2026-10-09)" },
+                    insuranceNote = curGb.insuranceNote.ifBlank { "State Farm · Monthly · 6-Mo Policy 8/28/2026 – 2/28/2027" },
+                )
+                dao.upsertSetting(SettingEntity(gbKey, com.geist.commandcenter.data.KiaGloveboxAndFuelEngine.encodeGlovebox(nextGb)))
+                dao.upsertSetting(SettingEntity("kia2023ComplianceSeeded_v550", "true"))
+            }
             if (bootSettings["seededDefaultGeisty3_v191"] != "true") {
                 val existingAccs = dao.getAllGoogleAccounts()
                 if (existingAccs.none { it.email.equals(DEFAULT_GOOGLE_ACCOUNT_EMAIL, ignoreCase = true) }) {
@@ -2200,6 +2237,31 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         if (newOdo <= 0) return
         viewModelScope.launch(Dispatchers.IO) {
             dao.updateVehicle(vehicle.copy(odometer = newOdo))
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun updateVehicleGreaseAndOilSchedule(
+        vehicle: VehicleEntity,
+        nextGreaseOilDueOdometer: Int?,
+        oilIntervalMiles: Int?,
+        inspectionDueYm: String? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanInterval = (oilIntervalMiles ?: vehicle.oilIntervalMiles).coerceIn(1_000, 20_000)
+            val newLastOil = if (nextGreaseOilDueOdometer != null && nextGreaseOilDueOdometer > 0) {
+                (nextGreaseOilDueOdometer - cleanInterval).coerceAtLeast(0)
+            } else {
+                vehicle.lastOilOdometer
+            }
+            val newInsp = inspectionDueYm?.trim()?.takeIf { it.isNotBlank() } ?: vehicle.inspectionDue
+            dao.updateVehicle(
+                vehicle.copy(
+                    lastOilOdometer = newLastOil,
+                    oilIntervalMiles = cleanInterval,
+                    inspectionDue = newInsp,
+                )
+            )
             scheduleAutoDriveBackup()
         }
     }

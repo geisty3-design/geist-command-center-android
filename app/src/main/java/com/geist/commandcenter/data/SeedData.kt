@@ -126,7 +126,7 @@ object SeedData {
 
         dao.insertVehicles(
             listOf(
-                VehicleEntity("kia-2023", "My 2023 Kia Soul", "Me", 2023, 0, 0, 5000, 0, 7500, "", "Tap Odometer to enter your current dashboard mileage."),
+                VehicleEntity("kia-2023", "My 2023 Kia Soul", "Me", 2023, 0, 0, 5000, 0, 7500, "2027-10", "PA Insp & Emissions 10/2027 · PA Reg 10/9/2026–9/30/2027 · State Farm Monthly (6-Mo 8/28/2026–2/28/2027)"),
                 VehicleEntity("kia-2016", "Alyssa's 2016 Kia Soul", "Alyssa", 2016, 0, 0, 5000, 0, 7500, "", "Tap Odometer to enter current dashboard mileage."),
             )
         )

@@ -255,6 +255,13 @@ fun FamilyHubScreen(
                 )
             }
 
+            item {
+                KidsDuesAndFundraiserCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
             visibleLanes.forEach { lane ->
                 item(key = lane.id) {
                     val laneItems = state.familyItems.filter { it.lane == lane.id }

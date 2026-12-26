@@ -49,6 +49,8 @@ object CoCaptainCloudRoomEngine {
         "v54AwayFieldDirectory",
         "v54MomAppointments",
         "v54TellDannyQueue",
+        "v55KidsDuesLedger",
+        "v55PaydayAnchorIso",
     )
 }
 

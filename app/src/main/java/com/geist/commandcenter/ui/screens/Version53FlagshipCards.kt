@@ -599,6 +599,7 @@ fun PaInspectionAndMilestonePaceCard(
     state: GeistUiState,
     viewModel: GeistViewModel,
 ) {
+    val context = LocalContext.current
     val configs = remember(state.settings[PaVehicleComplianceAndPaceEngine.SETTINGS_KEY]) {
         PaVehicleComplianceAndPaceEngine.parseConfigs(
             state.settings[PaVehicleComplianceAndPaceEngine.SETTINGS_KEY]
@@ -621,15 +622,34 @@ fun PaInspectionAndMilestonePaceCard(
     var inspYmInput by remember(currentPred?.vehicleId, currentPred?.inspectionDueYm) {
         mutableStateOf(currentPred?.inspectionDueYm.orEmpty())
     }
-    var regYmInput by remember(currentPred?.vehicleId, currentPred?.registrationDueYm) {
-        mutableStateOf(currentPred?.registrationDueYm.orEmpty())
+    var regValidFromInput by remember(currentPred?.vehicleId, currentPred?.regValidFromIso) {
+        mutableStateOf(currentPred?.regValidFromIso.orEmpty())
+    }
+    var regExpiresInput by remember(currentPred?.vehicleId, currentPred?.regExpiresIso, currentPred?.registrationDueYm) {
+        mutableStateOf(currentPred?.regExpiresIso?.ifBlank { currentPred.registrationDueYm }.orEmpty())
+    }
+    var insCarrierInput by remember(currentPred?.vehicleId, currentPred?.insuranceCarrierCycle) {
+        mutableStateOf(currentPred?.insuranceCarrierCycle.orEmpty())
+    }
+    var insEffInput by remember(currentPred?.vehicleId, currentPred?.insuranceEffectiveIso) {
+        mutableStateOf(currentPred?.insuranceEffectiveIso.orEmpty())
+    }
+    var insExpInput by remember(currentPred?.vehicleId, currentPred?.insuranceSixMonthExpiresIso) {
+        mutableStateOf(currentPred?.insuranceSixMonthExpiresIso.orEmpty())
+    }
+    var nextOilDueOdoInput by remember(currentPred?.vehicleId, currentPred?.nextGreaseOilDueOdometer) {
+        mutableStateOf((currentPred?.nextGreaseOilDueOdometer ?: 5000).toString())
+    }
+    var nextOilDueDateInput by remember(currentPred?.vehicleId, currentPred?.nextGreaseOilCustomDateIso) {
+        mutableStateOf(currentPred?.nextGreaseOilCustomDateIso.orEmpty())
     }
     var weeklyPaceInput by remember(currentPred?.vehicleId, currentPred?.weeklyMilesPace) {
         mutableStateOf((currentPred?.weeklyMilesPace ?: 300).toString())
     }
 
     CollapsibleBentoCard(
-        title = "PA Inspection / Reg Radar & Milestone Pace Predictor",
+        title = "PA Inspection, State Farm, Reg & Grease/Oil Radar",
+        subtitle = currentPred?.insuranceSummaryLine ?: "PA Safety/Emissions, Registration, State Farm & Grease/Oil Due",
         badgeText = currentPred?.inspectionStatusBadge ?: "Dual-Kia",
         initiallyExpanded = false,
     ) {
@@ -667,13 +687,25 @@ fun PaInspectionAndMilestonePaceCard(
                             )
                         }
                         Text(
-                            text = "PA Safety & Emissions: ${pred.inspectionStatusBadge} · PA Registration: ${pred.registrationDueYm}",
+                            text = "PA Safety & Emissions: ${pred.inspectionStatusBadge}",
                             style = MaterialTheme.typography.bodySmall,
                             color = primaryInk,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "• Next Oil Change: ${pred.oilMilesRemaining} mi left -> Est. ${pred.oilProjectedDateIso}",
+                            text = "PA Registration: ${pred.registrationWindowLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = primaryInk,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Insurance: ${pred.insuranceSummaryLine}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isSelected) Gold400 else MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "• Next Grease & Oil Change: Due @ ${String.format(Locale.US, "%,d", pred.nextGreaseOilDueOdometer)} mi (${pred.oilMilesRemaining} mi left) · ${if (pred.nextGreaseOilCustomDateIso.isNotBlank()) "Due ${pred.nextGreaseOilCustomDateIso}" else "Est. ${pred.oilProjectedDateIso}"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = secondaryInk,
                         )
@@ -691,53 +723,111 @@ fun PaInspectionAndMilestonePaceCard(
                 }
             }
 
-            if (currentPred != null) {
+            if (currentPred != null && activeVehicle != null) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    text = "Update ${currentPred.vehicleName} PA Sticker Months & Weekly Pace",
+                    text = "Edit ${currentPred.vehicleName} Grease & Oil Due, PA Stickers & State Farm",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     ModernTextField(
-                        value = inspYmInput,
-                        onValueChange = { inspYmInput = it },
-                        label = "PA Insp (YYYY-MM)",
+                        value = nextOilDueOdoInput,
+                        onValueChange = { nextOilDueOdoInput = it },
+                        label = "Next Grease/Oil Due (mi)",
                         modifier = Modifier.weight(1f),
                     )
                     ModernTextField(
-                        value = regYmInput,
-                        onValueChange = { regYmInput = it },
-                        label = "PA Reg (YYYY-MM)",
+                        value = nextOilDueDateInput,
+                        onValueChange = { nextOilDueDateInput = it },
+                        label = "Grease/Oil Date (YYYY-MM-DD)",
+                        modifier = Modifier.weight(1.1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    ModernTextField(
+                        value = inspYmInput,
+                        onValueChange = { inspYmInput = it },
+                        label = "PA Insp/Emiss (YYYY-MM)",
                         modifier = Modifier.weight(1f),
                     )
                     ModernTextField(
                         value = weeklyPaceInput,
                         onValueChange = { weeklyPaceInput = it },
                         label = "Mi / Week",
-                        modifier = Modifier.weight(0.85f),
+                        modifier = Modifier.weight(0.75f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    ModernTextField(
+                        value = regValidFromInput,
+                        onValueChange = { regValidFromInput = it },
+                        label = "Reg Valid From (YYYY-MM-DD)",
+                        modifier = Modifier.weight(1f),
+                    )
+                    ModernTextField(
+                        value = regExpiresInput,
+                        onValueChange = { regExpiresInput = it },
+                        label = "Reg Expires (YYYY-MM-DD)",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    ModernTextField(
+                        value = insCarrierInput,
+                        onValueChange = { insCarrierInput = it },
+                        label = "Insurance & Billing",
+                        modifier = Modifier.weight(1.1f),
+                    )
+                    ModernTextField(
+                        value = insEffInput,
+                        onValueChange = { insEffInput = it },
+                        label = "6-Mo Eff (YYYY-MM-DD)",
+                        modifier = Modifier.weight(0.95f),
+                    )
+                    ModernTextField(
+                        value = insExpInput,
+                        onValueChange = { insExpInput = it },
+                        label = "6-Mo Exp (YYYY-MM-DD)",
+                        modifier = Modifier.weight(0.95f),
                     )
                 }
                 Button(
                     onClick = {
+                        val regClean = regExpiresInput.trim()
+                        val regYmDerived = regClean.take(7).takeIf { it.matches(Regex("""20\d{2}-\d{2}""")) }
+                            ?: currentPred.registrationDueYm
                         val nextMap = configs.toMutableMap()
                         nextMap[currentPred.vehicleId] = KiaComplianceConfig(
                             vehicleId = currentPred.vehicleId,
-                            inspectionDueYm = inspYmInput.trim(),
-                            registrationDueYm = regYmInput.trim(),
+                            inspectionDueYm = inspYmInput.trim().ifBlank { currentPred.inspectionDueYm },
+                            registrationDueYm = regYmDerived,
                             estimatedWeeklyMiles = (weeklyPaceInput.toIntOrNull() ?: currentPred.weeklyMilesPace).coerceIn(25, 2500),
+                            regValidFromIso = regValidFromInput.trim(),
+                            regExpiresIso = regClean,
+                            insuranceCarrierCycle = insCarrierInput.trim(),
+                            insuranceEffectiveIso = insEffInput.trim(),
+                            insuranceSixMonthExpiresIso = insExpInput.trim(),
+                            nextGreaseOilDueDateIso = nextOilDueDateInput.trim(),
                         )
                         viewModel.saveSetting(
                             PaVehicleComplianceAndPaceEngine.SETTINGS_KEY,
                             PaVehicleComplianceAndPaceEngine.encodeConfigs(nextMap),
                         )
+                        viewModel.updateVehicleGreaseAndOilSchedule(
+                            vehicle = activeVehicle,
+                            nextGreaseOilDueOdometer = nextOilDueOdoInput.trim().toIntOrNull(),
+                            oilIntervalMiles = activeVehicle.oilIntervalMiles,
+                            inspectionDueYm = inspYmInput.trim(),
+                        )
+                        Toast.makeText(context, "Saved Grease/Oil, PA Inspection, Reg & State Farm!", Toast.LENGTH_SHORT).show()
                     },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Save PA Sticker & Pace")
+                    Text("Save Grease/Oil, PA Stickers & State Farm")
                 }
             }
         }

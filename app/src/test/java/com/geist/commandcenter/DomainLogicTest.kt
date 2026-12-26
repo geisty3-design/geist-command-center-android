@@ -2628,6 +2628,131 @@ class DomainLogicTest {
         assertEquals("N", walkVec.cardinal8)
         assertTrue(walkVec.distanceYards in 115..130)
     }
+
+    @Test
+    fun version55Wave3AndKia2023ComplianceGreaseOilStateFarmWork() {
+        val kia2023 = com.geist.commandcenter.data.VehicleEntity(
+            id = "kia-2023",
+            name = "My 2023 Kia Soul",
+            owner = "Me",
+            year = 2023,
+            odometer = 31200,
+            lastOilOdometer = 29500,
+            oilIntervalMiles = 5000, // Next Grease & Oil due @ 34,500 mi
+            lastTireOdometer = 28000,
+            tireIntervalMiles = 7500,
+            inspectionDue = "",
+            notes = "",
+        )
+
+        // 0. 2023 Kia Soul automatic defaults: PA Insp 10/2027, PA Reg 10/9/2026-9/30/2027, State Farm Monthly (6-Mo 8/28/2026-2/28/2027), Grease/Oil due @ 34,500 + custom date
+        val defaultPred = com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.predictForVehicle(
+            vehicle = kia2023,
+            config = null,
+            shifts = emptyList(),
+            today = LocalDate.of(2026, 12, 26),
+        )
+        assertEquals("2027-10", defaultPred.inspectionDueYm)
+        assertEquals(10L, defaultPred.inspectionMonthsLeft)
+        assertEquals("2026-10-09", defaultPred.regValidFromIso)
+        assertEquals("2027-09-30", defaultPred.regExpiresIso)
+        assertTrue(defaultPred.insuranceCarrierCycle.contains("State Farm"))
+        assertEquals("2026-08-28", defaultPred.insuranceEffectiveIso)
+        assertEquals("2027-02-28", defaultPred.insuranceSixMonthExpiresIso)
+        assertEquals(64L, defaultPred.insuranceSixMonthDaysLeft)
+        assertEquals(34500, defaultPred.nextGreaseOilDueOdometer)
+
+        val customOilCfg = com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.defaultConfigForKia2023()
+            .copy(nextGreaseOilDueDateIso = "2027-03-15")
+        val encodedCfg = com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.encodeConfigs(mapOf("kia-2023" to customOilCfg))
+        val decodedCfg = com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.parseConfigs(encodedCfg)["kia-2023"]!!
+        assertEquals("2027-03-15", decodedCfg.nextGreaseOilDueDateIso)
+        val customOilPred = com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine.predictForVehicle(
+            vehicle = kia2023,
+            config = decodedCfg,
+            shifts = emptyList(),
+            today = LocalDate.of(2026, 12, 26),
+        )
+        assertEquals("2027-03-15", customOilPred.oilProjectedDateIso)
+
+        // 1. Pay-Rate History & Effective-Date Raise Ledger ($21.96 before raise, $23.00 on/after raise)
+        val raises = listOf(
+            com.geist.commandcenter.data.PayRateHistoryLedgerEngine.DEFAULT_BASELINE,
+            com.geist.commandcenter.data.PayRateHistoryRecord("r2", "2026-07-01", 23.00, "Mid-Year Raise"),
+        )
+        val raisesRaw = com.geist.commandcenter.data.PayRateHistoryLedgerEngine.encodeRecords(raises)
+        val parsedRaises = com.geist.commandcenter.data.PayRateHistoryLedgerEngine.parseRecords(raisesRaw)
+        assertEquals(21.96, com.geist.commandcenter.data.PayRateHistoryLedgerEngine.resolveRateForDate("2026-06-30", parsedRaises), 0.001)
+        assertEquals(23.00, com.geist.commandcenter.data.PayRateHistoryLedgerEngine.resolveRateForDate("2026-07-01", parsedRaises), 0.001)
+
+        val entries = listOf(
+            com.geist.commandcenter.data.TimeEntryEntity("e1", "2026-06-15", "exeter", "08:00", "16:00", 1000L, 1000L + 8 * 3600_000L, 0, 0L, ""),
+            com.geist.commandcenter.data.TimeEntryEntity("e2", "2026-07-15", "exeter", "08:00", "16:00", 1000L, 1000L + 8 * 3600_000L, 0, 0L, ""),
+        )
+        val audit = com.geist.commandcenter.data.PayRateHistoryLedgerEngine.auditYearToDate(2026, entries, parsedRaises, "2026-12-26")
+        assertEquals(16.0, audit.totalWorkedHoursYtd, 0.01)
+        assertEquals((8.0 * 21.96) + (8.0 * 23.00), audit.exactHistoricalGrossUsdYtd, 0.02)
+
+        // 2. Mileage Check Deposit Matcher
+        val claims = listOf(
+            com.geist.commandcenter.data.MileageClaimDepositRecord("c1", "Nov 2026", "2026-12-01", 100.0, 76.00, "Deposited", "2026-12-12", 76.00),
+            com.geist.commandcenter.data.MileageClaimDepositRecord("c2", "Dec 2026", "2026-12-26", 50.0, 38.00, "Submitted"),
+        )
+        val recon = com.geist.commandcenter.data.MileageDepositMatcherEngine.reconcile(
+            com.geist.commandcenter.data.MileageDepositMatcherEngine.parseRecords(
+                com.geist.commandcenter.data.MileageDepositMatcherEngine.encodeRecords(claims)
+            ),
+            totalEligibleFromShiftsUsd = 140.00,
+        )
+        assertEquals(76.00, recon.totalDepositedUsd, 0.01)
+        assertEquals(38.00, recon.totalSubmittedPendingUsd, 0.01)
+        assertEquals(26.00, recon.unsubmittedBalanceUsd, 0.01)
+
+        // 3. True Dual-Kia Cost-Per-Mile & $0.76 Margin Analyzer
+        val cost = com.geist.commandcenter.data.DualKiaTrueCostAnalyzerEngine.analyzeVehicle(
+            vehicle = kia2023,
+            assumption = null,
+            weeklyMilesPace = 310,
+            fuelEntries = emptyList(),
+            reimbRatePerMileUsd = 0.76,
+        )
+        assertTrue(cost.variableCostPerMileUsd in 0.12..0.25)
+        assertTrue(cost.netVariableMarginPerReimbMileUsd > 0.50)
+
+        // 4. Kids' Sports, Band & Scouting Dues / Fundraiser Tracker
+        val duesRaw = com.geist.commandcenter.data.KidsDuesAndFundraiserEngine.encodeItems(
+            listOf(
+                com.geist.commandcenter.data.KidDuesFundraiserItem("kd1", "aubree", "Marching Band", "Spring Trip", "2027-01-15", 220.0, 60.0, 40.0)
+            )
+        )
+        val parsedDues = com.geist.commandcenter.data.KidsDuesAndFundraiserEngine.parseItems(duesRaw)
+        assertEquals(120.00, parsedDues.first().netRemainingUsd, 0.01)
+
+        // 5. Scouting Volunteer Receipt & $0.14/mi Tax Vault
+        val recRaw = com.geist.commandcenter.data.ScoutingVolunteerReceiptVaultEngine.encodeReceipts(
+            listOf(
+                com.geist.commandcenter.data.ScoutingVolunteerReceipt("sr1", "2026-12-10", "Merit Badge Supplies", "First Aid Gauze Kits", 24.50, "Troop workshop")
+            )
+        )
+        val taxSummary = com.geist.commandcenter.data.ScoutingVolunteerReceiptVaultEngine.buildTaxVaultExportText(
+            year = 2026,
+            receipts = com.geist.commandcenter.data.ScoutingVolunteerReceiptVaultEngine.parseReceipts(recRaw),
+            scoutingCharitableMiles = 100.0,
+        )
+        assertTrue(taxSummary.contains("$38.50")) // 100 * $0.14 ($14.00) + $24.50 = $38.50
+
+        // 6. Biweekly Payday & State Farm / PA Renewal Radar
+        val markers = com.geist.commandcenter.data.BiweeklyPaydayAndDuesRadarEngine.buildUpcomingMarkers(
+            today = LocalDate.of(2026, 12, 26),
+            anchorPaydayIso = "2026-12-18",
+            horizonDays = 70L,
+            kidsDues = parsedDues,
+            kiaPredictions = listOf(defaultPred),
+        )
+        assertTrue(markers.any { it.kind == "PAYDAY" && it.dateIso == "2027-01-01" })
+        assertTrue(markers.any { it.kind == "KIDS_DUES" })
+        assertTrue(markers.any { it.kind == "STATE_FARM" && it.dateIso == "2027-02-28" })
+    }
 }
 
 

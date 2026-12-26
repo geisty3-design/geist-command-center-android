@@ -374,6 +374,35 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+
+            // v5.5.0: True Dual-Kia Cost-Per-Mile & $0.76 Margin Analyzer
+            item {
+                DualKiaTrueCostAnalyzerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+        }
+
+        if (showWorkPay) {
+            item {
+                PayRateHistoryRaiseLedgerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                MileageDepositMatcherCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                BiweeklyPaydayAndRenewalRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showWorkShifts) {
@@ -1372,8 +1401,32 @@ fun ClinicCommuteScreen(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Oil Change (${veh.oilIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
+                            val nextGreaseOilOdo = veh.lastOilOdometer + veh.oilIntervalMiles
+                            var showInlineOilEdit by remember(veh.id) { mutableStateOf(false) }
+                            var nextOilDueDraft by remember(veh.id, nextGreaseOilOdo) {
+                                mutableStateOf(nextGreaseOilOdo.toString())
+                            }
+                            var oilIntervalDraft by remember(veh.id, veh.oilIntervalMiles) {
+                                mutableStateOf(veh.oilIntervalMiles.toString())
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(
+                                        "Grease & Oil Change (Due @ ${String.format(Locale.US, "%,d", nextGreaseOilOdo)} mi)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = if (showInlineOilEdit) "Close due-mileage editor" else "Tap to edit when next grease & oil is due",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable { showInlineOilEdit = !showInlineOilEdit },
+                                    )
+                                }
                                 StatusCapsule(
                                     text = if (oilLeft <= 0) "Overdue ${-oilLeft} mi" else "$oilLeft mi left",
                                     containerColor = if (oilLeft <= 500) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
@@ -1387,6 +1440,39 @@ fun ClinicCommuteScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 strokeCap = StrokeCap.Round,
                             )
+                            if (showInlineOilEdit) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ModernTextField(
+                                        value = nextOilDueDraft,
+                                        onValueChange = { nextOilDueDraft = it },
+                                        label = "Next Due (mi)",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    ModernTextField(
+                                        value = oilIntervalDraft,
+                                        onValueChange = { oilIntervalDraft = it },
+                                        label = "Interval (mi)",
+                                        modifier = Modifier.weight(0.85f),
+                                    )
+                                    Button(
+                                        onClick = {
+                                            viewModel.updateVehicleGreaseAndOilSchedule(
+                                                vehicle = veh,
+                                                nextGreaseOilDueOdometer = nextOilDueDraft.trim().toIntOrNull(),
+                                                oilIntervalMiles = oilIntervalDraft.trim().toIntOrNull(),
+                                            )
+                                            showInlineOilEdit = false
+                                        },
+                                        shape = CircleShape,
+                                    ) {
+                                        Text("Save")
+                                    }
+                                }
+                            }
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
