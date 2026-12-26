@@ -130,11 +130,27 @@ class GeistLeaveByComplicationService : SuspendingComplicationDataSourceService(
         WatchLocalStore.ensureLoaded(applicationContext)
         val snap = WatchLocalStore.snapshot.value
 
-        val (shortText, title, longText) = if (snap.nextShiftLeaveBy12h.isNotBlank() && snap.nextShiftClinicName.isNotBlank()) {
+        val (shortText, title, longText) = if (
+            snap.isScheduledWorkDayToday &&
+            snap.nextShiftLeaveBy12h.isNotBlank() &&
+            snap.nextShiftClinicName.isNotBlank()
+        ) {
             Triple(
                 snap.nextShiftLeaveBy12h,
                 snap.nextShiftClinicName.take(8),
                 "Leave ${snap.nextShiftLeaveBy12h} · ${snap.nextShiftClinicName}",
+            )
+        } else if (!snap.isScheduledWorkDayToday && snap.parkedKiaPlace.isNotBlank()) {
+            Triple(
+                "Parked",
+                snap.parkedKiaPlace.take(8),
+                "Off-Day · Kia at ${snap.parkedKiaPlace}",
+            )
+        } else if (!snap.isScheduledWorkDayToday) {
+            Triple(
+                snap.guardrailShort,
+                "Off-Day",
+                "Off-Day Driving · ${snap.guardrailLabel}",
             )
         } else {
             Triple(

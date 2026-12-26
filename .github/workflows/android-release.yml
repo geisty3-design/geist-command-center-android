@@ -46,7 +46,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          gradle testDebugUnitTest assembleRelease bundleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease --no-daemon
+          gradle testDebugUnitTest --no-daemon
+          gradle assembleRelease bundleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk GeistCommandCenter.apk
           cp app/build/outputs/bundle/release/app-release.aab GeistCommandCenter.aab
           cp wear/build/outputs/apk/release/wear-release.apk Watch-GeistCommandCenter-PixelWatch4.apk
