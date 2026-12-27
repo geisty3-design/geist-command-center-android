@@ -210,12 +210,16 @@ fun ClinicCommuteScreen(
     val totalCarMilesAll = allTimeReimbSummary.totalActualCarMiles
     val totalReimbDollarsAll = allTimeReimbSummary.totalPayoutUsd
 
+    var drivingSubView by remember { mutableStateOf("garage") }   // garage | cockpit | costs
+    var shiftsSubView by remember { mutableStateOf("schedule") }  // schedule | planners
+    var paySubView by remember { mutableStateOf("reimb") }        // reimb | ledgers
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        // Header + Capsule Vehicle Switcher
+        // Header + Capsule Vehicle Switcher + Clean Sub-Category Bar
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExpressiveScreenHeader(
@@ -239,6 +243,34 @@ fun ClinicCommuteScreen(
                         },
                         selected = activeVehicle?.id ?: activeVehicleId,
                         onSelect = { viewModel.saveSetting("activeVehicleId", it) },
+                    )
+                }
+
+                when {
+                    showDriving -> SegmentedPillRow(
+                        options = listOf(
+                            "garage" to "Garage & Odo",
+                            "cockpit" to "GPS & Routes",
+                            "costs" to "Cost & Tolls",
+                        ),
+                        selected = drivingSubView,
+                        onSelect = { drivingSubView = it },
+                    )
+                    showWorkShifts -> SegmentedPillRow(
+                        options = listOf(
+                            "schedule" to "Schedule & Shifts",
+                            "planners" to "Planners, Map & Tray",
+                        ),
+                        selected = shiftsSubView,
+                        onSelect = { shiftsSubView = it },
+                    )
+                    showWorkPay -> SegmentedPillRow(
+                        options = listOf(
+                            "reimb" to "Mileage & Paystubs",
+                            "ledgers" to "Raises, PTO & Tax",
+                        ),
+                        selected = paySubView,
+                        onSelect = { paySubView = it },
                     )
                 }
 
@@ -314,8 +346,7 @@ fun ClinicCommuteScreen(
             }
         }
 
-        if (showDriving) {
-            // v5.0.0: Full-Screen Kia Dash Cockpit Driving Mode + Parked Kia GPS Pin & Compass
+        if (showDriving && drivingSubView == "cockpit") {
             item {
                 KiaDashCockpitAndParkedPinCard(
                     state = state,
@@ -323,16 +354,18 @@ fun ClinicCommuteScreen(
                     selectedClinic = selectedClinic,
                 )
             }
-
-            // v4.1.0: Hands-Free Kia Bluetooth Car-Connect / Car-Stop + Live GPS Route & Mileage Intake
             item {
                 BluetoothGpsAutoMileageCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
-
-            // v4.2.0: PA Road Weather Buffer + Learned Real-World "Leave Birdsboro By" & 1-Tap Nav
+            item {
+                OffDayKiaDestinationsCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 PaWeatherLearnedLeaveByAndNavCard(
                     state = state,
@@ -342,49 +375,30 @@ fun ClinicCommuteScreen(
                     shiftBufferMinutes = bufferText.toIntOrNull() ?: 15,
                 )
             }
-
-            // v4.2.0: Corridor-Smart "On the Way Home" Errand Radar (Mom / Donna & Family Pickups)
             item {
                 CorridorOnTheWayHomeErrandRadarCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
+        }
 
-            // v5.2.0: PA Turnpike E-ZPass / Fuel Profit Tracker & Birdsboro 19508 Corridor Weather Strip
-            item {
-                PaTurnpikeFuelProfitAndCorridorCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            // v5.3.0: PA State Inspection / Reg Radar & Service Pace Predictor
-            item {
-                PaInspectionAndMilestonePaceCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            // v5.4.0: 2023 Kia Soul Off-Day Family, Camp & Sideline Destinations
-            item {
-                OffDayKiaDestinationsCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            // v5.5.0: True Dual-Kia Cost-Per-Mile & $0.76 Margin Analyzer
+        if (showDriving && drivingSubView == "costs") {
             item {
                 DualKiaTrueCostAnalyzerCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
+            item {
+                PaTurnpikeFuelProfitAndCorridorCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
-        if (showWorkPay) {
+        if (showWorkPay && paySubView == "ledgers") {
             item {
                 PayRateHistoryRaiseLedgerCard(
                     state = state,
@@ -403,19 +417,6 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
-        }
-
-        if (showWorkShifts) {
-            item {
-                ClockOutWrapUpAndTomorrowPrepCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-        }
-
-        if (showWorkShifts || showWorkPay) {
-            // v5.2.0: Float Shift "Worth It?" Swap Calculator (51 Clinics)
             item {
                 FloatShiftWorthItCalculatorCard(
                     state = state,
@@ -424,8 +425,13 @@ fun ClinicCommuteScreen(
             }
         }
 
-        if (showWorkShifts) {
-            // v5.3.0: Per-Clinic Provider Tray & Rooming Preferences (Zero-PHI)
+        if (showWorkShifts && shiftsSubView == "planners") {
+            item {
+                MonthlyClinicRotationPainterCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 ProviderTrayAndRoomingPrefsCard(
                     state = state,
@@ -433,17 +439,21 @@ fun ClinicCommuteScreen(
                     defaultClinicId = selectedClinic?.id ?: "exeter",
                 )
             }
-
-            // v5.0.0: Batch Monthly Clinic Rotation Painter + Next-Month Pay & Mileage Forecaster
             item {
-                MonthlyClinicRotationPainterCard(
+                ClockOutWrapUpAndTomorrowPrepCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
+            item {
+                FloatShiftWorthItCalculatorCard(
+                    state = state,
+                    defaultClinicId = selectedClinic?.id ?: "lancaster",
+                )
+            }
         }
 
-        if (showWorkShifts) {
+        if (showWorkShifts && shiftsSubView == "schedule") {
             // Photographic 2023 Kia Soul Commute & Shift Scheduler Hero
             item {
             PhotographicHeroCard(
@@ -824,9 +834,9 @@ fun ClinicCommuteScreen(
         }
 
         // =====================================================================
-        // WAVE 5.1: INTERACTIVE 51-CLINIC PA–DE–MD HIGHWAY PIN MAP (WORK SHIFTS)
+        // WAVE 5.1: INTERACTIVE 51-CLINIC PA–DE–MD HIGHWAY PIN MAP (PLANNERS)
         // =====================================================================
-        if (showWorkShifts) {
+        if (showWorkShifts && shiftsSubView == "planners") {
             item {
                 InteractiveClinicPinMapCard(
                     clinics = state.clinics,
@@ -840,12 +850,18 @@ fun ClinicCommuteScreen(
                     onOpenWhatIf = { c -> viewModel.requestOpenWave2Sheet("what-if:${c.id}") },
                 )
             }
+            item {
+                SplitFloatDayRouteCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         // =====================================================================
         // MILEAGE REIMBURSEMENT & PAYOUT TRACKER BENTO CARD (WORK PAY & TAX)
         // =====================================================================
-        if (showWorkPay) {
+        if (showWorkPay && paySubView == "reimb") {
             item {
                 BentoCard {
                     Row(
@@ -1078,7 +1094,6 @@ fun ClinicCommuteScreen(
                 }
             }
 
-            // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
             item {
                 BiweeklyPayAndMileageAuditCard(
                     state = state,
@@ -1086,53 +1101,39 @@ fun ClinicCommuteScreen(
                 )
             }
 
-            // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
             item {
                 PaystubExpectedVsDepositedCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
+        }
 
-            // Wave 10.1: PTO, Holiday Pay & Sick-Time Ledger (FLSA-Exact @ $21.96/hr straight-time)
+        if (showWorkPay && paySubView == "ledgers") {
             item {
                 PaidLeaveAndPtoBankCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
-
-            // Net Pay + Tolls & Parking Expense Packet
             item {
                 NetPayForecasterAndExpensePacketCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
-
-            // v5.0.0: 2026 -> 2027 Year-End Tax, Payroll & Scouting Deduction Closeout Wizard
             item {
                 YearEndTaxPayrollScoutingCloseoutCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
-
-            // Wave 10.6: Year-End Tax & Annual Command Dossier PDF ("Command Center Wrapped")
             item {
                 AnnualCommandDossierCard(state = state)
             }
         }
 
-        if (showWorkShifts) {
-            // Wave 8.1: Multi-Stop "Split / Float Day" 3-Leg Triangle Route Calculator
-            item {
-                SplitFloatDayRouteCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
+        if (showWorkShifts && shiftsSubView == "schedule") {
             // Check & Edit Previous / Upcoming Shifts Inspector (with Odometer Delta Reconciliation & Time Clock Audit)
             item {
                 PreviousAndUpcomingShiftsInspectorCard(
@@ -1261,6 +1262,9 @@ fun ClinicCommuteScreen(
                 }
             }
 
+        }
+
+        if (showWorkShifts && shiftsSubView == "planners") {
             item {
                 Clinic51CoverageAnalyticsCard(
                     state = state,
@@ -1276,7 +1280,6 @@ fun ClinicCommuteScreen(
                 )
             }
 
-            // Wave 10.3: Travel CCMA Derm Tray & Clinical Pocket Reference (Offline, Zero PHI)
             item {
                 DermClinicalPocketReferenceCard(
                     state = state,
@@ -1284,7 +1287,6 @@ fun ClinicCommuteScreen(
                 )
             }
 
-            // Per-Clinic Site Playbook & CCMA Credentials Vault (Admin / Vault Owner Only)
             val isVaultOwner = com.geist.commandcenter.data.FamilyProfile.fromId(state.settings["activeFamilyProfile"]).isVaultOwner
             if (isVaultOwner) {
                 item {
@@ -1306,8 +1308,7 @@ fun ClinicCommuteScreen(
             }
         }
 
-        // Visual Kia Soul Oil & Tire Arc Gauges + Glovebox & Fuel MPG (DRIVING & KIA GARAGE SECTION)
-        if (showDriving) {
+        if (showDriving && drivingSubView == "costs") {
             activeVehicle?.let { veh ->
                 item {
                     KiaMarginVsCostVisualCard(
@@ -1328,7 +1329,12 @@ fun ClinicCommuteScreen(
                         datePredicate = scopeDatePredicate,
                     )
                 }
+            }
+        }
 
+        // Visual Kia Soul Odometer (+/- & Set Exact), Oil & Tire Due Editors, PA Compliance & Glovebox (GARAGE & ODO DEFAULT!)
+        if (showDriving && drivingSubView == "garage") {
+            activeVehicle?.let { veh ->
                 item {
                     val oilDriven = (veh.odometer - veh.lastOilOdometer).coerceAtLeast(0)
                     val oilLeft = veh.oilIntervalMiles - oilDriven
@@ -1369,33 +1375,50 @@ fun ClinicCommuteScreen(
                         }
 
                         TonalListTile {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column {
-                                    Text("CURRENT ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        String.format(Locale.US, "%,d mi", veh.odometer),
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text("CURRENT ODOMETER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            String.format(Locale.US, "%,d mi", veh.odometer),
+                                            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ModernTextField(
+                                            value = odoInput,
+                                            onValueChange = { odoInput = it },
+                                            label = "Exact mi",
+                                            modifier = Modifier.width(110.dp),
+                                        )
+                                        Button(
+                                            onClick = {
+                                                odoInput.toIntOrNull()?.let { viewModel.updateVehicleOdometer(veh, it) }
+                                                odoInput = ""
+                                            },
+                                            shape = CircleShape,
+                                        ) { Text("Set") }
+                                    }
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ModernTextField(
-                                        value = odoInput,
-                                        onValueChange = { odoInput = it },
-                                        label = "New mi",
-                                        modifier = Modifier.width(110.dp),
-                                    )
-                                    Button(
-                                        onClick = {
-                                            odoInput.toIntOrNull()?.let { viewModel.updateVehicleOdometer(veh, it) }
-                                            odoInput = ""
-                                        },
-                                        shape = CircleShape,
-                                    ) { Text("Set") }
+
+                                // Quick Add / Subtract Odometer Miles Row
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    listOf(-50 to "-50 mi", -10 to "-10 mi", -1 to "-1 mi", 1 to "+1 mi", 10 to "+10 mi", 50 to "+50 mi").forEach { (delta, lbl) ->
+                                        FilterChip(
+                                            selected = delta > 0,
+                                            onClick = { viewModel.adjustVehicleOdometer(veh, delta) },
+                                            label = { Text(lbl, fontWeight = FontWeight.Bold) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1476,8 +1499,32 @@ fun ClinicCommuteScreen(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Tire Rotation (${veh.tireIntervalMiles} mi)", style = MaterialTheme.typography.labelLarge)
+                            val nextTireOdo = veh.lastTireOdometer + veh.tireIntervalMiles
+                            var showInlineTireEdit by remember(veh.id) { mutableStateOf(false) }
+                            var nextTireDueDraft by remember(veh.id, nextTireOdo) {
+                                mutableStateOf(nextTireOdo.toString())
+                            }
+                            var tireIntervalDraft by remember(veh.id, veh.tireIntervalMiles) {
+                                mutableStateOf(veh.tireIntervalMiles.toString())
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(
+                                        "Tire Rotation (Due @ ${String.format(Locale.US, "%,d", nextTireOdo)} mi)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = if (showInlineTireEdit) "Close tire rotation editor" else "Tap to edit when next tire rotation is due",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable { showInlineTireEdit = !showInlineTireEdit },
+                                    )
+                                }
                                 Text(
                                     if (tireLeft <= 0) "Due now" else "$tireLeft mi left",
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
@@ -1491,6 +1538,39 @@ fun ClinicCommuteScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 strokeCap = StrokeCap.Round,
                             )
+                            if (showInlineTireEdit) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ModernTextField(
+                                        value = nextTireDueDraft,
+                                        onValueChange = { nextTireDueDraft = it },
+                                        label = "Next Due (mi)",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    ModernTextField(
+                                        value = tireIntervalDraft,
+                                        onValueChange = { tireIntervalDraft = it },
+                                        label = "Interval (mi)",
+                                        modifier = Modifier.weight(0.85f),
+                                    )
+                                    Button(
+                                        onClick = {
+                                            viewModel.updateVehicleTireRotationSchedule(
+                                                vehicle = veh,
+                                                nextTireDueOdometer = nextTireDueDraft.trim().toIntOrNull(),
+                                                tireIntervalMiles = tireIntervalDraft.trim().toIntOrNull(),
+                                            )
+                                            showInlineTireEdit = false
+                                        },
+                                        shape = CircleShape,
+                                    ) {
+                                        Text("Save")
+                                    }
+                                }
+                            }
                         }
 
                         if (vehLogs.isNotEmpty()) {
@@ -1505,6 +1585,13 @@ fun ClinicCommuteScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                PaInspectionAndMilestonePaceCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
             }
 
             item {

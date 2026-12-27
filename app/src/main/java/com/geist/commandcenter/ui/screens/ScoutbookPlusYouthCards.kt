@@ -264,26 +264,34 @@ fun ScoutbookPlusYouthBinderCard(
             }
         }
 
+        var showOverallTotalsEditor by remember(activeScoutKey) { mutableStateOf(false) }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TonalListTile(modifier = Modifier.weight(1f)) {
-                Text("CAMPING & HIKING", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            TonalListTile(
+                modifier = Modifier.weight(1f),
+                onClick = { showOverallTotalsEditor = !showOverallTotalsEditor },
+            ) {
+                Text("CAMPING & HIKING (TAP ±)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "${audit.campingMbQualifyingNights}/20 MB Nts",
+                    text = "${audit.totalCampingNights} Total Nts (${audit.campingMbQualifyingNights}/20 MB)",
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    text = "${audit.totalTentNights} tent · ${audit.totalHikingMiles} mi hiked${if (audit.oaEligible15Nights) " · OA ✓" else ""}",
+                    text = "${audit.shortTermTentNights} wknd · ${audit.summerCampTentNights} summer · ${audit.totalCabinNights} cabin · ${audit.totalHikingMiles} mi",
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
 
-            TonalListTile(modifier = Modifier.weight(1f)) {
-                Text("POR & SERVICE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            TonalListTile(
+                modifier = Modifier.weight(1f),
+                onClick = { showOverallTotalsEditor = !showOverallTotalsEditor },
+            ) {
+                Text("POR & SERVICE (TAP ±)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 Text(
                     text = "${audit.totalLeadershipMonths} mo · ${audit.totalServiceHours}h",
                     style = MaterialTheme.typography.titleSmall,
@@ -295,6 +303,204 @@ fun ScoutbookPlusYouthBinderCard(
                     text = "${audit.activePositionLabel.take(18)} · ${audit.totalConservationHours}h conserv.",
                     style = MaterialTheme.typography.labelSmall,
                 )
+            }
+        }
+
+        // Prominent 1-Tap Quick +/- & Set-Exact Overall Totals Editor
+        OutlinedButton(
+            onClick = { showOverallTotalsEditor = !showOverallTotalsEditor },
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = if (showOverallTotalsEditor) {
+                    "Hide ± Overall Camping Nights & Totals Editor"
+                } else {
+                    "± Edit Camping Nights, Hiking, Service & Leadership Totals"
+                },
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+
+        if (showOverallTotalsEditor) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "${profile.displayName} · Quick Add / Subtract or Set Exact Totals",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = "Tap - / + to adjust, or type any exact number and tap Set — updates Scoutbook Plus, Camping MB, Kittatinny #5 OA, and National Outdoor Awards live.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    @Composable
+                    fun QuickTotalRow(
+                        label: String,
+                        currentDisplay: String,
+                        metricKey: String,
+                        minusStep: Double,
+                        minusLabel: String,
+                        plusStep1: Double,
+                        plusLabel1: String,
+                        plusStep2: Double? = null,
+                        plusLabel2: String? = null,
+                    ) {
+                        var exactDraft by remember(activeScoutKey, currentDisplay) { mutableStateOf("") }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = currentDisplay,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = SbEmerald,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            saveProfile(ScoutbookPlusYouthEngine.adjustOverallMetricDelta(profile, metricKey, minusStep))
+                                        },
+                                    ) { Text(minusLabel, fontWeight = FontWeight.Bold) }
+                                    Button(
+                                        onClick = {
+                                            saveProfile(ScoutbookPlusYouthEngine.adjustOverallMetricDelta(profile, metricKey, plusStep1))
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Forest800),
+                                    ) { Text(plusLabel1, fontWeight = FontWeight.Bold) }
+                                    if (plusStep2 != null && plusLabel2 != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                saveProfile(ScoutbookPlusYouthEngine.adjustOverallMetricDelta(profile, metricKey, plusStep2))
+                                            },
+                                        ) { Text(plusLabel2, fontWeight = FontWeight.Bold) }
+                                    }
+                                    ModernTextField(
+                                        value = exactDraft,
+                                        onValueChange = { exactDraft = it },
+                                        label = "Exact",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (exactDraft.isNotBlank()) {
+                                        Button(
+                                            onClick = {
+                                                exactDraft.trim().toDoubleOrNull()?.let { target ->
+                                                    saveProfile(ScoutbookPlusYouthEngine.setExactOverallMetric(profile, metricKey, target))
+                                                    exactDraft = ""
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Color(0xFF14221B)),
+                                        ) { Text("Set", fontWeight = FontWeight.ExtraBold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    QuickTotalRow(
+                        label = "Weekend / Short-Term Tent Nights",
+                        currentDisplay = "${audit.shortTermTentNights} nights",
+                        metricKey = "short_tent",
+                        minusStep = -1.0,
+                        minusLabel = "-1",
+                        plusStep1 = 1.0,
+                        plusLabel1 = "+1",
+                        plusStep2 = 2.0,
+                        plusLabel2 = "+2",
+                    )
+                    QuickTotalRow(
+                        label = "Summer Camp Tent Nights (5+ = OA Long-Term)",
+                        currentDisplay = "${audit.summerCampTentNights} nights",
+                        metricKey = "summer_camp",
+                        minusStep = -1.0,
+                        minusLabel = "-1",
+                        plusStep1 = 1.0,
+                        plusLabel1 = "+1",
+                        plusStep2 = 5.0,
+                        plusLabel2 = "+5",
+                    )
+                    QuickTotalRow(
+                        label = "Cabin Camping Nights",
+                        currentDisplay = "${audit.totalCabinNights} nights",
+                        metricKey = "cabin",
+                        minusStep = -1.0,
+                        minusLabel = "-1",
+                        plusStep1 = 1.0,
+                        plusLabel1 = "+1",
+                    )
+                    QuickTotalRow(
+                        label = "Overall Hiking Miles",
+                        currentDisplay = "${audit.totalHikingMiles} mi",
+                        metricKey = "hiking",
+                        minusStep = -1.0,
+                        minusLabel = "-1",
+                        plusStep1 = 1.0,
+                        plusLabel1 = "+1",
+                        plusStep2 = 5.0,
+                        plusLabel2 = "+5",
+                    )
+                    QuickTotalRow(
+                        label = "Overall Service Hours",
+                        currentDisplay = "${audit.totalServiceHours} hrs",
+                        metricKey = "service",
+                        minusStep = -1.0,
+                        minusLabel = "-1",
+                        plusStep1 = 1.0,
+                        plusLabel1 = "+1",
+                        plusStep2 = 5.0,
+                        plusLabel2 = "+5",
+                    )
+                    QuickTotalRow(
+                        label = "Conservation Service Hours (Life / NOA)",
+                        currentDisplay = "${audit.totalConservationHours} hrs",
+                        metricKey = "conservation",
+                        minusStep = -1.0,
+                        minusLabel = "-1",
+                        plusStep1 = 1.0,
+                        plusLabel1 = "+1",
+                        plusStep2 = 3.0,
+                        plusLabel2 = "+3",
+                    )
+                    QuickTotalRow(
+                        label = "Leadership Tenure Days (~${audit.totalLeadershipMonths} mo)",
+                        currentDisplay = "${audit.totalLeadershipDays} days",
+                        metricKey = "leadership_days",
+                        minusStep = -15.0,
+                        minusLabel = "-15d",
+                        plusStep1 = 15.0,
+                        plusLabel1 = "+15d",
+                        plusStep2 = 30.0,
+                        plusLabel2 = "+30d",
+                    )
+                }
             }
         }
 
@@ -942,33 +1148,91 @@ fun ScoutbookPlusYouthBinderCard(
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         profile.campingTrips.forEach { c ->
                             TonalListTile {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(c.tripName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
-                                            if (c.isLongTermSummerCamp) {
-                                                StatusCapsule(text = "Summer Camp", containerColor = Gold500, contentColor = Color(0xFF14221B))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(c.tripName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
+                                                if (c.isLongTermSummerCamp) {
+                                                    StatusCapsule(text = "Summer Camp", containerColor = Gold500, contentColor = Color(0xFF14221B))
+                                                }
+                                            }
+                                            Text(
+                                                text = "${c.startDateIso}${if (c.endDateIso.isNotBlank()) "–${c.endDateIso}" else ""} · ${c.tentNights} tent / ${c.cabinNights} cabin nts${if (c.location.isNotBlank()) " · ${c.location}" else ""}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            if (c.notes.isNotBlank()) {
+                                                Text(c.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
-                                        Text(
-                                            text = "${c.startDateIso}${if (c.endDateIso.isNotBlank()) "–${c.endDateIso}" else ""} · ${c.tentNights} tent / ${c.cabinNights} cabin nts${if (c.location.isNotBlank()) " · ${c.location}" else ""}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        if (c.notes.isNotBlank()) {
-                                            Text(c.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        IconButton(
+                                            onClick = {
+                                                saveProfile(profile.copy(campingTrips = profile.campingTrips.filterNot { it.id == c.id }))
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete Campout", modifier = Modifier.size(18.dp))
                                         }
                                     }
-                                    IconButton(
-                                        onClick = {
-                                            saveProfile(profile.copy(campingTrips = profile.campingTrips.filterNot { it.id == c.id }))
-                                        }
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete Campout", modifier = Modifier.size(18.dp))
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                val updated = profile.campingTrips.map {
+                                                    if (it.id == c.id) it.copy(tentNights = (it.tentNights - 1).coerceAtLeast(0)) else it
+                                                }
+                                                saveProfile(profile.copy(campingTrips = updated))
+                                            },
+                                            label = { Text("-1 Tent") },
+                                        )
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                val updated = profile.campingTrips.map {
+                                                    if (it.id == c.id) it.copy(tentNights = it.tentNights + 1) else it
+                                                }
+                                                saveProfile(profile.copy(campingTrips = updated))
+                                            },
+                                            label = { Text("+1 Tent") },
+                                        )
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                val updated = profile.campingTrips.map {
+                                                    if (it.id == c.id) it.copy(cabinNights = (it.cabinNights - 1).coerceAtLeast(0)) else it
+                                                }
+                                                saveProfile(profile.copy(campingTrips = updated))
+                                            },
+                                            label = { Text("-1 Cabin") },
+                                        )
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                val updated = profile.campingTrips.map {
+                                                    if (it.id == c.id) it.copy(cabinNights = it.cabinNights + 1) else it
+                                                }
+                                                saveProfile(profile.copy(campingTrips = updated))
+                                            },
+                                            label = { Text("+1 Cabin") },
+                                        )
+                                        FilterChip(
+                                            selected = c.isLongTermSummerCamp,
+                                            onClick = {
+                                                val updated = profile.campingTrips.map {
+                                                    if (it.id == c.id) it.copy(isLongTermSummerCamp = !it.isLongTermSummerCamp) else it
+                                                }
+                                                saveProfile(profile.copy(campingTrips = updated))
+                                            },
+                                            label = { Text("Summer Camp") },
+                                        )
                                     }
                                 }
                             }
@@ -1095,8 +1359,22 @@ fun ScoutbookPlusYouthBinderCard(
                                         Text("🥾 ${h.trailName} — ${h.miles} mi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                         Text("${h.dateIso}${if (h.notes.isNotBlank()) " · ${h.notes}" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    IconButton(onClick = { saveProfile(profile.copy(hikes = profile.hikes.filterNot { it.id == h.id })) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete Hike", modifier = Modifier.size(17.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = {
+                                            val updated = profile.hikes.map {
+                                                if (it.id == h.id) it.copy(miles = Math.round(((it.miles - 1.0).coerceAtLeast(0.5)) * 10.0) / 10.0) else it
+                                            }
+                                            saveProfile(profile.copy(hikes = updated))
+                                        }) { Text("-1m") }
+                                        TextButton(onClick = {
+                                            val updated = profile.hikes.map {
+                                                if (it.id == h.id) it.copy(miles = Math.round((it.miles + 1.0) * 10.0) / 10.0) else it
+                                            }
+                                            saveProfile(profile.copy(hikes = updated))
+                                        }) { Text("+1m") }
+                                        IconButton(onClick = { saveProfile(profile.copy(hikes = profile.hikes.filterNot { it.id == h.id })) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete Hike", modifier = Modifier.size(17.dp))
+                                        }
                                     }
                                 }
                             }
@@ -1112,8 +1390,22 @@ fun ScoutbookPlusYouthBinderCard(
                                         }
                                         Text("${s.dateIso}${if (s.organization.isNotBlank()) " · ${s.organization}" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    IconButton(onClick = { saveProfile(profile.copy(serviceProjects = profile.serviceProjects.filterNot { it.id == s.id })) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete Service", modifier = Modifier.size(17.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = {
+                                            val updated = profile.serviceProjects.map {
+                                                if (it.id == s.id) it.copy(hours = Math.round(((it.hours - 0.5).coerceAtLeast(0.5)) * 10.0) / 10.0) else it
+                                            }
+                                            saveProfile(profile.copy(serviceProjects = updated))
+                                        }) { Text("-0.5h") }
+                                        TextButton(onClick = {
+                                            val updated = profile.serviceProjects.map {
+                                                if (it.id == s.id) it.copy(hours = Math.round((it.hours + 0.5) * 10.0) / 10.0) else it
+                                            }
+                                            saveProfile(profile.copy(serviceProjects = updated))
+                                        }) { Text("+0.5h") }
+                                        IconButton(onClick = { saveProfile(profile.copy(serviceProjects = profile.serviceProjects.filterNot { it.id == s.id })) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete Service", modifier = Modifier.size(17.dp))
+                                        }
                                     }
                                 }
                             }

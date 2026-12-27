@@ -220,12 +220,12 @@ object OaAndNationalOutdoorEligibilityEngine {
         val qualifyingLongTermTrips = tripsIn2Yr.filter { trip ->
             trip.isLongTermSummerCamp && trip.totalNights >= 5
         }
-        val hasLongTerm5Night = qualifyingLongTermTrips.isNotEmpty()
+        val hasLongTerm5Night = qualifyingLongTermTrips.isNotEmpty() || profile.manualSummerCampNightsAdjust >= 5
         val longTermCounted = if (hasLongTerm5Night) 5 else 0
 
-        val shortTermTent2Yr = tripsIn2Yr
+        val shortTermTent2Yr = (tripsIn2Yr
             .filterNot { it.isLongTermSummerCamp }
-            .sumOf { it.tentNights.coerceAtLeast(0) }
+            .sumOf { it.tentNights.coerceAtLeast(0) } + profile.manualTentNightsAdjust).coerceAtLeast(0)
 
         val qualifyingOaNights = longTermCounted + shortTermTent2Yr
         val oaRemaining = (15 - qualifyingOaNights).coerceAtLeast(0)
@@ -254,8 +254,10 @@ object OaAndNationalOutdoorEligibilityEngine {
         fun hasAnyBadge(vararg keys: String): Boolean =
             keys.any { k -> completedBadgeIds.any { it == k || it.contains(k) } }
 
+        val audit = ScoutbookPlusYouthEngine.calculateAudit(profile, today)
+
         // 1. NOA Camping Segment: First Class+ + Camping MB + 25 total camping nights (+ Gold device per 25 extra)
-        val totalCampingNights = profile.campingTrips.sumOf { it.totalNights }.toDouble()
+        val totalCampingNights = audit.totalCampingNights.toDouble()
         val hasCampingMb = hasAnyBadge("camping")
         val campingEarned = isFirstClassPlus && hasCampingMb && totalCampingNights >= 25.0
         val campingGold = if (campingEarned && totalCampingNights >= 50.0) {
@@ -263,7 +265,7 @@ object OaAndNationalOutdoorEligibilityEngine {
         } else 0
 
         // 2. NOA Hiking Segment: First Class+ + Hiking OR Backpacking MB + 100 hiking miles (+ Gold device per 100 extra)
-        val totalHikeMiles = Math.round(profile.hikes.sumOf { it.miles.coerceAtLeast(0.0) } * 10.0) / 10.0
+        val totalHikeMiles = audit.totalHikingMiles
         val hasHikingOrBackpackingMb = hasAnyBadge("hiking", "backpacking")
         val hikingEarned = isFirstClassPlus && hasHikingOrBackpackingMb && totalHikeMiles >= 100.0
         val hikingGold = if (hikingEarned && totalHikeMiles >= 200.0) {
@@ -271,9 +273,7 @@ object OaAndNationalOutdoorEligibilityEngine {
         } else 0
 
         // 3. NOA Conservation Segment: First Class+ + Env Science / Sustainability / Soil & Water + 25 conservation hrs
-        val conservationHours = Math.round(
-            profile.serviceProjects.filter { it.isConservation }.sumOf { it.hours.coerceAtLeast(0.0) } * 10.0
-        ) / 10.0
+        val conservationHours = audit.totalConservationHours
         val hasConservationMb = hasAnyBadge(
             "environmental-science",
             "environmental science",

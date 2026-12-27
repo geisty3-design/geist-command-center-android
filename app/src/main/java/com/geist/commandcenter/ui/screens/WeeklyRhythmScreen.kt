@@ -508,6 +508,9 @@ fun WeeklyRhythmScreen(
         }
 
         var showWeekAheadRitualSheet by remember { mutableStateOf(false) }
+        var showTodayExtraTools by remember { mutableStateOf(false) }
+        var badgesSubView by remember { mutableStateOf("badges") }     // badges | workshops | bluecards
+        var frontierSubView by remember { mutableStateOf("units") }    // units | tax_meds
         if (showWeekAheadRitualSheet) {
             WeekAheadReadinessModalSheet(
                 state = state,
@@ -521,6 +524,33 @@ fun WeeklyRhythmScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+        if (isScoutingBadges) {
+            item {
+                SegmentedPillRow(
+                    options = listOf(
+                        "badges" to "Badges & Booking",
+                        "workshops" to "Workshops & Guides",
+                        "bluecards" to "Blue Cards & YPT",
+                    ),
+                    selected = badgesSubView,
+                    onSelect = { badgesSubView = it },
+                )
+            }
+        }
+
+        if (isScoutingFrontier) {
+            item {
+                SegmentedPillRow(
+                    options = listOf(
+                        "units" to "Events & Units",
+                        "tax_meds" to "Tax, Meds & Pass",
+                    ),
+                    selected = frontierSubView,
+                    onSelect = { frontierSubView = it },
+                )
+            }
+        }
+
         // =====================================================================
         // 1. PHOTOGRAPHIC HAWK MOUNTAIN COMMAND CENTER HQ HERO (TODAY ONLY)
         // =====================================================================
@@ -850,96 +880,12 @@ fun WeeklyRhythmScreen(
                 }
             }
         }
-
-        item {
-            FirstUnlockMorningBriefingCard(
-                state = state,
-                viewModel = viewModel,
-                onNavigateTab = onNavigateTab,
-            )
-        }
-
-        item {
-            V4AdaptiveCommandDeckAndAskCard(
-                state = state,
-                viewModel = viewModel,
-                onNavigateTab = onNavigateTab,
-            )
-        }
-
-        item {
-            WeekAheadRitualBanner(
-                state = state,
-                onOpenRitual = { showWeekAheadRitualSheet = true },
-            )
-        }
-
-        item {
-            SundayWeekLockInWizardCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        item {
-            BiweeklyPaydayAndRenewalRadarCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        item {
-            PixelQuickSettingsTileBannerCard(
-                isWorkDayToday = isWorkDayToday,
-            )
-        }
-
-        item {
-            MorningBriefingWeatherAndVoiceCard(
-                state = state,
-                viewModel = viewModel,
-                unifiedEvents = hubState.unifiedEvents,
-            )
-        }
-
-        item {
-            DriveHomeBrainDumpRouterCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        item {
-            DreambeansAndPixelJournalQuickBar(
-                onJumpToJournalTab = { onNavigateTab(com.geist.commandcenter.ui.GeistTab.JOURNAL) },
-            )
-        }
-        }
-
-        if (isScoutingBadges) {
-            item {
-                YptSafePrerequisiteMessageCard(
-                    state = state,
-                )
-            }
-            item {
-                PostSessionBlueCardSenderCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-            item {
-                ClinicTrailStepAndFitnessTimerCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
         }
 
         // =====================================================================
         // 2. ANDROID 18 VERTICAL DATE PILL CALENDAR + MERGED DAY AGENDA
         // =====================================================================
-        if (isTodayOnly || isScoutingBadges) {
+        if (isTodayOnly || (isScoutingBadges && badgesSubView == "badges")) {
         item {
             BentoCard {
                 Row(
@@ -1374,7 +1320,7 @@ fun WeeklyRhythmScreen(
         // =====================================================================
         // 3. HAWK MOUNTAIN COUNCIL EVENTS (PROMOTING FRONTIER DISTRICT)
         // =====================================================================
-        if (isScoutingFrontier) {
+        if (isScoutingFrontier && frontierSubView == "units") {
         item {
             CollapsibleBentoCard(
                 title = "Hawk Mountain Council",
@@ -1541,34 +1487,90 @@ fun WeeklyRhythmScreen(
         }
         }
 
-        // v4.2.0: 1-Tap Text Today's Game Plan + Nightstand StandBy View
         if (isTodayOnly) {
             item {
-                DailyGamePlanSmsAndNightstandCard(
+                FirstUnlockMorningBriefingCard(
                     state = state,
-                    dateIso = selectedDate.toString(),
+                    viewModel = viewModel,
+                    onNavigateTab = onNavigateTab,
                 )
+            }
+            item {
+                OutlinedButton(
+                    onClick = { showTodayExtraTools = !showTodayExtraTools },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (showTodayExtraTools) {
+                            "Hide Extra Planning, Payday & Voice Tools"
+                        } else {
+                            "Show Planning, Payday & Voice Tools (9)"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            if (showTodayExtraTools) {
+                item {
+                    V4AdaptiveCommandDeckAndAskCard(
+                        state = state,
+                        viewModel = viewModel,
+                        onNavigateTab = onNavigateTab,
+                    )
+                }
+                item {
+                    DailyGamePlanSmsAndNightstandCard(
+                        state = state,
+                        dateIso = selectedDate.toString(),
+                    )
+                }
+                item {
+                    WeekAheadRitualBanner(
+                        state = state,
+                        onOpenRitual = { showWeekAheadRitualSheet = true },
+                    )
+                }
+                item {
+                    SundayWeekLockInWizardCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    BiweeklyPaydayAndRenewalRadarCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    MorningBriefingWeatherAndVoiceCard(
+                        state = state,
+                        viewModel = viewModel,
+                        unifiedEvents = hubState.unifiedEvents,
+                    )
+                }
+                item {
+                    DriveHomeBrainDumpRouterCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    DreambeansAndPixelJournalQuickBar(
+                        onJumpToJournalTab = { onNavigateTab(com.geist.commandcenter.ui.GeistTab.JOURNAL) },
+                    )
+                }
+                item {
+                    PixelQuickSettingsTileBannerCard(
+                        isWorkDayToday = isWorkDayToday,
+                    )
+                }
             }
         }
 
-        if (isScoutingBadges) {
-        // v4.2.0: Live Merit Badge Counseling Session Runner (For All 18 Counseled Badges)
-        item {
-            MeritBadgeCounselingSessionRunnerCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // v5.0.0: Eagle Scout Service Project Workbook & Printable 3-Part Blue Card PDF Studio
-        item {
-            EagleProjectWorkbookAndThreePartBlueCard(
-                state = state,
-                viewModel = viewModel,
-                showBlueCardStudio = true,
-            )
-        }
-
+        if (isScoutingBadges && badgesSubView == "badges") {
         // =====================================================================
         // 4. MY 18 MERIT BADGES & SCOUT PROGRESS (EMBROIDERED PATCH MEDALLIONS)
         // =====================================================================
@@ -1825,40 +1827,98 @@ fun WeeklyRhythmScreen(
                 }
             }
         }
-
-        // Wave 8.5: "Partial Blue Cards Waiting on Scouts" Follow-Up Queue (YPT Two-Deep Ready)
-        item {
-            PartialBlueCardFollowUpQueueCard(
-                state = state,
-                viewModel = viewModel,
-                onJumpToBadge = { bid -> activeBadgeId = bid },
-            )
         }
 
-        // Wave 7.4: Interactive Tabletop Counseling Visual Aids
-        item {
-            TabletopCounselingVisualAidsCard()
+        if (isScoutingBadges && badgesSubView == "workshops") {
+            item {
+                MultiScoutWorkshopModeCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                BadgeCounselorTeachingNotesCard(
+                    state = state,
+                    viewModel = viewModel,
+                    initialBadgeId = activeBadge?.id ?: "first-aid",
+                )
+            }
+            item {
+                MeritBadgeCounselingSessionRunnerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                TabletopCounselingVisualAidsCard()
+            }
+            item {
+                ClinicTrailStepAndFitnessTimerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
-        // v5.6.0 (Wave 4): Multi-Scout Midway / Troop Workshop Mode & Per-Badge Berks County Teaching Notes
-        item {
-            MultiScoutWorkshopModeCard(
-                state = state,
-                viewModel = viewModel,
-            )
+        if (isScoutingBadges && badgesSubView == "bluecards") {
+            item {
+                PartialBlueCardFollowUpQueueCard(
+                    state = state,
+                    viewModel = viewModel,
+                    onJumpToBadge = { bid ->
+                        activeBadgeId = bid
+                        badgesSubView = "badges"
+                    },
+                )
+            }
+            item {
+                EagleProjectWorkbookAndThreePartBlueCard(
+                    state = state,
+                    viewModel = viewModel,
+                    showBlueCardStudio = true,
+                )
+            }
+            item {
+                PostSessionBlueCardSenderCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                YptSafePrerequisiteMessageCard(
+                    state = state,
+                )
+            }
         }
 
-        item {
-            BadgeCounselorTeachingNotesCard(
-                state = state,
-                viewModel = viewModel,
-                initialBadgeId = activeBadge?.id ?: "first-aid",
-            )
-        }
+        if (isScoutingFrontier && frontierSubView == "units") {
+            item {
+                FrontierKey3AndCharterRenewalCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                FrontierUnitVisitAndRoundtablePadCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                FrontierCommissionerBentoCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                FrontierUnitHealthRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
-        if (isScoutingFrontier) {
-            // Wave 7.3: Scouter QR Pass
+        if (isScoutingFrontier && frontierSubView == "tax_meds") {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1873,56 +1933,18 @@ fun WeeklyRhythmScreen(
                     FrontierScouterQrPassPill(state = state)
                 }
             }
-
-            // Wave 6: Frontier District Unit Health Pulse Radar (Commissioner Tools Upgrade)
-            item {
-                FrontierUnitHealthRadarCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            // v5.6.0 (Wave 4): Assigned Units Key-3 Directory & 5-Step Annual Charter Renewal Checklist
-            item {
-                FrontierKey3AndCharterRenewalCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            // v5.3.0 (Wave 1): Unit-Visit Rotation Planner & Wednesday Roundtable Talking-Points Pad
-            item {
-                FrontierUnitVisitAndRoundtablePadCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            // Frontier District Unit Commissioner Touchpoint Log
-            item {
-                FrontierCommissionerBentoCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            // Wave 7.1: Scout Med-Form (A/B/C), YPT Rings & Campout Loadout Deck
             item {
                 ScoutMedComplianceAndCampoutCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
-
-            // Wave 8.6: Scouting America Volunteer Tax-Deduction Mileage Ledger ($0.14/mi IRS Charitable)
             item {
                 ScoutingVolunteerTaxMileageCard(
                     state = state,
                     viewModel = viewModel,
                 )
             }
-
-            // v5.5.0 (Wave 3): Scouting Volunteer Out-of-Pocket Receipt + $0.14/mi Tax Vault
             item {
                 ScoutingVolunteerReceiptVaultCard(
                     state = state,

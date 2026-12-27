@@ -141,12 +141,28 @@ fun FamilyHubScreen(
             com.geist.commandcenter.ui.components.SegmentedPillRow(
                 options = listOf(
                     "checklists" to "Home & Lists",
+                    "meals_dues" to "Meals & Dues",
                     "sports" to "Sports & Carpool",
                     "support" to "Mom, Danny & Sync",
                 ),
                 selected = familySection,
                 onSelect = { familySection = it },
             )
+        }
+
+        if (familySection == "meals_dues") {
+            item {
+                BusyNightDinnerAndSharedGroceryCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                KidsDuesAndFundraiserCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (familySection == "checklists") {
@@ -246,20 +262,6 @@ fun FamilyHubScreen(
                         }
                     }
                 }
-            }
-
-            item {
-                BusyNightDinnerAndSharedGroceryCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
-            }
-
-            item {
-                KidsDuesAndFundraiserCard(
-                    state = state,
-                    viewModel = viewModel,
-                )
             }
 
             visibleLanes.forEach { lane ->

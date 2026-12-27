@@ -353,128 +353,119 @@ private fun KidsScoutingSubScreen(
         }
 
         item {
-            ScoutbookPlusYouthBinderCard(
-                state = state,
-                viewModel = viewModel,
-                defaultScoutKey = selectedKid,
-                initiallyExpanded = true,
-            )
-        }
-
-        item {
-            AubreeEagleBinderVisualCard(
-                state = state,
-                viewModel = viewModel,
-                defaultScoutKey = selectedKid,
-            )
-        }
-
-        item {
-            EagleProjectWorkbookAndThreePartBlueCard(
-                state = state,
-                viewModel = viewModel,
-                defaultScoutKey = selectedKid,
-                showBlueCardStudio = false,
-            )
-        }
-
-        item {
-            BoardOfReviewCoachAndEagleRefsCard(
-                state = state,
-                viewModel = viewModel,
-                selectedKid = selectedKid,
-            )
-        }
-
-        // v5.6.1 (Wave 4): Eagle Palm Simulator, Kittatinny #5 OA & NOA Tracker, and Seasonal Court of Honor Summary
-        item {
-            EaglePalmSimulatorCard(
-                state = state,
-                viewModel = viewModel,
-                selectedKid = selectedKid,
-            )
-        }
-
-        item {
-            OaAndNationalOutdoorAwardsCard(
-                state = state,
-                viewModel = viewModel,
-                selectedKid = selectedKid,
-            )
-        }
-
-        item {
-            CourtOfHonorRecognitionCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        if (selectedKid == "chase") {
-            item {
-                ChaseScoutingRankBoardCard(
-                    state = state,
-                    viewModel = viewModel,
+            var kidsCategory by remember { mutableStateOf("binder") } // binder | eagle | outdoor | coh
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SegmentedPillRow(
+                    options = listOf(
+                        "binder" to "Binder & Totals",
+                        "eagle" to "Eagle & Ranks",
+                        "outdoor" to "OA & Outdoor",
+                        "coh" to "Court of Honor",
+                    ),
+                    selected = kidsCategory,
+                    onSelect = { kidsCategory = it },
                 )
-            }
-            item {
-                YouthAdvancementChecklistCard(
-                    title = "Chase · Trail to First Class Skills",
-                    subtitle = "Scouting America Scout, Tenderfoot, Second Class & First Class skills",
-                    milestones = YouthScoutAdvancement.chaseTrailToFirstClassMilestones,
-                    donePipe = state.settings["chaseAdvancementDonePipe"],
-                    onToggleMilestone = { id ->
-                        val next = YouthScoutAdvancement.toggleDoneId(
-                            state.settings["chaseAdvancementDonePipe"],
-                            id,
+
+                when (kidsCategory) {
+                    "binder" -> {
+                        ScoutbookPlusYouthBinderCard(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultScoutKey = selectedKid,
+                            initiallyExpanded = true,
                         )
-                        viewModel.saveSetting("chaseAdvancementDonePipe", next)
-                    },
-                )
-            }
-        } else {
-            item {
-                YouthAdvancementChecklistCard(
-                    title = "Aubree · Star → Life → Eagle Milestones",
-                    subtitle = "Scouting America Life Rank milestones & Eagle service planning",
-                    milestones = YouthScoutAdvancement.aubreeStarToEagleMilestones,
-                    donePipe = state.settings["aubreeAdvancementDonePipe"],
-                    onToggleMilestone = { id ->
-                        val next = YouthScoutAdvancement.toggleDoneId(
-                            state.settings["aubreeAdvancementDonePipe"],
-                            id,
+                    }
+
+                    "eagle" -> {
+                        if (selectedKid == "chase") {
+                            ChaseScoutingRankBoardCard(
+                                state = state,
+                                viewModel = viewModel,
+                            )
+                            YouthAdvancementChecklistCard(
+                                title = "Chase · Trail to First Class Skills",
+                                subtitle = "Scouting America Scout, Tenderfoot, Second Class & First Class skills",
+                                milestones = YouthScoutAdvancement.chaseTrailToFirstClassMilestones,
+                                donePipe = state.settings["chaseAdvancementDonePipe"],
+                                onToggleMilestone = { id ->
+                                    val next = YouthScoutAdvancement.toggleDoneId(
+                                        state.settings["chaseAdvancementDonePipe"],
+                                        id,
+                                    )
+                                    viewModel.saveSetting("chaseAdvancementDonePipe", next)
+                                },
+                            )
+                        } else {
+                            YouthAdvancementChecklistCard(
+                                title = "Aubree · Star → Life → Eagle Milestones",
+                                subtitle = "Scouting America Life Rank milestones & Eagle service planning",
+                                milestones = YouthScoutAdvancement.aubreeStarToEagleMilestones,
+                                donePipe = state.settings["aubreeAdvancementDonePipe"],
+                                onToggleMilestone = { id ->
+                                    val next = YouthScoutAdvancement.toggleDoneId(
+                                        state.settings["aubreeAdvancementDonePipe"],
+                                        id,
+                                    )
+                                    viewModel.saveSetting("aubreeAdvancementDonePipe", next)
+                                },
+                            )
+                        }
+
+                        AubreeEagleBinderVisualCard(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultScoutKey = selectedKid,
                         )
-                        viewModel.saveSetting("aubreeAdvancementDonePipe", next)
-                    },
-                )
+
+                        EagleProjectWorkbookAndThreePartBlueCard(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultScoutKey = selectedKid,
+                            showBlueCardStudio = false,
+                        )
+
+                        BoardOfReviewCoachAndEagleRefsCard(
+                            state = state,
+                            viewModel = viewModel,
+                            selectedKid = selectedKid,
+                        )
+
+                        EaglePalmSimulatorCard(
+                            state = state,
+                            viewModel = viewModel,
+                            selectedKid = selectedKid,
+                        )
+
+                        CubScoutAdventuresAndEagle512728Card(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultScoutKey = selectedKid,
+                        )
+                    }
+
+                    "outdoor" -> {
+                        OaAndNationalOutdoorAwardsCard(
+                            state = state,
+                            viewModel = viewModel,
+                            selectedKid = selectedKid,
+                        )
+
+                        CampoutFamilyPackingLoadoutCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+                    }
+
+                    "coh" -> {
+                        CourtOfHonorRecognitionCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
+                        CourtOfHonorPhotographicWall(state = state)
+                    }
+                }
             }
-        }
-
-        item {
-            CubScoutAdventuresAndEagle512728Card(
-                state = state,
-                viewModel = viewModel,
-                defaultScoutKey = selectedKid,
-            )
-        }
-
-        item {
-            OutdoorActivityVisualCard(
-                state = state,
-                viewModel = viewModel,
-                defaultScoutKey = selectedKid,
-            )
-        }
-
-        item {
-            CampoutFamilyPackingLoadoutCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        item {
-            CourtOfHonorPhotographicWall(state = state)
         }
     }
 }

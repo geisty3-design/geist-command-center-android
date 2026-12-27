@@ -124,6 +124,13 @@ data class ScoutbookYouthProfile(
     val oaBrotherhoodDateIso: String = "",
     val eagleProjectTitle: String = "",
     val eagleProjectBeneficiary: String = "",
+    val manualTentNightsAdjust: Int = 0,
+    val manualCabinNightsAdjust: Int = 0,
+    val manualSummerCampNightsAdjust: Int = 0,
+    val manualHikingMilesAdjust: Double = 0.0,
+    val manualServiceHoursAdjust: Double = 0.0,
+    val manualConservationHoursAdjust: Double = 0.0,
+    val manualLeadershipDaysAdjust: Int = 0,
     val ranks: List<YouthRankRecord> = emptyList(),
     val meritBadges: List<YouthMeritBadgeRecord> = emptyList(),
     val positions: List<YouthLeadershipPositionRecord> = emptyList(),
@@ -157,6 +164,8 @@ data class ScoutbookCalculatedAudit(
     val totalLeadershipMonths: Double,
     val activePositionLabel: String,
     val needsAwardingAtNextCoh: List<String>, // Ranks, Badges, & Awards earned but not yet awarded!
+    val shortTermTentNights: Int = 0,
+    val summerCampTentNights: Int = 0,
 )
 
 object ScoutbookPlusYouthEngine {
@@ -475,29 +484,38 @@ object ScoutbookPlusYouthEngine {
         val palmsPotential = if (completedBadges.size > 21) (completedBadges.size - 21) / 5 else 0
 
         // Camping Nights: BSA Camping MB Req 9a allows up to 6 nights from ONE long-term camp + short-term tent nights
-        val tentNights = profile.campingTrips.sumOf { it.tentNights.coerceAtLeast(0) }
-        val cabinNights = profile.campingTrips.sumOf { it.cabinNights.coerceAtLeast(0) }
-        val shortTermTent = profile.campingTrips
+        val tripShortTermTent = profile.campingTrips
             .filter { !it.isLongTermSummerCamp }
             .sumOf { it.tentNights.coerceAtLeast(0) }
-        val bestLongTermCampNights = profile.campingTrips
+        val tripSummerCampTent = profile.campingTrips
+            .filter { it.isLongTermSummerCamp }
+            .sumOf { it.tentNights.coerceAtLeast(0) }
+        val tripCabinNights = profile.campingTrips.sumOf { it.cabinNights.coerceAtLeast(0) }
+
+        val shortTermTent = (tripShortTermTent + profile.manualTentNightsAdjust).coerceAtLeast(0)
+        val summerCampTent = (tripSummerCampTent + profile.manualSummerCampNightsAdjust).coerceAtLeast(0)
+        val tentNights = shortTermTent + summerCampTent
+        val cabinNights = (tripCabinNights + profile.manualCabinNightsAdjust).coerceAtLeast(0)
+
+        val bestTripLongTerm = profile.campingTrips
             .filter { it.isLongTermSummerCamp }
             .maxOfOrNull { it.tentNights.coerceAtLeast(0).coerceAtMost(6) } ?: 0
+        val bestLongTermCampNights = maxOf(bestTripLongTerm, summerCampTent.coerceAtMost(6)).coerceAtMost(6)
         val campingMbNights = shortTermTent + bestLongTermCampNights
 
         // OA Eligibility: 15+ camping nights within last 2 years including 1 long-term camp of 5+ nights
         val twoYearsAgoIso = today.minusYears(2).toString()
         val recentTrips = profile.campingTrips.filter { it.startDateIso >= twoYearsAgoIso || it.startDateIso.isBlank() }
-        val hasLongTerm5Plus = recentTrips.any { it.isLongTermSummerCamp && it.totalNights >= 5 }
-        val recentShortTerm = recentTrips.filter { !it.isLongTermSummerCamp }.sumOf { it.tentNights.coerceAtLeast(0) }
-        val oaEligible = (hasLongTerm5Plus && (recentShortTerm + 6) >= 15) || tentNights >= 15
+        val hasLongTerm5Plus = recentTrips.any { it.isLongTermSummerCamp && it.totalNights >= 5 } || summerCampTent >= 5
+        val recentShortTerm = (recentTrips.filter { !it.isLongTermSummerCamp }.sumOf { it.tentNights.coerceAtLeast(0) } + profile.manualTentNightsAdjust).coerceAtLeast(0)
+        val oaEligible = hasLongTerm5Plus && (recentShortTerm + 5) >= 15
 
-        val hikingMi = round1(profile.hikes.sumOf { it.miles.coerceAtLeast(0.0) })
-        val serviceHrs = round1(profile.serviceProjects.sumOf { it.hours.coerceAtLeast(0.0) })
-        val conservationHrs = round1(profile.serviceProjects.filter { it.isConservation }.sumOf { it.hours.coerceAtLeast(0.0) })
+        val hikingMi = round1((profile.hikes.sumOf { it.miles.coerceAtLeast(0.0) } + profile.manualHikingMilesAdjust).coerceAtLeast(0.0))
+        val serviceHrs = round1((profile.serviceProjects.sumOf { it.hours.coerceAtLeast(0.0) } + profile.manualServiceHoursAdjust).coerceAtLeast(0.0))
+        val conservationHrs = round1((profile.serviceProjects.filter { it.isConservation }.sumOf { it.hours.coerceAtLeast(0.0) } + profile.manualConservationHoursAdjust).coerceAtLeast(0.0))
         val eagleProjHrs = round1(profile.serviceProjects.filter { it.isEagleProject }.sumOf { it.hours.coerceAtLeast(0.0) })
 
-        val totalPorDays = profile.positions.sumOf { it.tenureDays(today) }
+        val totalPorDays = (profile.positions.sumOf { it.tenureDays(today) } + profile.manualLeadershipDaysAdjust.toLong()).coerceAtLeast(0L)
         val totalPorMonths = Math.round((totalPorDays / 30.4375) * 10.0) / 10.0
         val activePor = profile.positions.firstOrNull { it.endDateIso.isBlank() }?.positionTitle ?: "None active"
 
@@ -544,7 +562,73 @@ object ScoutbookPlusYouthEngine {
             totalLeadershipMonths = totalPorMonths,
             activePositionLabel = activePor,
             needsAwardingAtNextCoh = needsCoh,
+            shortTermTentNights = shortTermTent,
+            summerCampTentNights = summerCampTent,
         )
+    }
+
+    /**
+     * Sets an exact overall total for any youth Scouting metric so parents/Scouts can add, subtract,
+     * or enter an overall baseline directly without having to recreate years of individual trips.
+     */
+    fun setExactOverallMetric(
+        profile: ScoutbookYouthProfile,
+        metric: String, // "short_tent"|"tent_nights" | "summer_camp"|"summer_camp_nights" | "cabin"|"cabin_nights" | "hiking"|"hiking_miles" | "service"|"service_hours" | "conservation"|"conservation_hours" | "leadership_days"
+        targetValue: Double,
+        today: LocalDate = LocalDate.now(),
+    ): ScoutbookYouthProfile {
+        val clamped = targetValue.coerceAtLeast(0.0)
+        return when (metric) {
+            "short_tent", "tent_nights" -> {
+                val tripSum = profile.campingTrips.filter { !it.isLongTermSummerCamp }.sumOf { it.tentNights.coerceAtLeast(0) }
+                profile.copy(manualTentNightsAdjust = clamped.toInt() - tripSum)
+            }
+            "summer_camp", "summer_camp_nights" -> {
+                val tripSum = profile.campingTrips.filter { it.isLongTermSummerCamp }.sumOf { it.tentNights.coerceAtLeast(0) }
+                profile.copy(manualSummerCampNightsAdjust = clamped.toInt() - tripSum)
+            }
+            "cabin", "cabin_nights" -> {
+                val tripSum = profile.campingTrips.sumOf { it.cabinNights.coerceAtLeast(0) }
+                profile.copy(manualCabinNightsAdjust = clamped.toInt() - tripSum)
+            }
+            "hiking", "hiking_miles" -> {
+                val tripSum = profile.hikes.sumOf { it.miles.coerceAtLeast(0.0) }
+                profile.copy(manualHikingMilesAdjust = round1(clamped - tripSum))
+            }
+            "service", "service_hours" -> {
+                val tripSum = profile.serviceProjects.sumOf { it.hours.coerceAtLeast(0.0) }
+                profile.copy(manualServiceHoursAdjust = round1(clamped - tripSum))
+            }
+            "conservation", "conservation_hours" -> {
+                val tripSum = profile.serviceProjects.filter { it.isConservation }.sumOf { it.hours.coerceAtLeast(0.0) }
+                profile.copy(manualConservationHoursAdjust = round1(clamped - tripSum))
+            }
+            "leadership_days" -> {
+                val tripSum = profile.positions.sumOf { it.tenureDays(today) }.toInt()
+                profile.copy(manualLeadershipDaysAdjust = clamped.toInt() - tripSum)
+            }
+            else -> profile
+        }
+    }
+
+    fun adjustOverallMetricDelta(
+        profile: ScoutbookYouthProfile,
+        metric: String,
+        delta: Double,
+        today: LocalDate = LocalDate.now(),
+    ): ScoutbookYouthProfile {
+        val audit = calculateAudit(profile, today)
+        val current = when (metric) {
+            "short_tent", "tent_nights" -> audit.shortTermTentNights.toDouble()
+            "summer_camp", "summer_camp_nights" -> audit.summerCampTentNights.toDouble()
+            "cabin", "cabin_nights" -> audit.totalCabinNights.toDouble()
+            "hiking", "hiking_miles" -> audit.totalHikingMiles
+            "service", "service_hours" -> audit.totalServiceHours
+            "conservation", "conservation_hours" -> audit.totalConservationHours
+            "leadership_days" -> audit.totalLeadershipDays.toDouble()
+            else -> 0.0
+        }
+        return setExactOverallMetric(profile, metric, (current + delta).coerceAtLeast(0.0), today)
     }
 
     // ========================================================================
@@ -635,6 +719,13 @@ object ScoutbookPlusYouthEngine {
             "\"oaBrotherhoodDateIso\":\"${Wave10JsonCodec.esc(p.oaBrotherhoodDateIso)}\"," +
             "\"eagleProjectTitle\":\"${Wave10JsonCodec.esc(p.eagleProjectTitle)}\"," +
             "\"eagleProjectBeneficiary\":\"${Wave10JsonCodec.esc(p.eagleProjectBeneficiary)}\"," +
+            "\"manualTentNightsAdjust\":${p.manualTentNightsAdjust}," +
+            "\"manualCabinNightsAdjust\":${p.manualCabinNightsAdjust}," +
+            "\"manualSummerCampNightsAdjust\":${p.manualSummerCampNightsAdjust}," +
+            "\"manualHikingMilesAdjust\":${String.format(Locale.US, "%.2f", p.manualHikingMilesAdjust)}," +
+            "\"manualServiceHoursAdjust\":${String.format(Locale.US, "%.2f", p.manualServiceHoursAdjust)}," +
+            "\"manualConservationHoursAdjust\":${String.format(Locale.US, "%.2f", p.manualConservationHoursAdjust)}," +
+            "\"manualLeadershipDaysAdjust\":${p.manualLeadershipDaysAdjust}," +
             "\"ranks\":$ranksJson," +
             "\"meritBadges\":$mbJson," +
             "\"positions\":$posJson," +
@@ -777,6 +868,13 @@ object ScoutbookPlusYouthEngine {
             oaBrotherhoodDateIso = Wave10JsonCodec.getString(headerSlice, "oaBrotherhoodDateIso", ""),
             eagleProjectTitle = Wave10JsonCodec.getString(headerSlice, "eagleProjectTitle", ""),
             eagleProjectBeneficiary = Wave10JsonCodec.getString(headerSlice, "eagleProjectBeneficiary", ""),
+            manualTentNightsAdjust = Wave10JsonCodec.getInt(headerSlice, "manualTentNightsAdjust", 0),
+            manualCabinNightsAdjust = Wave10JsonCodec.getInt(headerSlice, "manualCabinNightsAdjust", 0),
+            manualSummerCampNightsAdjust = Wave10JsonCodec.getInt(headerSlice, "manualSummerCampNightsAdjust", 0),
+            manualHikingMilesAdjust = Wave10JsonCodec.getDouble(headerSlice, "manualHikingMilesAdjust", 0.0),
+            manualServiceHoursAdjust = Wave10JsonCodec.getDouble(headerSlice, "manualServiceHoursAdjust", 0.0),
+            manualConservationHoursAdjust = Wave10JsonCodec.getDouble(headerSlice, "manualConservationHoursAdjust", 0.0),
+            manualLeadershipDaysAdjust = Wave10JsonCodec.getInt(headerSlice, "manualLeadershipDaysAdjust", 0),
             ranks = ranks,
             meritBadges = mbs,
             positions = positions,

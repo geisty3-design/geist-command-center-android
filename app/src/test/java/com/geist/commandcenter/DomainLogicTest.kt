@@ -2922,7 +2922,62 @@ class DomainLogicTest {
         val cohAfter = com.geist.commandcenter.data.CourtOfHonorRecognitionEngine.buildReport(listOf(awardedProfile))
         assertEquals(0, cohAfter.pendingToPresent.size)
     }
+
+    @Test
+    fun v562EditableOverallTotalsAndOaPropagation() {
+        var profile = com.geist.commandcenter.data.ScoutbookYouthProfile(
+            scoutKey = "chase",
+            displayName = "Chase",
+            ranks = listOf(
+                com.geist.commandcenter.data.YouthRankRecord("first-class", "EARNED", earnedDateIso = "2026-06-01"),
+            ),
+            campingTrips = listOf(
+                com.geist.commandcenter.data.YouthCampingTripRecord(
+                    id = "c-1",
+                    tripName = "Hawk Mountain Weekend",
+                    location = "Hawk Mountain",
+                    startDateIso = "2026-10-10",
+                    tentNights = 2,
+                    cabinNights = 0,
+                    isLongTermSummerCamp = false,
+                )
+            ),
+        )
+        assertEquals(2, com.geist.commandcenter.data.ScoutbookPlusYouthEngine.calculateAudit(profile).totalTentNights)
+
+        // Add +8 weekend tent nights, set Summer Camp tent nights to 6, and set exact hiking miles to 52.5
+        profile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.adjustOverallMetricDelta(profile, "tent_nights", 8.0)
+        profile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.setExactOverallMetric(profile, "summer_camp_nights", 6.0)
+        profile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.setExactOverallMetric(profile, "hiking_miles", 52.5)
+        // Subtract 1 weekend tent night -> 2 + 8 - 1 = 9 short-term + 6 summer camp = 15 total tent nights!
+        profile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.adjustOverallMetricDelta(profile, "tent_nights", -1.0)
+        profile = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.setExactOverallMetric(profile, "conservation_hours", 26.0)
+
+        // Verify JSON round-trip preserves all manual adjustments
+        val encoded = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.encodeProfileJson(profile)
+        val roundTripped = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.parseProfileJson(encoded, "chase")
+        val audit = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.calculateAudit(roundTripped)
+
+        assertEquals(9, audit.shortTermTentNights)
+        assertEquals(6, audit.summerCampTentNights)
+        assertEquals(15, audit.totalTentNights)
+        assertEquals(15, audit.totalCampingNights)
+        assertEquals(52.5, audit.totalHikingMiles, 0.01)
+        assertEquals(26.0, audit.totalConservationHours, 0.01)
+
+        // Verify Kittatinny Lodge #5 OA eligibility immediately reflects the 6 summer camp (5 counted) + 9 short-term = 14 -> +1 = 15/15 eligible!
+        val withOneMore = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.adjustOverallMetricDelta(roundTripped, "tent_nights", 1.0)
+        val oaReport = com.geist.commandcenter.data.OaAndNationalOutdoorEligibilityEngine.evaluate(
+            profile = withOneMore,
+            todayIso = "2026-12-26",
+        )
+        assertTrue(oaReport.hasLongTerm5NightCamp2Yr)
+        assertEquals(15, oaReport.totalQualifyingOaNights2Yr)
+        assertTrue(oaReport.isOaElectionEligible)
+        assertTrue(oaReport.lodgeLabel.contains("Kittatinny Lodge #5"))
+    }
 }
+
 
 
 

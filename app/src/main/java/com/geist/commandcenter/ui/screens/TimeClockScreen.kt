@@ -759,114 +759,110 @@ fun TimeClockScreen(
         }
 
         // =====================================================================
-        // 2B. 14-DAY SPARKLINE & WEEKLY 40H RADIAL GAUGE
+        // 2B. OPTIONAL CLINIC PREP, GPS & PAYCHECK TOOLS DRAWER (ZERO CLUTTER)
         // =====================================================================
         item {
-            val pay14Sec = remember(state.timeEntries, nowEpochMs / 15_000L) {
-                state.timeEntries
-                    .filter { it.dateIso >= pay14Start.toString() && it.dateIso <= todayIso }
-                    .sumOf { TimeClockMath.netWorkedSeconds(it, nowEpochMs) }
-            }
-            FourteenDayHoursVisualCard(
-                entries = state.timeEntries,
-                nowEpochMs = nowEpochMs,
-                weekTotalHours = thisWeekHours,
-                biWeeklyTotalHours = TimeClockMath.decimalHours(pay14Sec),
-            )
-        }
+            var showClockExtraTools by remember { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                OutlinedButton(
+                    onClick = { showClockExtraTools = !showClockExtraTools },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (showClockExtraTools) {
+                            "Hide Clinic Prep, GPS Auto-Clock & Paycheck Tools"
+                        } else {
+                            "Show Clinic Prep, GPS Auto-Clock & Paycheck Tools"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-        // Wave 10.1: PTO, Holiday Pay & Sick-Time Ledger (FLSA-Exact @ $21.96/hr straight-time)
-        item {
-            PaidLeaveAndPtoBankCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 7.2: Biweekly Pay-Period & Mileage "Expected vs. Paid" Audit Ring
-        item {
-            BiweeklyPayAndMileageAuditCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Version 4.0 Flagship: Net Take-Home Paycheck Forecaster, Tolls/Parking Add-On & Expense Packet
-        item {
-            NetPayForecasterAndExpensePacketCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 8.3: Paystub & Expense Check Reconciler ("Expected vs. Deposited" @ $21.96/hr + $0.76/mi)
-        item {
-            PaystubExpectedVsDepositedCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // Wave 10.3: Travel CCMA Derm Tray & Clinical Pocket Reference (Offline, Zero PHI)
-        item {
-            DermClinicalPocketReferenceCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // =====================================================================
-        // 3. SECONDARY FIELD TOOLS (GPS RADAR, SITE PLAYBOOK, PAYCHECK CSV)
-        // =====================================================================
-        item {
-            GpsClinicRadarCard(
-                state = state,
-                viewModel = viewModel,
-                activeEntry = activeEntry,
-                onSelectClinicAndClockIn = { cid ->
-                    selectedClinicId = cid
-                    viewModel.clockIn(clinicId = cid, notes = "GPS Arrival Clock-In")
-                },
-                onPromptClockOut = {
-                    if (activeEntry != null) {
-                        viewModel.clockOut(
-                            entryId = activeEntry.id,
-                            notesOverride = punchNotes,
-                            alsoApplyClinicMileage = autoApplyMileageOnOut,
-                        )
+                if (showClockExtraTools) {
+                    val pay14Sec = remember(state.timeEntries, nowEpochMs / 15_000L) {
+                        state.timeEntries
+                            .filter { it.dateIso >= pay14Start.toString() && it.dateIso <= todayIso }
+                            .sumOf { TimeClockMath.netWorkedSeconds(it, nowEpochMs) }
                     }
-                },
-            )
-        }
+                    FourteenDayHoursVisualCard(
+                        entries = state.timeEntries,
+                        nowEpochMs = nowEpochMs,
+                        weekTotalHours = thisWeekHours,
+                        biWeeklyTotalHours = TimeClockMath.decimalHours(pay14Sec),
+                    )
 
-        item {
-            val focusClinicId = activeEntry?.clinicId ?: selectedClinicId
-            val focusClinic = clinicMap[focusClinicId]
-            val focusPlaybook = state.clinicPlaybooks.firstOrNull { it.clinicId == focusClinicId }
-            ClinicSitePlaybookAndGearCard(
-                selectedClinic = focusClinic,
-                playbook = focusPlaybook,
-                settings = state.settings,
-                viewModel = viewModel,
-            )
-        }
+                    GpsClinicRadarCard(
+                        state = state,
+                        viewModel = viewModel,
+                        activeEntry = activeEntry,
+                        onSelectClinicAndClockIn = { cid ->
+                            selectedClinicId = cid
+                            viewModel.clockIn(clinicId = cid, notes = "GPS Arrival Clock-In")
+                        },
+                        onPromptClockOut = {
+                            if (activeEntry != null) {
+                                viewModel.clockOut(
+                                    entryId = activeEntry.id,
+                                    notesOverride = punchNotes,
+                                    alsoApplyClinicMileage = autoApplyMileageOnOut,
+                                )
+                            }
+                        },
+                    )
 
-        item {
-            val (sStart, sEnd) = when (summaryScope) {
-                "week" -> mondayThisWeek.toString() to sundayThisWeek.toString()
-                "pay14" -> pay14Start.toString() to todayIso
-                "month" -> "$currentMonthPrefix-01" to "$currentMonthPrefix-31"
-                else -> null to null
+                    val focusClinicId = activeEntry?.clinicId ?: selectedClinicId
+                    val focusClinic = clinicMap[focusClinicId]
+                    val focusPlaybook = state.clinicPlaybooks.firstOrNull { it.clinicId == focusClinicId }
+                    ClinicSitePlaybookAndGearCard(
+                        selectedClinic = focusClinic,
+                        playbook = focusPlaybook,
+                        settings = state.settings,
+                        viewModel = viewModel,
+                    )
+
+                    DermClinicalPocketReferenceCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+
+                    val (sStart, sEnd) = when (summaryScope) {
+                        "week" -> mondayThisWeek.toString() to sundayThisWeek.toString()
+                        "pay14" -> pay14Start.toString() to todayIso
+                        "month" -> "$currentMonthPrefix-01" to "$currentMonthPrefix-31"
+                        else -> null to null
+                    }
+                    PaycheckAndCsvExportBentoCard(
+                        scopedEntries = scopedEntries,
+                        scopedRegularHours = scopedRegularHours,
+                        scopedOvertimeHours = scopedOvertimeHours,
+                        state = state,
+                        viewModel = viewModel,
+                        scopeStartIso = sStart,
+                        scopeEndIso = sEnd,
+                    )
+
+                    PaidLeaveAndPtoBankCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+
+                    BiweeklyPayAndMileageAuditCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+
+                    NetPayForecasterAndExpensePacketCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+
+                    PaystubExpectedVsDepositedCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
             }
-            PaycheckAndCsvExportBentoCard(
-                scopedEntries = scopedEntries,
-                scopedRegularHours = scopedRegularHours,
-                scopedOvertimeHours = scopedOvertimeHours,
-                state = state,
-                viewModel = viewModel,
-                scopeStartIso = sStart,
-                scopeEndIso = sEnd,
-            )
         }
 
         // =====================================================================

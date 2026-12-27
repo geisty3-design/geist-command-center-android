@@ -2234,11 +2234,16 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateVehicleOdometer(vehicle: VehicleEntity, newOdo: Int) {
-        if (newOdo <= 0) return
+        if (newOdo < 0) return
         viewModelScope.launch(Dispatchers.IO) {
             dao.updateVehicle(vehicle.copy(odometer = newOdo))
             scheduleAutoDriveBackup()
         }
+    }
+
+    fun adjustVehicleOdometer(vehicle: VehicleEntity, deltaMiles: Int) {
+        val next = (vehicle.odometer + deltaMiles).coerceAtLeast(0)
+        updateVehicleOdometer(vehicle, next)
     }
 
     fun updateVehicleGreaseAndOilSchedule(
@@ -2260,6 +2265,28 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     lastOilOdometer = newLastOil,
                     oilIntervalMiles = cleanInterval,
                     inspectionDue = newInsp,
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun updateVehicleTireRotationSchedule(
+        vehicle: VehicleEntity,
+        nextTireDueOdometer: Int?,
+        tireIntervalMiles: Int?,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanInterval = (tireIntervalMiles ?: vehicle.tireIntervalMiles).coerceIn(1_000, 30_000)
+            val newLastTire = if (nextTireDueOdometer != null && nextTireDueOdometer > 0) {
+                (nextTireDueOdometer - cleanInterval).coerceAtLeast(0)
+            } else {
+                vehicle.lastTireOdometer
+            }
+            dao.updateVehicle(
+                vehicle.copy(
+                    lastTireOdometer = newLastTire,
+                    tireIntervalMiles = cleanInterval,
                 )
             )
             scheduleAutoDriveBackup()
