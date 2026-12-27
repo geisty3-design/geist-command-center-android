@@ -3070,6 +3070,124 @@ class DomainLogicTest {
         assertEquals(185.0, digest.paidThisMonthUsd, 0.01)
         assertEquals(395.0, digest.remainingThisMonthUsd, 0.01)
     }
+
+    @Test
+    fun version571EditableMeritBadgeCompletionDatesCounselorAndYouthWork() {
+        // 1. Counselor completion date with a Scout: set, edit, stamp reqs, & export IA 2.0 CSV + QR
+        var completedJson = com.geist.commandcenter.data.CounselorScoutCompletionTracker.setCompletedDate(
+            rawJson = null,
+            scoutProgressId = "sp-101",
+            completedDateIso = "2026-11-10",
+        )
+        // Edit completion date to an updated past Tuesday counseling session
+        completedJson = com.geist.commandcenter.data.CounselorScoutCompletionTracker.setCompletedDate(
+            rawJson = completedJson,
+            scoutProgressId = "sp-101",
+            completedDateIso = "2026-11-17",
+        )
+        val parsedDates = com.geist.commandcenter.data.CounselorScoutCompletionTracker.parseCompletedDates(completedJson)
+        assertEquals("2026-11-17", parsedDates["sp-101"])
+
+        var reqSignoffs = com.geist.commandcenter.data.MeritBadgeRequirementCatalog.stampAllReqsWithDate(
+            rawJson = null,
+            scoutProgressId = "sp-101",
+            badgeId = "first-aid",
+            dateIso = "2026-11-17",
+        )
+        reqSignoffs = com.geist.commandcenter.data.MeritBadgeRequirementCatalog.setReqSignoffDate(
+            rawJson = reqSignoffs,
+            scoutProgressId = "sp-101",
+            reqCode = "4",
+            dateIso = "2026-11-03",
+        )
+        val parsedReqs = com.geist.commandcenter.data.MeritBadgeRequirementCatalog.parseAllSignoffs(reqSignoffs)
+        assertEquals("2026-11-03", parsedReqs["sp-101"]?.get("4"))
+        assertEquals("2026-11-17", parsedReqs["sp-101"]?.get("8"))
+
+        val badge = com.geist.commandcenter.data.MeritBadgeEntity(
+            id = "first-aid",
+            name = "First Aid",
+            isEagle = true,
+            category = "Eagle",
+            prerequisitesPipe = "",
+            notes = "",
+        )
+        val progress = com.geist.commandcenter.data.ScoutProgressEntity(
+            id = "sp-101",
+            badgeId = "first-aid",
+            scoutName = "Liam K.",
+            troop = "Troop 595",
+            status = "Completed",
+            prereqsDonePipe = "",
+            notes = "Signed Blue Card",
+            updatedAt = 1L,
+        )
+        val csv = com.geist.commandcenter.data.ScoutbookIa2Exporter.buildScoutbookPlusCsv(
+            badges = listOf(badge),
+            progressList = listOf(progress),
+            reqSignoffsJson = reqSignoffs,
+            reportDateIso = "2026-12-27",
+            completedDatesJson = completedJson,
+        )
+        assertTrue(csv.contains("Liam K.,Troop 595,Merit Badge,First Aid,Yes,ALL,Counselor Approved / Complete,2026-11-17"))
+
+        val qr = com.geist.commandcenter.data.ScoutbookIa2Exporter.buildBlueCardQrPayload(
+            badge = badge,
+            progress = progress,
+            datedReqMap = parsedReqs["sp-101"].orEmpty(),
+            completedDateIso = "2026-11-17",
+        )
+        assertTrue(qr.endsWith("|2026-11-17"))
+
+        // 2. Aubree & Chase editable Merit Badge completion dates (two-way Eagle Readiness <-> Scoutbook Plus)
+        var settings = mutableMapOf<String, String>()
+        settings.putAll(
+            com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.saveMedallionBadgeCompletionTwoWay(
+                scoutKey = "aubree",
+                slotId = "eprep-lifesaving",
+                badgeId = "lifesaving",
+                completedDateIso = "2025-07-18",
+                settings = settings,
+                awardedDateIso = "2025-09-25",
+                counselorName = "HMSR Aquatics Director",
+                status = "AWARDED",
+            )
+        )
+        // Edit Aubree's completion date later
+        settings.putAll(
+            com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.saveMedallionBadgeCompletionTwoWay(
+                scoutKey = "aubree",
+                slotId = "eprep-lifesaving",
+                badgeId = "lifesaving",
+                completedDateIso = "2025-07-19",
+                settings = settings,
+                awardedDateIso = "2025-09-25",
+                counselorName = "HMSR Aquatics Director",
+                status = "AWARDED",
+            )
+        )
+        val aubreeLive = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveEagleReadiness("aubree", settings)
+        val eprepSlot = aubreeLive.slots.first { it.slotId == "eprep-lifesaving" }
+        assertTrue(eprepSlot.isEarned)
+        assertEquals("2025-07-19", eprepSlot.earnedDateIso)
+        assertEquals("2025-09-25", eprepSlot.awardedDateIso)
+
+        // Chase elective badge completion date edit
+        settings.putAll(
+            com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.saveMedallionBadgeCompletionTwoWay(
+                scoutKey = "chase",
+                slotId = "elec-2",
+                badgeId = "athletics",
+                completedDateIso = "2026-08-14",
+                settings = settings,
+                status = "COMPLETED",
+            )
+        )
+        val chaseLive = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.deriveLiveEagleReadiness("chase", settings)
+        val chaseSlot = chaseLive.slots.first { it.slotId == "elec-2" }
+        assertTrue(chaseSlot.isEarned)
+        assertEquals("2026-08-14", chaseSlot.earnedDateIso)
+    }
 }
 
 

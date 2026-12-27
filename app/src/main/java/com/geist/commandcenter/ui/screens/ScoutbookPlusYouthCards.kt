@@ -663,13 +663,13 @@ fun ScoutbookPlusYouthBinderCard(
                             }
                         },
                         label = "Search 135+ Merit Badges (e.g. Camping, Archery, Welding)",
-                        modifier = Modifier.weight(1.35f),
+                        modifier = Modifier.weight(1.30f),
                     )
-                    ModernTextField(
-                        value = quickAddBadgeDate,
-                        onValueChange = { quickAddBadgeDate = it },
+                    com.geist.commandcenter.ui.components.DatePickerPill(
                         label = "Earned Date",
-                        modifier = Modifier.weight(0.85f),
+                        dateIso = quickAddBadgeDate,
+                        onDateSelected = { quickAddBadgeDate = it },
+                        modifier = Modifier.weight(0.95f),
                     )
                 }
 
@@ -714,6 +714,7 @@ fun ScoutbookPlusYouthBinderCard(
                                             val meta = buildString {
                                                 append(mb.status)
                                                 if (mb.completedDateIso.isNotBlank()) append(" · Earned ${mb.completedDateIso}")
+                                                else append(" · Tap to set completed date")
                                                 if (mb.awardedDateIso.isNotBlank()) append(" · COH ${mb.awardedDateIso}")
                                                 if (mb.counselorName.isNotBlank()) append(" · MBC: ${mb.counselorName}")
                                             }
@@ -726,7 +727,11 @@ fun ScoutbookPlusYouthBinderCard(
                                                 Text(mb.notes, style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit Badge", modifier = Modifier.size(17.dp))
+                                        StatusCapsule(
+                                            text = if (mb.completedDateIso.isNotBlank()) "✎ ${mb.completedDateIso}" else "✎ Set Date",
+                                            containerColor = Forest800,
+                                            contentColor = Gold400,
+                                        )
                                     }
                                 }
                             }
@@ -781,7 +786,7 @@ fun ScoutbookPlusYouthBinderCard(
 
                                     if (existing != null) {
                                         StatusCapsule(
-                                            text = "${existing.status} ${existing.completedDateIso}".trim(),
+                                            text = if (existing.completedDateIso.isNotBlank()) "✓ ${existing.completedDateIso} · ✎" else "${existing.status} · ✎ Date",
                                             containerColor = SbEmerald,
                                             contentColor = Color(0xFF06281E),
                                         )
@@ -1699,20 +1704,63 @@ fun ScoutbookPlusYouthBinderCard(
                             FilterChip(selected = statusDraft == k, onClick = { statusDraft = k }, label = { Text(lbl) })
                         }
                     }
-                    ModernTextField(value = completedDraft, onValueChange = { completedDraft = it }, label = "Date Completed (YYYY-MM-DD)", modifier = Modifier.fillMaxWidth())
-                    ModernTextField(value = awardedDraft, onValueChange = { awardedDraft = it }, label = "Court of Honor Awarded Date", modifier = Modifier.fillMaxWidth())
-                    ModernTextField(value = counselorDraft, onValueChange = { counselorDraft = it }, label = "Merit Badge Counselor", modifier = Modifier.fillMaxWidth())
-                    ModernTextField(value = notesDraft, onValueChange = { notesDraft = it }, label = "Notes / Open Partial Requirements", modifier = Modifier.fillMaxWidth())
+                    com.geist.commandcenter.ui.components.DatePickerPill(
+                        label = "Calendar: Date Completed",
+                        dateIso = completedDraft,
+                        onDateSelected = {
+                            completedDraft = it
+                            if (it.isNotBlank() && statusDraft == "IN_PROGRESS") {
+                                statusDraft = "COMPLETED"
+                            }
+                        },
+                        allowClear = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = completedDraft,
+                        onValueChange = { completedDraft = it },
+                        label = "Or Type Exact Date Completed (YYYY-MM-DD)",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    com.geist.commandcenter.ui.components.DatePickerPill(
+                        label = "Calendar: Court of Honor Awarded Date",
+                        dateIso = awardedDraft,
+                        onDateSelected = {
+                            awardedDraft = it
+                            if (it.isNotBlank()) statusDraft = "AWARDED"
+                        },
+                        allowClear = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = counselorDraft,
+                        onValueChange = { counselorDraft = it },
+                        label = "Merit Badge Counselor",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = notesDraft,
+                        onValueChange = { notesDraft = it },
+                        label = "Notes / Open Partial Requirements",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
+                    val cleanCompleted = completedDraft.trim()
+                    val cleanAwarded = awardedDraft.trim()
+                    val effectiveStatus = when {
+                        cleanAwarded.isNotBlank() && statusDraft == "IN_PROGRESS" -> "AWARDED"
+                        cleanCompleted.isNotBlank() && statusDraft == "IN_PROGRESS" -> "COMPLETED"
+                        else -> statusDraft
+                    }
                     val next = profile.meritBadges.map {
                         if (it.id == mb.id) {
                             it.copy(
-                                status = statusDraft,
-                                completedDateIso = completedDraft.trim(),
-                                awardedDateIso = awardedDraft.trim(),
+                                status = effectiveStatus,
+                                completedDateIso = cleanCompleted,
+                                awardedDateIso = cleanAwarded,
                                 counselorName = counselorDraft.trim(),
                                 notes = notesDraft.trim(),
                             )
@@ -1720,7 +1768,7 @@ fun ScoutbookPlusYouthBinderCard(
                     }
                     saveProfile(profile.copy(meritBadges = next))
                     editingBadge = null
-                }) { Text("Save Badge") }
+                }) { Text("Save Badge & Date") }
             },
             dismissButton = {
                 Row {

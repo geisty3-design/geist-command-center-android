@@ -51,6 +51,7 @@ object GeistPdfExporter {
         progress: ScoutProgressEntity,
         sessions: List<MbSessionEntity>,
         datedReqMap: Map<String, String> = emptyMap(),
+        completedDateIso: String = "",
     ): File {
         val doc = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create()
@@ -113,14 +114,16 @@ object GeistPdfExporter {
         c.drawText(progress.troop.ifBlank { "Frontier District" }, MARGIN + 332f, y + 22f, bodyBoldPaint)
 
         val catalogReqs = com.geist.commandcenter.data.MeritBadgeRequirementCatalog.requirementsFor(badge.id)
-        val isCompleteCard = progress.status == "Completed" || (catalogReqs.isNotEmpty() && datedReqMap.size >= catalogReqs.size)
+        val isCompleteCard = progress.status == "Completed" || completedDateIso.isNotBlank() || (catalogReqs.isNotEmpty() && datedReqMap.size >= catalogReqs.size)
         val cardKind = if (isCompleteCard) "Completed Blue Card" else "Partial (${datedReqMap.size}/${catalogReqs.size} reqs)"
 
         c.drawText("Blue-Card State:", MARGIN + 14f, y + 46f, mutedPaint)
         c.drawText(cardKind, MARGIN + 104f, y + 46f, bodyBoldPaint)
 
-        c.drawText("Report Date:", MARGIN + 260f, y + 46f, mutedPaint)
-        c.drawText(LocalDate.now().toString(), MARGIN + 332f, y + 46f, bodyBoldPaint)
+        val dateHeader = if (completedDateIso.isNotBlank()) "Date Completed:" else "Report Date:"
+        val dateVal = completedDateIso.ifBlank { LocalDate.now().toString() }
+        c.drawText(dateHeader, MARGIN + 260f, y + 46f, mutedPaint)
+        c.drawText(dateVal, MARGIN + 340f, y + 46f, bodyBoldPaint)
 
         y += 84f
         if (datedReqMap.isNotEmpty()) {

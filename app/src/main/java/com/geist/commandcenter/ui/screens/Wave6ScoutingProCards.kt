@@ -185,6 +185,7 @@ fun ScoutbookPlusExportBar(
                         badges = state.meritBadges,
                         progressList = state.scoutProgress,
                         reqSignoffsJson = state.settings["mbReqSignoffsJson"],
+                        completedDatesJson = state.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY],
                     )
                     runCatching {
                         val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
@@ -244,6 +245,16 @@ fun ScoutProRequirementMatrixAndYptStrip(
         MeritBadgeRequirementCatalog.parseAllSignoffs(state.settings["mbReqSignoffsJson"])
     }
     val datedMap = allSignoffs[progress.id].orEmpty()
+    val completedDateMap = remember(state.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]) {
+        com.geist.commandcenter.data.CounselorScoutCompletionTracker.parseCompletedDates(
+            state.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]
+        )
+    }
+    val resolvedCompletedDate = com.geist.commandcenter.data.CounselorScoutCompletionTracker.resolveCompletedDate(
+        progress = progress,
+        completedDatesMap = completedDateMap,
+        datedReqMap = datedMap,
+    )
 
     val habitWeeksCount = remember(badge.id) { MeritBadgeRequirementCatalog.habitWeeksCount(badge.id) }
     val checkedWeeks = remember(state.settings["mbHabitWeeksJson"], progress.id) {
@@ -257,10 +268,11 @@ fun ScoutProRequirementMatrixAndYptStrip(
 
     var showYptEditor by remember { mutableStateOf(false) }
     var showQrSheet by remember { mutableStateOf(false) }
+    var editingReqCode by remember { mutableStateOf<String?>(null) }
 
     val doneCount = datedMap.size
     val totalCount = reqCatalog.size
-    val isCompleteCard = progress.status == "Completed" || (totalCount > 0 && doneCount >= totalCount)
+    val isCompleteCard = progress.status == "Completed" || resolvedCompletedDate.isNotBlank() || (totalCount > 0 && doneCount >= totalCount)
 
     Column(
         modifier = Modifier
@@ -274,11 +286,23 @@ fun ScoutProRequirementMatrixAndYptStrip(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "Requirement Sign-Offs ($doneCount/$totalCount)",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "Requirement Sign-Offs ($doneCount/$totalCount)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (datedMap.isNotEmpty()) {
+                    Text(
+                        text = "· Tap signed req date to edit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             StatusCapsule(
                 text = if (isCompleteCard) "COMPLETE BLUE CARD" else "PARTIAL BLUE CARD",
                 containerColor = if (isCompleteCard) EmeraldPulse.copy(alpha = 0.18f) else Gold500.copy(alpha = 0.2f),
@@ -286,7 +310,7 @@ fun ScoutProRequirementMatrixAndYptStrip(
             )
         }
 
-        // Visual tap-to-date numbered requirement pills
+        // Visual tap-to-date numbered requirement pills (tap unsigned to sign today; tap signed to edit date or uncheck!)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -300,15 +324,21 @@ fun ScoutProRequirementMatrixAndYptStrip(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
-                            val nextJson = MeritBadgeRequirementCatalog.toggleReqSignoff(
-                                rawJson = state.settings["mbReqSignoffsJson"],
-                                scoutProgressId = progress.id,
-                                reqCode = req.code,
-                            )
-                            viewModel.saveSetting("mbReqSignoffsJson", nextJson)
-                            val nextCount = if (signed) doneCount - 1 else doneCount + 1
-                            if (nextCount >= totalCount && progress.status != "Completed") {
-                                viewModel.updateScoutStatus(progress, "Blue Card Ready")
+                            if (signed) {
+                                editingReqCode = req.code
+                            } else {
+                                val stamp = resolvedCompletedDate.ifBlank { LocalDate.now().toString() }
+                                val nextJson = MeritBadgeRequirementCatalog.toggleReqSignoff(
+                                    rawJson = state.settings["mbReqSignoffsJson"],
+                                    scoutProgressId = progress.id,
+                                    reqCode = req.code,
+                                    dateIso = stamp,
+                                )
+                                viewModel.saveSetting("mbReqSignoffsJson", nextJson)
+                                val nextCount = doneCount + 1
+                                if (nextCount >= totalCount && progress.status != "Completed") {
+                                    viewModel.updateScoutStatus(progress, "Blue Card Ready")
+                                }
                             }
                         },
                 ) {
@@ -326,7 +356,7 @@ fun ScoutProRequirementMatrixAndYptStrip(
                             )
                         }
                         Text(
-                            text = if (signed) "${req.code} · ${signedDate!!.takeLast(5)}" else "${req.code} ${req.shortLabel.take(12)}",
+                            text = if (signed) "${req.code} · ${signedDate!!.takeLast(5)} ✎" else "${req.code} ${req.shortLabel.take(12)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (signed) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -490,6 +520,68 @@ fun ScoutProRequirementMatrixAndYptStrip(
         }
     }
 
+    editingReqCode?.let { reqCode ->
+        val reqSpec = reqCatalog.firstOrNull { it.code == reqCode }
+        var reqDateDraft by remember(reqCode) {
+            mutableStateOf(datedMap[reqCode] ?: LocalDate.now().toString())
+        }
+        AlertDialog(
+            onDismissRequest = { editingReqCode = null },
+            title = { Text("Req $reqCode · ${reqSpec?.shortLabel ?: badge.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Edit when ${progress.scoutName} completed Requirement $reqCode with you:",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    com.geist.commandcenter.ui.components.DatePickerPill(
+                        label = "Calendar: Req $reqCode Sign-Off Date",
+                        dateIso = reqDateDraft,
+                        onDateSelected = { reqDateDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = reqDateDraft,
+                        onValueChange = { reqDateDraft = it },
+                        label = "Or Type Exact Date (YYYY-MM-DD)",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val nextJson = MeritBadgeRequirementCatalog.setReqSignoffDate(
+                            rawJson = state.settings["mbReqSignoffsJson"],
+                            scoutProgressId = progress.id,
+                            reqCode = reqCode,
+                            dateIso = reqDateDraft,
+                        )
+                        viewModel.saveSetting("mbReqSignoffsJson", nextJson)
+                        editingReqCode = null
+                    }
+                ) { Text("Save Req Date") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            val nextJson = MeritBadgeRequirementCatalog.setReqSignoffDate(
+                                rawJson = state.settings["mbReqSignoffsJson"],
+                                scoutProgressId = progress.id,
+                                reqCode = reqCode,
+                                dateIso = "",
+                            )
+                            viewModel.saveSetting("mbReqSignoffsJson", nextJson)
+                            editingReqCode = null
+                        }
+                    ) { Text("Uncheck Req", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { editingReqCode = null }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+
     if (showYptEditor) {
         var parentName by remember { mutableStateOf(contact.parentName) }
         var parentEmail by remember { mutableStateOf(contact.parentEmail) }
@@ -534,8 +626,8 @@ fun ScoutProRequirementMatrixAndYptStrip(
     }
 
     if (showQrSheet) {
-        val qrPayload = remember(badge, progress, datedMap) {
-            ScoutbookIa2Exporter.buildBlueCardQrPayload(badge, progress, datedMap)
+        val qrPayload = remember(badge, progress, datedMap, resolvedCompletedDate) {
+            ScoutbookIa2Exporter.buildBlueCardQrPayload(badge, progress, datedMap, resolvedCompletedDate)
         }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -612,6 +704,7 @@ fun AubreeEagleBinderVisualCard(
     }
 
     var showProjectEdit by remember { mutableStateOf(false) }
+    var editingMedallionSlot by remember { mutableStateOf<com.geist.commandcenter.data.LiveEagleMedallionSlot?>(null) }
 
     val earnedTotal = live.earnedTotal
     val eagleReqEarned = live.eagleRequiredEarned
@@ -641,7 +734,7 @@ fun AubreeEagleBinderVisualCard(
                 fontWeight = FontWeight.ExtraBold,
             )
             Text(
-                "$eagleReqEarned/14 Silver Eagle-Required · $electiveEarned/7 Gold Electives · ⇄ Synced w/ Scoutbook Plus",
+                "$eagleReqEarned/14 Silver Eagle-Required · $electiveEarned/7 Gold Electives · Tap any badge to edit completion date",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.90f),
             )
@@ -720,7 +813,7 @@ fun AubreeEagleBinderVisualCard(
             }
         }
 
-        // 21-Slot Visual Medallion Board (Live Two-Way Connected to Scoutbook Plus!)
+        // 21-Slot Visual Medallion Board (Tap any medallion to log or edit Completed Date!)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -743,14 +836,7 @@ fun AubreeEagleBinderVisualCard(
                             shape = RoundedCornerShape(14.dp),
                         )
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            val patch = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.toggleMedallionTwoWay(
-                                scoutKey = selectedScout,
-                                slotId = slot.slotId,
-                                settings = state.settings,
-                            )
-                            patch.forEach { (k, v) -> viewModel.saveSetting(k, v) }
-                        },
+                        .clickable { editingMedallionSlot = slot },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -777,12 +863,22 @@ fun AubreeEagleBinderVisualCard(
                                 color = if (earned) Color(0xFF0E2319) else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            slot.displayTitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (earned) FontWeight.ExtraBold else FontWeight.Medium,
-                            color = if (earned) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column {
+                            Text(
+                                slot.displayTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (earned) FontWeight.ExtraBold else FontWeight.Medium,
+                                color = if (earned) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (earned) {
+                                Text(
+                                    text = if (slot.earnedDateIso.isNotBlank()) "✓ ${slot.earnedDateIso}" else "✎ Set date",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Gold400,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -858,6 +954,183 @@ fun AubreeEagleBinderVisualCard(
                 }
             }
         }
+    }
+
+    editingMedallionSlot?.let { slot ->
+        val candidateIds = remember(slot.slotId) {
+            com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.candidateBadgeIdsForSlot(slot.slotId)
+        }
+        var selectedBadgeId by remember(slot) {
+            mutableStateOf(slot.badgeId.ifBlank { candidateIds.firstOrNull().orEmpty() })
+        }
+        var completedDateDraft by remember(slot) {
+            mutableStateOf(
+                slot.earnedDateIso.ifBlank {
+                    if (slot.isEarned) "" else LocalDate.now().toString()
+                }
+            )
+        }
+        var awardedDateDraft by remember(slot) { mutableStateOf(slot.awardedDateIso) }
+        var counselorDraft by remember(slot) { mutableStateOf(slot.counselorName) }
+        var notesDraft by remember(slot) { mutableStateOf(slot.notes) }
+        var statusDraft by remember(slot) {
+            mutableStateOf(slot.status.ifBlank { "COMPLETED" })
+        }
+        var electiveSearch by remember(slot) { mutableStateOf("") }
+
+        val selectedCatalogBadge = remember(selectedBadgeId) {
+            com.geist.commandcenter.data.ScoutbookPlusYouthEngine.findCatalogBadgeByNameOrId(selectedBadgeId)
+        }
+
+        AlertDialog(
+            onDismissRequest = { editingMedallionSlot = null },
+            title = {
+                Text(
+                    "${live.scoutName} · Slot #${slot.slotNumber}: ${selectedCatalogBadge?.name ?: slot.displayTitle}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (candidateIds.size > 1) {
+                        Text(
+                            "Eagle Option Completed:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            candidateIds.forEach { cid ->
+                                val cEntry = com.geist.commandcenter.data.ScoutbookPlusYouthEngine.findCatalogBadgeByNameOrId(cid)
+                                androidx.compose.material3.FilterChip(
+                                    selected = selectedBadgeId == cid,
+                                    onClick = { selectedBadgeId = cid },
+                                    label = { Text(cEntry?.name ?: cid) },
+                                )
+                            }
+                        }
+                    } else if (!slot.isEagleRequired) {
+                        ModernTextField(
+                            value = electiveSearch,
+                            onValueChange = { electiveSearch = it },
+                            label = "Switch Elective Badge (Search 135+ Catalog)",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (electiveSearch.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                com.geist.commandcenter.data.ScoutbookPlusYouthEngine.ALL_BSA_MERIT_BADGES
+                                    .filter { it.name.contains(electiveSearch.trim(), ignoreCase = true) }
+                                    .take(8)
+                                    .forEach { cat ->
+                                        androidx.compose.material3.FilterChip(
+                                            selected = selectedBadgeId == cat.id,
+                                            onClick = {
+                                                selectedBadgeId = cat.id
+                                                electiveSearch = ""
+                                            },
+                                            label = { Text(cat.name) },
+                                        )
+                                    }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("COMPLETED" to "Completed", "AWARDED" to "COH Awarded", "IN_PROGRESS" to "Partial").forEach { (k, lbl) ->
+                            androidx.compose.material3.FilterChip(
+                                selected = statusDraft == k,
+                                onClick = { statusDraft = k },
+                                label = { Text(lbl) },
+                            )
+                        }
+                    }
+
+                    com.geist.commandcenter.ui.components.DatePickerPill(
+                        label = "Calendar: Date Completed",
+                        dateIso = completedDateDraft,
+                        onDateSelected = { completedDateDraft = it },
+                        allowClear = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = completedDateDraft,
+                        onValueChange = { completedDateDraft = it },
+                        label = "Or Type Exact Date Completed (YYYY-MM-DD)",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    com.geist.commandcenter.ui.components.DatePickerPill(
+                        label = "Calendar: Court of Honor Awarded Date",
+                        dateIso = awardedDateDraft,
+                        onDateSelected = {
+                            awardedDateDraft = it
+                            if (it.isNotBlank()) statusDraft = "AWARDED"
+                        },
+                        allowClear = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = counselorDraft,
+                        onValueChange = { counselorDraft = it },
+                        label = "Merit Badge Counselor (Optional)",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = notesDraft,
+                        onValueChange = { notesDraft = it },
+                        label = "Notes",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val patch = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.saveMedallionBadgeCompletionTwoWay(
+                            scoutKey = selectedScout,
+                            slotId = slot.slotId,
+                            badgeId = selectedBadgeId,
+                            completedDateIso = completedDateDraft,
+                            settings = state.settings,
+                            awardedDateIso = awardedDateDraft,
+                            counselorName = counselorDraft,
+                            notes = notesDraft,
+                            status = statusDraft,
+                        )
+                        patch.forEach { (k, v) -> viewModel.saveSetting(k, v) }
+                        editingMedallionSlot = null
+                    }
+                ) {
+                    Text(if (slot.isEarned) "Save Completion Date" else "Mark Earned & Save Date")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (slot.isEarned) {
+                        TextButton(
+                            onClick = {
+                                val patch = com.geist.commandcenter.data.ScoutbookEagleReadinessBridge.removeMedallionBadgeTwoWay(
+                                    scoutKey = selectedScout,
+                                    slotId = slot.slotId,
+                                    badgeId = selectedBadgeId,
+                                    settings = state.settings,
+                                )
+                                patch.forEach { (k, v) -> viewModel.saveSetting(k, v) }
+                                editingMedallionSlot = null
+                            }
+                        ) {
+                            Text("Unmark", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { editingMedallionSlot = null }) { Text("Cancel") }
+                }
+            },
+        )
     }
 
     if (showProjectEdit) {

@@ -265,16 +265,85 @@ object IsoQrCodeGenerator {
 // 2. SCOUTBOOK PLUS / INTERNET ADVANCEMENT 2.0 EXPORT & BLUE-CARD QR PAYLOAD
 // ============================================================================
 
+/**
+ * Pure-Kotlin tracker for exact dates when Chad completed a Merit Badge with a counseled Scout.
+ * Stored in `app_settings["mbScoutCompletedDatesJson"]` as `{"<scoutProgressId>":"YYYY-MM-DD", ...}`
+ * (1:1 identical schema with Web PWA & Google Drive backup).
+ */
+object CounselorScoutCompletionTracker {
+    const val SETTINGS_KEY = "mbScoutCompletedDatesJson"
+
+    internal fun unescJson(s: String): String =
+        s.replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
+
+    fun parseCompletedDates(rawJson: String?): Map<String, String> {
+        if (rawJson.isNullOrBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        Regex("\"((?:\\\\.|[^\"\\\\])+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+            .findAll(rawJson)
+            .forEach { m ->
+                val id = unescJson(m.groupValues[1]).trim()
+                val dateIso = unescJson(m.groupValues[2]).trim()
+                if (id.isNotBlank() && dateIso.isNotBlank()) {
+                    out[id] = dateIso
+                }
+            }
+        return out
+    }
+
+    fun encodeCompletedDates(map: Map<String, String>): String {
+        val clean = map.entries
+            .filter { it.key.isNotBlank() && it.value.isNotBlank() }
+            .sortedBy { it.key }
+        return clean.joinToString(
+            separator = ",",
+            prefix = "{",
+            postfix = "}",
+        ) { (id, dt) ->
+            "\"${Wave10JsonCodec.esc(id)}\":\"${Wave10JsonCodec.esc(dt.trim())}\""
+        }
+    }
+
+    fun setCompletedDate(
+        rawJson: String?,
+        scoutProgressId: String,
+        completedDateIso: String,
+    ): String {
+        val next = parseCompletedDates(rawJson).toMutableMap()
+        val clean = completedDateIso.trim()
+        if (clean.isBlank()) {
+            next.remove(scoutProgressId)
+        } else {
+            next[scoutProgressId] = clean
+        }
+        return encodeCompletedDates(next)
+    }
+
+    fun resolveCompletedDate(
+        progress: ScoutProgressEntity,
+        completedDatesMap: Map<String, String>,
+        datedReqMap: Map<String, String> = emptyMap(),
+    ): String {
+        val explicit = completedDatesMap[progress.id]?.trim().orEmpty()
+        if (explicit.isNotBlank()) return explicit
+        if (progress.status == "Completed") {
+            return datedReqMap.values.filter { it.isNotBlank() }.maxOrNull().orEmpty()
+        }
+        return ""
+    }
+}
+
 object ScoutbookIa2Exporter {
 
     fun buildBlueCardQrPayload(
         badge: MeritBadgeEntity,
         progress: ScoutProgressEntity,
         datedReqMap: Map<String, String> = emptyMap(),
+        completedDateIso: String = "",
     ): String {
         val totalReqs = MeritBadgeRequirementCatalog.requirementsFor(badge.id).size
         val doneCount = if (datedReqMap.isNotEmpty()) datedReqMap.size else progress.doneList().size
-        val statusCode = if (progress.status == "Completed" || (totalReqs > 0 && doneCount >= totalReqs)) {
+        val statusCode = if (progress.status == "Completed" || completedDateIso.isNotBlank() || (totalReqs > 0 && doneCount >= totalReqs)) {
             "COMPLETE"
         } else {
             "PARTIAL($doneCount/$totalReqs)"
@@ -282,7 +351,10 @@ object ScoutbookIa2Exporter {
         val cleanScout = progress.scoutName.trim().take(24)
         val cleanTroop = progress.troop.trim().ifBlank { "Frontier" }.take(14)
         val cleanBadge = badge.name.trim().take(24)
-        return "SCOUTING-MB|$cleanScout|$cleanTroop|$cleanBadge|$statusCode|MBC:Chad Geist|HawkMtn-Frontier|${LocalDate.now()}"
+        val stampDate = completedDateIso.trim().ifBlank {
+            datedReqMap.values.maxOrNull() ?: LocalDate.now().toString()
+        }
+        return "SCOUTING-MB|$cleanScout|$cleanTroop|$cleanBadge|$statusCode|MBC:Chad Geist|HawkMtn-Frontier|$stampDate"
     }
 
     /**
@@ -294,9 +366,11 @@ object ScoutbookIa2Exporter {
         progressList: List<ScoutProgressEntity>,
         reqSignoffsJson: String?,
         reportDateIso: String = LocalDate.now().toString(),
+        completedDatesJson: String? = null,
     ): String {
         val badgeMap = badges.associateBy { it.id }
         val signoffs = MeritBadgeRequirementCatalog.parseAllSignoffs(reqSignoffsJson)
+        val explicitCompletedDates = CounselorScoutCompletionTracker.parseCompletedDates(completedDatesJson)
         val sb = StringBuilder()
         sb.appendLine("Scout Name,Unit,Advancement Type,Advancement Name,Eagle Required,Requirement,Status,Date Completed,Counselor,Council / District")
 
@@ -305,14 +379,15 @@ object ScoutbookIa2Exporter {
             val eagleCol = if (badge.isEagle) "Yes" else "No"
             val scoutDates = signoffs[sp.id].orEmpty()
             val catalogReqs = MeritBadgeRequirementCatalog.requirementsFor(badge.id)
+            val explicitDate = explicitCompletedDates[sp.id]?.trim().orEmpty()
 
             // Overall Merit Badge summary row
-            val isComplete = sp.status == "Completed" || (catalogReqs.isNotEmpty() && scoutDates.size >= catalogReqs.size)
+            val isComplete = sp.status == "Completed" || explicitDate.isNotBlank() || (catalogReqs.isNotEmpty() && scoutDates.size >= catalogReqs.size)
             val overallStatus = if (isComplete) "Counselor Approved / Complete" else "Partial (${scoutDates.size}/${catalogReqs.size})"
-            val overallDate = if (isComplete) {
-                scoutDates.values.maxOrNull() ?: reportDateIso
-            } else {
-                ""
+            val overallDate = when {
+                explicitDate.isNotBlank() -> explicitDate
+                isComplete -> scoutDates.values.maxOrNull() ?: reportDateIso
+                else -> ""
             }
             sb.appendLine(
                 listOf(
@@ -570,27 +645,44 @@ object MeritBadgeRequirementCatalog {
 
     /**
      * Settings JSON format: `{ "<scoutProgressId>": { "1a": "2026-12-19", "2": "2026-12-19" } }`
+     * Pure-Kotlin parser/encoder so JVM JUnit tests and Android runtime behave identically.
      */
     fun parseAllSignoffs(rawJson: String?): Map<String, Map<String, String>> {
         if (rawJson.isNullOrBlank()) return emptyMap()
-        return runCatching {
-            val root = JSONObject(rawJson)
-            val out = LinkedHashMap<String, Map<String, String>>()
-            val keys = root.keys()
-            while (keys.hasNext()) {
-                val spId = keys.next()
-                val sub = root.optJSONObject(spId) ?: continue
+        val out = LinkedHashMap<String, Map<String, String>>()
+        Regex("\"((?:\\\\.|[^\"\\\\])+)\"\\s*:\\s*\\{([^}]*)\\}")
+            .findAll(rawJson)
+            .forEach { outer ->
+                val spId = CounselorScoutCompletionTracker.unescJson(outer.groupValues[1]).trim()
+                val inner = outer.groupValues[2]
                 val reqMap = LinkedHashMap<String, String>()
-                val rKeys = sub.keys()
-                while (rKeys.hasNext()) {
-                    val code = rKeys.next()
-                    val dateStr = sub.optString(code, "")
-                    if (dateStr.isNotBlank()) reqMap[code] = dateStr
+                Regex("\"((?:\\\\.|[^\"\\\\])+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+                    .findAll(inner)
+                    .forEach { kv ->
+                        val code = CounselorScoutCompletionTracker.unescJson(kv.groupValues[1]).trim()
+                        val dt = CounselorScoutCompletionTracker.unescJson(kv.groupValues[2]).trim()
+                        if (code.isNotBlank() && dt.isNotBlank()) {
+                            reqMap[code] = dt
+                        }
+                    }
+                if (spId.isNotBlank()) {
+                    out[spId] = reqMap
                 }
-                out[spId] = reqMap
             }
-            out
-        }.getOrDefault(emptyMap())
+        return out
+    }
+
+    fun encodeAllSignoffs(map: Map<String, Map<String, String>>): String {
+        return map.entries
+            .filter { it.key.isNotBlank() }
+            .joinToString(",", "{", "}") { (spId, inner) ->
+                val innerStr = inner.entries
+                    .filter { it.key.isNotBlank() && it.value.isNotBlank() }
+                    .joinToString(",", "{", "}") { (code, dt) ->
+                        "\"${Wave10JsonCodec.esc(code)}\":\"${Wave10JsonCodec.esc(dt)}\""
+                    }
+                "\"${Wave10JsonCodec.esc(spId)}\":$innerStr"
+            }
     }
 
     fun toggleReqSignoff(
@@ -607,13 +699,42 @@ object MeritBadgeRequirementCatalog {
             scoutMap[reqCode] = dateIso
         }
         current[scoutProgressId] = scoutMap
-        val root = JSONObject()
-        current.forEach { (spId, m) ->
-            val obj = JSONObject()
-            m.forEach { (k, v) -> obj.put(k, v) }
-            root.put(spId, obj)
+        return encodeAllSignoffs(current)
+    }
+
+    fun setReqSignoffDate(
+        rawJson: String?,
+        scoutProgressId: String,
+        reqCode: String,
+        dateIso: String,
+    ): String {
+        val current = parseAllSignoffs(rawJson).toMutableMap()
+        val scoutMap = current[scoutProgressId].orEmpty().toMutableMap()
+        val clean = dateIso.trim()
+        if (clean.isBlank()) {
+            scoutMap.remove(reqCode)
+        } else {
+            scoutMap[reqCode] = clean
         }
-        return root.toString()
+        current[scoutProgressId] = scoutMap
+        return encodeAllSignoffs(current)
+    }
+
+    fun stampAllReqsWithDate(
+        rawJson: String?,
+        scoutProgressId: String,
+        badgeId: String,
+        dateIso: String,
+    ): String {
+        val clean = dateIso.trim()
+        if (clean.isBlank()) return rawJson.orEmpty()
+        val current = parseAllSignoffs(rawJson).toMutableMap()
+        val scoutMap = current[scoutProgressId].orEmpty().toMutableMap()
+        requirementsFor(badgeId).forEach { req ->
+            scoutMap[req.code] = clean
+        }
+        current[scoutProgressId] = scoutMap
+        return encodeAllSignoffs(current)
     }
 
     /**

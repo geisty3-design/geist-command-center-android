@@ -28,6 +28,12 @@ data class LiveEagleMedallionSlot(
     val isEarned: Boolean,
     val earnedDateIso: String = "",
     val syncedFromScoutbook: Boolean = false,
+    val badgeId: String = "",
+    val badgeFullName: String = "",
+    val awardedDateIso: String = "",
+    val counselorName: String = "",
+    val status: String = "",
+    val notes: String = "",
 )
 
 data class LiveEagleReadinessState(
@@ -143,12 +149,26 @@ object ScoutbookEagleReadinessBridge {
             }
         }
 
+        // Pass 1 for Elective slots: pin any earned elective matching a slot's canonical badgeId directly to that slot!
+        val electiveSpecs = EagleBinderEngine.TWENTY_ONE_SLOTS.filter { !it.isEagleRequired }
+        val directElectiveBySlot = LinkedHashMap<String, YouthMeritBadgeRecord>()
+        val remainingElectives = ArrayList<YouthMeritBadgeRecord>(overflowAndElectives)
+        for (eSpec in electiveSpecs) {
+            val canonicalId = mapBinderSlotToCanonicalBadgeId(eSpec.id) ?: continue
+            val idx = remainingElectives.indexOfFirst { it.badgeId == canonicalId }
+            if (idx >= 0) {
+                directElectiveBySlot[eSpec.id] = remainingElectives.removeAt(idx)
+            }
+        }
+
         var electiveCursor = 0
         val liveSlots = EagleBinderEngine.TWENTY_ONE_SLOTS.map { spec ->
             if (spec.isEagleRequired) {
                 val sbMatch = sbSlotToBadge[spec.id]
                 val manualEarned = spec.id in manualBinder.earnedSlotIds
                 val earned = sbMatch != null || manualEarned
+                val fallbackBadgeId = mapBinderSlotToCanonicalBadgeId(spec.id).orEmpty()
+                val fallbackCat = ScoutbookPlusYouthEngine.findCatalogBadgeByNameOrId(fallbackBadgeId)
                 val label = when {
                     sbMatch != null && spec.id in setOf("eprep-lifesaving", "enviro-sustain", "swimming-hike-cycle") ->
                         sbMatch.badgeName.take(15)
@@ -162,12 +182,21 @@ object ScoutbookEagleReadinessBridge {
                     isEarned = earned,
                     earnedDateIso = sbMatch?.completedDateIso.orEmpty(),
                     syncedFromScoutbook = sbMatch != null,
+                    badgeId = sbMatch?.badgeId ?: fallbackBadgeId,
+                    badgeFullName = sbMatch?.badgeName ?: fallbackCat?.name ?: spec.shortTitle,
+                    awardedDateIso = sbMatch?.awardedDateIso.orEmpty(),
+                    counselorName = sbMatch?.counselorName.orEmpty(),
+                    status = sbMatch?.status ?: if (earned) "COMPLETED" else "",
+                    notes = sbMatch?.notes.orEmpty(),
                 )
             } else {
-                val sbElec = overflowAndElectives.getOrNull(electiveCursor)
-                if (sbElec != null) electiveCursor++
+                val sbElec = directElectiveBySlot[spec.id] ?: remainingElectives.getOrNull(electiveCursor)?.also {
+                    electiveCursor++
+                }
                 val manualEarned = spec.id in manualBinder.earnedSlotIds
                 val earned = sbElec != null || manualEarned
+                val fallbackBadgeId = mapBinderSlotToCanonicalBadgeId(spec.id).orEmpty()
+                val fallbackCat = ScoutbookPlusYouthEngine.findCatalogBadgeByNameOrId(fallbackBadgeId)
                 LiveEagleMedallionSlot(
                     slotNumber = spec.slotNumber,
                     slotId = spec.id,
@@ -176,6 +205,12 @@ object ScoutbookEagleReadinessBridge {
                     isEarned = earned,
                     earnedDateIso = sbElec?.completedDateIso.orEmpty(),
                     syncedFromScoutbook = sbElec != null,
+                    badgeId = sbElec?.badgeId ?: fallbackBadgeId,
+                    badgeFullName = sbElec?.badgeName ?: fallbackCat?.name ?: spec.shortTitle,
+                    awardedDateIso = sbElec?.awardedDateIso.orEmpty(),
+                    counselorName = sbElec?.counselorName.orEmpty(),
+                    status = sbElec?.status ?: if (earned) "COMPLETED" else "",
+                    notes = sbElec?.notes.orEmpty(),
                 )
             }
         }
@@ -209,8 +244,8 @@ object ScoutbookEagleReadinessBridge {
     }
 
     /**
-     * Reverse two-way sync: tapping an Eagle-Required medallion on the Path to Eagle Readiness
-     * card also marks/removes the corresponding canonical Merit Badge in Scoutbook Plus!
+     * Reverse two-way sync: tapping an Eagle-Required or Elective medallion on the Path to Eagle Readiness
+     * card maps directly to canonical Merit Badges in Scoutbook Plus!
      */
     fun mapBinderSlotToCanonicalBadgeId(slotId: String): String? = when (slotId) {
         "first-aid" -> "first-aid"
@@ -227,7 +262,107 @@ object ScoutbookEagleReadinessBridge {
         "swimming-hike-cycle" -> "swimming"
         "camping" -> "camping"
         "family-life" -> "family-life"
+        "elec-1" -> "music"
+        "elec-2" -> "athletics"
+        "elec-3" -> "healthcare-professions"
+        "elec-4" -> "astronomy"
+        "elec-5" -> "geocaching"
+        "elec-6" -> "artificial-intelligence"
+        "elec-7" -> "space-exploration"
         else -> null
+    }
+
+    fun candidateBadgeIdsForSlot(slotId: String): List<String> = when (slotId) {
+        "eprep-lifesaving" -> listOf("emergency-preparedness", "lifesaving")
+        "enviro-sustain" -> listOf("environmental-science", "sustainability")
+        "swimming-hike-cycle" -> listOf("swimming", "hiking", "cycling")
+        "personal-mgmt" -> listOf("personal-management")
+        else -> listOfNotNull(mapBinderSlotToCanonicalBadgeId(slotId))
+    }
+
+    /**
+     * Saves or edits Aubree's / Chase's Merit Badge completion date, COH awarded date,
+     * counselor name, status, and badge selection from the 21-slot Eagle Readiness board
+     * directly into BOTH Scoutbook Plus and the Eagle Binder!
+     */
+    fun saveMedallionBadgeCompletionTwoWay(
+        scoutKey: String,
+        slotId: String,
+        badgeId: String,
+        completedDateIso: String,
+        settings: Map<String, String>,
+        awardedDateIso: String = "",
+        counselorName: String = "",
+        notes: String = "",
+        status: String = "COMPLETED",
+    ): Map<String, String> {
+        val cleanKey = scoutKey.lowercase(Locale.US)
+        val binderKey = binderSettingKeyFor(cleanKey)
+        val sbKey = ScoutbookPlusYouthEngine.settingsKeyFor(cleanKey)
+
+        val resolvedBadgeId = badgeId.ifBlank { mapBinderSlotToCanonicalBadgeId(slotId).orEmpty() }
+        val cat = ScoutbookPlusYouthEngine.findCatalogBadgeByNameOrId(resolvedBadgeId)
+        val cleanStatus = status.uppercase(Locale.US).let {
+            if (it in setOf("IN_PROGRESS", "COMPLETED", "AWARDED")) it else "COMPLETED"
+        }
+        val isEarnedStatus = cleanStatus == "COMPLETED" || cleanStatus == "AWARDED"
+
+        val binder = parseBinderPure(settings[binderKey])
+        val nextSlots = binder.earnedSlotIds.toMutableSet()
+        if (isEarnedStatus) nextSlots.add(slotId) else nextSlots.remove(slotId)
+
+        val profile = ScoutbookPlusYouthEngine.parseProfileJson(settings[sbKey], cleanKey)
+        val existing = profile.meritBadges.firstOrNull { it.badgeId == resolvedBadgeId }
+        val updatedRec = YouthMeritBadgeRecord(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            badgeId = resolvedBadgeId,
+            badgeName = cat?.name ?: existing?.badgeName ?: resolvedBadgeId,
+            isEagleRequired = cat?.isEagleRequired ?: existing?.isEagleRequired ?: !slotId.startsWith("elec-"),
+            status = cleanStatus,
+            completedDateIso = completedDateIso.trim(),
+            awardedDateIso = awardedDateIso.trim(),
+            counselorName = counselorName.trim(),
+            notes = notes.trim(),
+        )
+        // If changing between alternative badges in a multi-option Eagle slot (e.g. Lifesaving <-> E-Prep),
+        // only replace existing if there wasn't already an explicit record for that badgeId.
+        val nextBadges = if (existing != null) {
+            profile.meritBadges.map { if (it.badgeId == resolvedBadgeId) updatedRec else it }
+        } else {
+            profile.meritBadges + updatedRec
+        }
+
+        val outPatch = LinkedHashMap<String, String>()
+        outPatch[binderKey] = encodeBinderPure(binder.copy(earnedSlotIds = nextSlots))
+        outPatch[sbKey] = ScoutbookPlusYouthEngine.encodeProfileJson(profile.copy(meritBadges = nextBadges))
+        return outPatch
+    }
+
+    fun removeMedallionBadgeTwoWay(
+        scoutKey: String,
+        slotId: String,
+        badgeId: String,
+        settings: Map<String, String>,
+    ): Map<String, String> {
+        val cleanKey = scoutKey.lowercase(Locale.US)
+        val binderKey = binderSettingKeyFor(cleanKey)
+        val sbKey = ScoutbookPlusYouthEngine.settingsKeyFor(cleanKey)
+
+        val binder = parseBinderPure(settings[binderKey])
+        val nextSlots = binder.earnedSlotIds.toMutableSet().apply { remove(slotId) }
+
+        val profile = ScoutbookPlusYouthEngine.parseProfileJson(settings[sbKey], cleanKey)
+        val groupIds = if (badgeId.isNotBlank()) {
+            setOf(badgeId)
+        } else {
+            candidateBadgeIdsForSlot(slotId).toSet()
+        }
+        val nextBadges = profile.meritBadges.filterNot { it.badgeId in groupIds }
+
+        return mapOf(
+            binderKey to encodeBinderPure(binder.copy(earnedSlotIds = nextSlots)),
+            sbKey to ScoutbookPlusYouthEngine.encodeProfileJson(profile.copy(meritBadges = nextBadges)),
+        )
     }
 
     fun toggleMedallionTwoWay(
@@ -262,7 +397,7 @@ object ScoutbookEagleReadinessBridge {
                         id = UUID.randomUUID().toString(),
                         badgeId = canonicalBadgeId,
                         badgeName = cat?.name ?: canonicalBadgeId,
-                        isEagleRequired = true,
+                        isEagleRequired = cat?.isEagleRequired ?: !slotId.startsWith("elec-"),
                         status = "COMPLETED",
                         completedDateIso = todayIso,
                     )

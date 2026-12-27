@@ -1819,21 +1819,43 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addScoutProgress(badgeId: String, scoutName: String, troop: String, notes: String) {
+    fun addScoutProgress(
+        badgeId: String,
+        scoutName: String,
+        troop: String,
+        notes: String,
+        completedDateIso: String = "",
+    ) {
         if (scoutName.isBlank()) return
+        val cleanDate = completedDateIso.trim()
+        val newId = UUID.randomUUID().toString()
         viewModelScope.launch(Dispatchers.IO) {
             dao.upsertScoutProgress(
                 ScoutProgressEntity(
-                    id = UUID.randomUUID().toString(),
+                    id = newId,
                     badgeId = badgeId,
                     scoutName = scoutName.trim(),
                     troop = troop.trim(),
-                    status = "Counseling",
+                    status = if (cleanDate.isNotBlank()) "Completed" else "Counseling",
                     prereqsDonePipe = "",
                     notes = notes.trim(),
                     updatedAt = System.currentTimeMillis(),
                 )
             )
+            if (cleanDate.isNotBlank()) {
+                val raw = uiState.value.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]
+                val nextJson = com.geist.commandcenter.data.CounselorScoutCompletionTracker.setCompletedDate(
+                    rawJson = raw,
+                    scoutProgressId = newId,
+                    completedDateIso = cleanDate,
+                )
+                dao.upsertSetting(
+                    SettingEntity(
+                        key = com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY,
+                        value = nextJson,
+                    )
+                )
+            }
             scheduleAutoDriveBackup()
         }
     }
@@ -1855,6 +1877,92 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     fun updateScoutStatus(progress: ScoutProgressEntity, status: String) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.upsertScoutProgress(progress.copy(status = status, updatedAt = System.currentTimeMillis()))
+            if (status == "Completed") {
+                val raw = uiState.value.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]
+                val map = com.geist.commandcenter.data.CounselorScoutCompletionTracker.parseCompletedDates(raw)
+                if (map[progress.id].isNullOrBlank()) {
+                    val nextJson = com.geist.commandcenter.data.CounselorScoutCompletionTracker.setCompletedDate(
+                        rawJson = raw,
+                        scoutProgressId = progress.id,
+                        completedDateIso = LocalDate.now().toString(),
+                    )
+                    dao.upsertSetting(
+                        SettingEntity(
+                            key = com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY,
+                            value = nextJson,
+                        )
+                    )
+                }
+            }
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun setScoutBadgeCompletedDate(
+        progress: ScoutProgressEntity,
+        completedDateIso: String,
+        markCompletedIfDated: Boolean = true,
+    ) {
+        val cleanDate = completedDateIso.trim()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (cleanDate.isNotBlank() && markCompletedIfDated && progress.status != "Completed") {
+                dao.upsertScoutProgress(
+                    progress.copy(status = "Completed", updatedAt = System.currentTimeMillis())
+                )
+            }
+            val raw = uiState.value.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]
+            val nextJson = com.geist.commandcenter.data.CounselorScoutCompletionTracker.setCompletedDate(
+                rawJson = raw,
+                scoutProgressId = progress.id,
+                completedDateIso = cleanDate,
+            )
+            dao.upsertSetting(
+                SettingEntity(
+                    key = com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY,
+                    value = nextJson,
+                )
+            )
+            scheduleAutoDriveBackup()
+        }
+    }
+
+    fun updateScoutProgressDetails(
+        progress: ScoutProgressEntity,
+        scoutName: String,
+        troop: String,
+        status: String,
+        notes: String,
+        completedDateIso: String,
+    ) {
+        val cleanName = scoutName.trim().ifBlank { progress.scoutName }
+        val cleanDate = completedDateIso.trim()
+        val effectiveStatus = if (cleanDate.isNotBlank() && status != "Completed" && progress.status != "Completed") {
+            "Completed"
+        } else {
+            status
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertScoutProgress(
+                progress.copy(
+                    scoutName = cleanName,
+                    troop = troop.trim(),
+                    status = effectiveStatus,
+                    notes = notes.trim(),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            val raw = uiState.value.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]
+            val nextJson = com.geist.commandcenter.data.CounselorScoutCompletionTracker.setCompletedDate(
+                rawJson = raw,
+                scoutProgressId = progress.id,
+                completedDateIso = cleanDate,
+            )
+            dao.upsertSetting(
+                SettingEntity(
+                    key = com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY,
+                    value = nextJson,
+                )
+            )
             scheduleAutoDriveBackup()
         }
     }
@@ -1862,6 +1970,16 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteScoutProgress(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.deleteScoutProgress(id)
+            val raw = uiState.value.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]
+            if (!raw.isNullOrBlank()) {
+                val nextJson = com.geist.commandcenter.data.CounselorScoutCompletionTracker.setCompletedDate(raw, id, "")
+                dao.upsertSetting(
+                    SettingEntity(
+                        key = com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY,
+                        value = nextJson,
+                    )
+                )
+            }
             scheduleAutoDriveBackup()
         }
     }

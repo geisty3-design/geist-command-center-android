@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Explore
@@ -259,6 +260,14 @@ fun WeeklyRhythmScreen(
     var newScoutName by remember { mutableStateOf("") }
     var newScoutTroop by remember { mutableStateOf("Troop 595") }
     var newScoutNotes by remember { mutableStateOf("") }
+    var newScoutCompletedDate by remember { mutableStateOf("") }
+    var editingCounseledScout by remember { mutableStateOf<com.geist.commandcenter.data.ScoutProgressEntity?>(null) }
+    var showCounselorCompletedLedger by remember { mutableStateOf(false) }
+    val counselorCompletedDates = remember(state.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]) {
+        com.geist.commandcenter.data.CounselorScoutCompletionTracker.parseCompletedDates(
+            state.settings[com.geist.commandcenter.data.CounselorScoutCompletionTracker.SETTINGS_KEY]
+        )
+    }
 
     val weekDays = remember(weekMonday) { (0..6).map { weekMonday.plusDays(it.toLong()) } }
     val selectedRule = WeeklyGuardrails.ruleFor(selectedDate.dayOfWeek)
@@ -1588,6 +1597,106 @@ fun WeeklyRhythmScreen(
             ) {
                 ScoutbookPlusExportBar(state = state)
 
+                if (state.scoutProgress.isNotEmpty()) {
+                    val completedCount = state.scoutProgress.count {
+                        it.status == "Completed" || !counselorCompletedDates[it.id].isNullOrBlank()
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showCounselorCompletedLedger = !showCounselorCompletedLedger },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Scouts I've Counseled · Completion Dates ($completedCount completed / ${state.scoutProgress.size} total)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text(
+                                        "Tap to view & edit when you completed any Merit Badge with a Scout across all 18 badges",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                StatusCapsule(
+                                    text = if (showCounselorCompletedLedger) "Hide" else "Edit Dates",
+                                    containerColor = Forest800,
+                                    contentColor = Gold400,
+                                )
+                            }
+
+                            if (showCounselorCompletedLedger) {
+                                state.scoutProgress
+                                    .sortedWith(
+                                        compareByDescending<com.geist.commandcenter.data.ScoutProgressEntity> {
+                                            counselorCompletedDates[it.id].orEmpty()
+                                        }.thenBy { it.scoutName }
+                                    )
+                                    .forEach { sp ->
+                                        val bObj = badgeMap[sp.badgeId]
+                                        val cDate = counselorCompletedDates[sp.id].orEmpty()
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        "${sp.scoutName} (${sp.troop.ifBlank { "Troop" }})",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    Text(
+                                                        "${bObj?.name ?: sp.badgeId} · ${sp.status}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    DatePickerPill(
+                                                        label = "Completed",
+                                                        dateIso = cDate,
+                                                        onDateSelected = { picked ->
+                                                            viewModel.setScoutBadgeCompletedDate(sp, picked)
+                                                        },
+                                                        allowClear = true,
+                                                    )
+                                                    IconButton(onClick = { editingCounseledScout = sp }) {
+                                                        Icon(
+                                                            Icons.Default.Edit,
+                                                            contentDescription = "Edit Scout & Date",
+                                                            modifier = Modifier.size(17.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                }
+
                 ModernTextField(
                     value = badgeQuery,
                     onValueChange = { badgeQuery = it },
@@ -1682,13 +1791,14 @@ fun WeeklyRhythmScreen(
                             )
 
                             activeBadgeScouts.forEach { sp ->
+                                val spCompletedDate = counselorCompletedDates[sp.id].orEmpty()
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 ) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1699,6 +1809,7 @@ fun WeeklyRhythmScreen(
                                                 "${sp.scoutName} (${sp.troop})",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.weight(1f),
                                             )
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Surface(
@@ -1720,11 +1831,34 @@ fun WeeklyRhythmScreen(
                                                         fontWeight = FontWeight.Bold,
                                                     )
                                                 }
+                                                IconButton(onClick = { editingCounseledScout = sp }) {
+                                                    Icon(Icons.Default.Edit, contentDescription = "Edit Scout & Completed Date", modifier = Modifier.size(17.dp))
+                                                }
                                                 IconButton(onClick = { viewModel.deleteScoutProgress(sp.id) }) {
                                                     Icon(Icons.Default.Delete, contentDescription = "Delete Scout", modifier = Modifier.size(17.dp))
                                                 }
                                             }
                                         }
+
+                                        // Direct Completed Date Picker right on every Scout card!
+                                        DatePickerPill(
+                                            label = "Date Completed with ${sp.scoutName}",
+                                            dateIso = spCompletedDate,
+                                            onDateSelected = { picked ->
+                                                viewModel.setScoutBadgeCompletedDate(sp, picked)
+                                            },
+                                            allowClear = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+
+                                        if (sp.notes.isNotBlank()) {
+                                            Text(
+                                                sp.notes,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+
                                         badge.prerequisitesList().forEach { pr ->
                                             val done = sp.doneList().contains(pr)
                                             Row(
@@ -1764,6 +1898,8 @@ fun WeeklyRhythmScreen(
                                                     val datedMap = com.geist.commandcenter.data.MeritBadgeRequirementCatalog
                                                         .parseAllSignoffs(state.settings["mbReqSignoffsJson"])[sp.id]
                                                         .orEmpty()
+                                                    val effCompleted = com.geist.commandcenter.data.CounselorScoutCompletionTracker
+                                                        .resolveCompletedDate(sp, counselorCompletedDates, datedMap)
                                                     blueCardScope.launch {
                                                         val pdf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                                             com.geist.commandcenter.pdf.GeistPdfExporter.exportScoutBlueCardSummaryPdf(
@@ -1772,6 +1908,7 @@ fun WeeklyRhythmScreen(
                                                                 progress = sp,
                                                                 sessions = state.mbSessions,
                                                                 datedReqMap = datedMap,
+                                                                completedDateIso = effCompleted,
                                                             )
                                                         }
                                                         com.geist.commandcenter.pdf.GeistPdfExporter.sharePdfFile(
@@ -1809,6 +1946,13 @@ fun WeeklyRhythmScreen(
                                     modifier = Modifier.weight(0.8f),
                                 )
                             }
+                            DatePickerPill(
+                                label = "Completed Date (Optional — leave blank if still counseling)",
+                                dateIso = newScoutCompletedDate,
+                                onDateSelected = { newScoutCompletedDate = it },
+                                allowClear = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1822,9 +1966,16 @@ fun WeeklyRhythmScreen(
                                 ExpressivePrimaryButton(
                                     text = "Track",
                                     onClick = {
-                                        viewModel.addScoutProgress(badge.id, newScoutName, newScoutTroop, newScoutNotes)
+                                        viewModel.addScoutProgress(
+                                            badgeId = badge.id,
+                                            scoutName = newScoutName,
+                                            troop = newScoutTroop,
+                                            notes = newScoutNotes,
+                                            completedDateIso = newScoutCompletedDate,
+                                        )
                                         newScoutName = ""
                                         newScoutNotes = ""
+                                        newScoutCompletedDate = ""
                                     },
                                 )
                             }
@@ -2211,6 +2362,132 @@ fun WeeklyRhythmScreen(
                 )
             }
         }
+    }
+
+    editingCounseledScout?.let { sp ->
+        val badgeObj = badgeMap[sp.badgeId]
+        val existingDate = counselorCompletedDates[sp.id].orEmpty()
+        var nameDraft by remember(sp) { mutableStateOf(sp.scoutName) }
+        var troopDraft by remember(sp) { mutableStateOf(sp.troop) }
+        var statusDraft by remember(sp) { mutableStateOf(sp.status) }
+        var dateDraft by remember(sp, existingDate) { mutableStateOf(existingDate) }
+        var notesDraft by remember(sp) { mutableStateOf(sp.notes) }
+        var stampAllReqs by remember(sp) { mutableStateOf(false) }
+
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editingCounseledScout = null },
+            title = {
+                Text(
+                    "Edit Scout & Completion Date · ${badgeObj?.name ?: sp.badgeId}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ModernTextField(
+                            value = nameDraft,
+                            onValueChange = { nameDraft = it },
+                            label = "Scout Name",
+                            modifier = Modifier.weight(1.2f),
+                        )
+                        ModernTextField(
+                            value = troopDraft,
+                            onValueChange = { troopDraft = it },
+                            label = "Troop / Unit",
+                            modifier = Modifier.weight(0.8f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("Counseling", "Prereqs In Progress", "Blue Card Ready", "Completed").forEach { st ->
+                            FilterChip(
+                                selected = statusDraft == st,
+                                onClick = {
+                                    statusDraft = st
+                                    if (st == "Completed" && dateDraft.isBlank()) {
+                                        dateDraft = todayIso
+                                    }
+                                },
+                                label = { Text(st) },
+                            )
+                        }
+                    }
+                    DatePickerPill(
+                        label = "Calendar: Date Completed Badge with Scout",
+                        dateIso = dateDraft,
+                        onDateSelected = {
+                            dateDraft = it
+                            if (it.isNotBlank()) statusDraft = "Completed"
+                        },
+                        allowClear = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ModernTextField(
+                        value = dateDraft,
+                        onValueChange = {
+                            dateDraft = it
+                            if (it.trim().length == 10) statusDraft = "Completed"
+                        },
+                        label = "Or Type Exact Completed Date (YYYY-MM-DD)",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (dateDraft.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { stampAllReqs = !stampAllReqs },
+                        ) {
+                            Checkbox(checked = stampAllReqs, onCheckedChange = { stampAllReqs = it })
+                            Text(
+                                "Also stamp all ${badgeObj?.name ?: "badge"} requirements with ${dateDraft.trim()}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    ModernTextField(
+                        value = notesDraft,
+                        onValueChange = { notesDraft = it },
+                        label = "Counselor / Blue Card Notes",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateScoutProgressDetails(
+                            progress = sp,
+                            scoutName = nameDraft,
+                            troop = troopDraft,
+                            status = statusDraft,
+                            notes = notesDraft,
+                            completedDateIso = dateDraft,
+                        )
+                        if (stampAllReqs && dateDraft.isNotBlank()) {
+                            val stampedJson = com.geist.commandcenter.data.MeritBadgeRequirementCatalog.stampAllReqsWithDate(
+                                rawJson = state.settings["mbReqSignoffsJson"],
+                                scoutProgressId = sp.id,
+                                badgeId = sp.badgeId,
+                                dateIso = dateDraft.trim(),
+                            )
+                            viewModel.saveSetting("mbReqSignoffsJson", stampedJson)
+                        }
+                        editingCounseledScout = null
+                    }
+                ) {
+                    Text("Save Scout & Date")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingCounseledScout = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 
