@@ -154,7 +154,7 @@ object EaglePalmSimulatorEngine {
 
 // ============================================================================
 // 2. ORDER OF THE ARROW (OA) & NATIONAL OUTDOOR AWARDS (NOA) TRACKER
-//    Witauchsoman Lodge #44 · Hawk Mountain Council #528
+//    Kittatinny Lodge #5 · Hawk Mountain Council #528
 // ============================================================================
 
 data class NoaSegmentProgress(
@@ -186,8 +186,17 @@ data class OaAndNoaEligibilityReport(
 )
 
 object OaAndNationalOutdoorEligibilityEngine {
-    const val DEFAULT_LODGE_LABEL = "Witauchsoman Lodge #44 · Hawk Mountain Council #528"
+    const val DEFAULT_LODGE_LABEL = "Kittatinny Lodge #5 · Hawk Mountain Council #528"
     private val FIRST_CLASS_PLUS_IDS = setOf("first-class", "star", "life", "eagle")
+
+    fun normalizeLodgeName(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.isBlank() || trimmed.contains("Witauchsoman", ignoreCase = true)) {
+            DEFAULT_LODGE_LABEL
+        } else {
+            trimmed
+        }
+    }
 
     fun evaluate(
         profile: ScoutbookYouthProfile,
@@ -222,7 +231,7 @@ object OaAndNationalOutdoorEligibilityEngine {
         val oaRemaining = (15 - qualifyingOaNights).coerceAtLeast(0)
         val oaEligible = isFirstClassPlus && hasLongTerm5Night && qualifyingOaNights >= 15
 
-        val lodge = profile.oaLodgeName.ifBlank { DEFAULT_LODGE_LABEL }
+        val lodge = normalizeLodgeName(profile.oaLodgeName)
         val oaStatus = profile.oaStatus.ifBlank { "Not Yet Elected" }
         val oaSummary = when {
             profile.oaStatus in setOf("Ordeal", "Brotherhood", "Vigil", "Candidate") ->

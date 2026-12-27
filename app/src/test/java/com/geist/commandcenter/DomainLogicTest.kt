@@ -2845,8 +2845,9 @@ class DomainLogicTest {
         assertEquals(0, palmSim36.bronzePins)
         assertTrue(palmSim36.pinWearingLabel.contains("1 Silver Palm"))
 
-        // 2. Witauchsoman Lodge #44 OA & National Outdoor Awards Tracker
+        // 2. Kittatinny Lodge #5 OA & National Outdoor Awards Tracker
         val oaNoa = com.geist.commandcenter.data.OaAndNationalOutdoorEligibilityEngine.evaluate(baseProfile, "2026-12-26")
+        assertEquals("Kittatinny Lodge #5 · Hawk Mountain Council #528", oaNoa.lodgeLabel)
         assertTrue(oaNoa.isFirstClassOrHigher)
         assertTrue(oaNoa.hasLongTerm5NightCamp2Yr)
         assertEquals(5, oaNoa.longTermCountedNights2Yr)

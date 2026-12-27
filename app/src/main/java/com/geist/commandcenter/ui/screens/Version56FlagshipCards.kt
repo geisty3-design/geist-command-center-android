@@ -287,7 +287,7 @@ fun EaglePalmSimulatorCard(
 }
 
 // ============================================================================
-// 2. SCOUTING -> KIDS: WITAUCHSOMAN LODGE #44 OA & NATIONAL OUTDOOR AWARDS CARD
+// 2. SCOUTING -> KIDS: KITTATINNY LODGE #5 OA & NATIONAL OUTDOOR AWARDS CARD
 // ============================================================================
 
 @Composable
@@ -314,7 +314,7 @@ fun OaAndNationalOutdoorAwardsCard(
 
     CollapsibleBentoCard(
         title = "${report.scoutName} · OA & National Outdoor Awards",
-        subtitle = "Witauchsoman Lodge #44 2-year 15-night rule + NOA Camping, Hiking & Conservation",
+        subtitle = "Kittatinny Lodge #5 2-year 15-night rule + NOA Camping, Hiking & Conservation",
         badgeText = badgeSummary,
         initiallyExpanded = false,
     ) {
@@ -362,7 +362,7 @@ fun OaAndNationalOutdoorAwardsCard(
                         onClick = {
                             val updated = profile.copy(
                                 oaStatus = code,
-                                oaLodgeName = profile.oaLodgeName.ifBlank { OaAndNationalOutdoorEligibilityEngine.DEFAULT_LODGE_LABEL },
+                                oaLodgeName = OaAndNationalOutdoorEligibilityEngine.normalizeLodgeName(profile.oaLodgeName),
                             )
                             viewModel.saveSetting(profileKey, ScoutbookPlusYouthEngine.encodeProfileJson(updated))
                         },

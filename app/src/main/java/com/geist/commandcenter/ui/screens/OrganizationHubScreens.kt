@@ -386,7 +386,7 @@ private fun KidsScoutingSubScreen(
             )
         }
 
-        // v5.6.0 (Wave 4): Eagle Palm Simulator, Witauchsoman #44 OA & NOA Tracker, and Seasonal Court of Honor Summary
+        // v5.6.1 (Wave 4): Eagle Palm Simulator, Kittatinny #5 OA & NOA Tracker, and Seasonal Court of Honor Summary
         item {
             EaglePalmSimulatorCard(
                 state = state,
