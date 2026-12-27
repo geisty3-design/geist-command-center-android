@@ -450,6 +450,11 @@ private fun KidsScoutingSubScreen(
                             selectedKid = selectedKid,
                         )
 
+                        CampoutDutyAndGrubPlannerCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
                         CampoutFamilyPackingLoadoutCard(
                             state = state,
                             viewModel = viewModel,

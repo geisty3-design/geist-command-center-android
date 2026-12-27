@@ -451,6 +451,20 @@ fun ClinicCommuteScreen(
                     defaultClinicId = selectedClinic?.id ?: "lancaster",
                 )
             }
+            item {
+                ClinicArrivalAndScrubsVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
+            item {
+                ClinicProcedureTallyCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
         }
 
         if (showWorkShifts && shiftsSubView == "schedule") {
@@ -1589,6 +1603,13 @@ fun ClinicCommuteScreen(
 
             item {
                 PaInspectionAndMilestonePaceCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            item {
+                DualKiaSeasonalLifecycleCard(
                     state = state,
                     viewModel = viewModel,
                 )

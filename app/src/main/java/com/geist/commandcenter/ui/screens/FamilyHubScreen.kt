@@ -163,6 +163,12 @@ fun FamilyHubScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                HouseholdBillsAndAutopayCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (familySection == "checklists") {
@@ -393,6 +399,12 @@ fun FamilyHubScreen(
         }
 
         if (familySection == "sports") {
+            item {
+                YouthGearAndUniformReadinessCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 AwayGameFieldDirectoryCard(
                     state = state,

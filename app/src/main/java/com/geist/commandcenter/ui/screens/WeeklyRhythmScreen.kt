@@ -1545,6 +1545,12 @@ fun WeeklyRhythmScreen(
                     )
                 }
                 item {
+                    HouseholdBillsAndAutopayCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
                     MorningBriefingWeatherAndVoiceCard(
                         state = state,
                         viewModel = viewModel,
@@ -1912,6 +1918,12 @@ fun WeeklyRhythmScreen(
             }
             item {
                 FrontierUnitHealthRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                CampoutDutyAndGrubPlannerCard(
                     state = state,
                     viewModel = viewModel,
                 )

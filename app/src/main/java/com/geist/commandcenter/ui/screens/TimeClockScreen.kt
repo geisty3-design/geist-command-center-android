@@ -826,6 +826,18 @@ fun TimeClockScreen(
                         viewModel = viewModel,
                     )
 
+                    ClinicArrivalAndScrubsVaultCard(
+                        state = state,
+                        viewModel = viewModel,
+                        defaultClinicId = focusClinicId,
+                    )
+
+                    ClinicProcedureTallyCard(
+                        state = state,
+                        viewModel = viewModel,
+                        defaultClinicId = focusClinicId,
+                    )
+
                     val (sStart, sEnd) = when (summaryScope) {
                         "week" -> mondayThisWeek.toString() to sundayThisWeek.toString()
                         "pay14" -> pay14Start.toString() to todayIso

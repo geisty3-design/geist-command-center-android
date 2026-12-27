@@ -2976,7 +2976,102 @@ class DomainLogicTest {
         assertTrue(oaReport.isOaElectionEligible)
         assertTrue(oaReport.lodgeLabel.contains("Kittatinny Lodge #5"))
     }
+
+    @Test
+    fun version57Wave5AllSixFlagshipEnginesWork() {
+        // 1. Clinic Arrival, Scrubs & Access Vault round-trip + preset lookup
+        val updatedVaultJson = com.geist.commandcenter.data.ClinicArrivalAndScrubsVaultEngine.upsertEntry(
+            rawJson = null,
+            updated = com.geist.commandcenter.data.ClinicArrivalVaultEntry(
+                clinicId = "lancaster",
+                scrubRule = "Navy Derm Scrubs + Jacket",
+                doorEntryNote = "Side keypad #2",
+                parkingNote = "North staff row",
+            ),
+        )
+        val parsedVault = com.geist.commandcenter.data.ClinicArrivalAndScrubsVaultEngine.parseVault(updatedVaultJson)
+        assertEquals("Side keypad #2", parsedVault["lancaster"]?.doorEntryNote)
+        assertTrue(parsedVault["exeter"]!!.parkingNote.contains("home cluster"))
+
+        // 2. Zero-PHI Procedure & Specimen Tally +/- & exact override + annual rollup
+        var tallies = com.geist.commandcenter.data.ClinicProcedureTallyEngine.adjustCategory(
+            records = emptyList(),
+            dateIso = "2026-12-27",
+            clinicId = "lancaster",
+            category = "biopsies",
+            delta = 7,
+        )
+        tallies = com.geist.commandcenter.data.ClinicProcedureTallyEngine.adjustCategory(
+            records = tallies,
+            dateIso = "2026-12-27",
+            clinicId = "lancaster",
+            category = "cryo",
+            delta = 11,
+        )
+        tallies = com.geist.commandcenter.data.ClinicProcedureTallyEngine.adjustCategory(
+            records = tallies,
+            dateIso = "2026-12-27",
+            clinicId = "lancaster",
+            category = "jars",
+            delta = 0,
+            exactOverride = 7,
+        )
+        val roundTrippedTallies = com.geist.commandcenter.data.ClinicProcedureTallyEngine.parseRecords(
+            com.geist.commandcenter.data.ClinicProcedureTallyEngine.encodeRecords(tallies)
+        )
+        val rollup = com.geist.commandcenter.data.ClinicProcedureTallyEngine.summarize(roundTrippedTallies, "2026-12-27")
+        assertEquals(18, rollup.todayAssists)
+        assertEquals(7, rollup.todayJarsVerified)
+        assertEquals(1, rollup.distinctClinicsSupportedYtd)
+
+        // 3. Dual-Kia Seasonal & Wear-Part Lifecycle (PA 2/32" fail vs healthy + battery age)
+        var kiaState = com.geist.commandcenter.data.DualKiaSeasonalLifecycleEngine.defaultState("kia-2023", 42_000)
+            .copy(treadDepth32nds = 2, batteryInstalledYm = "2022-10")
+        kiaState = com.geist.commandcenter.data.DualKiaSeasonalLifecycleEngine.toggleChecklistItem(kiaState, "scraper_brush")
+        val kiaRoundTripped = com.geist.commandcenter.data.DualKiaSeasonalLifecycleEngine.parseState(
+            com.geist.commandcenter.data.DualKiaSeasonalLifecycleEngine.encodeState(kiaState),
+            "kia-2023",
+            42_000,
+        )
+        val kiaReport = com.geist.commandcenter.data.DualKiaSeasonalLifecycleEngine.audit(kiaRoundTripped, 42_000, "2026-12-27")
+        assertEquals("PA_FAIL_RISK", kiaReport.treadStatusBadge)
+        assertEquals("REPLACE_SOON", kiaReport.batteryStatusBadge)
+        assertEquals(3, kiaReport.winterDoneCount)
+
+        // 4. Campout Duty Roster & Patrol Grub Planner per-Scout fee & grocery toggle
+        var grubPlan = com.geist.commandcenter.data.CampoutDutyAndGrubPlannerEngine.parsePlans(null).first()
+            .copy(headcount = 10, totalGrubBudgetUsd = 145.0)
+        assertEquals(14.50, grubPlan.perScoutFeeUsd, 0.01)
+        grubPlan = com.geist.commandcenter.data.CampoutDutyAndGrubPlannerEngine.addGroceryItem(grubPlan, "Dutch oven liners")
+        grubPlan = com.geist.commandcenter.data.CampoutDutyAndGrubPlannerEngine.toggleGroceryBought(grubPlan, "Dutch oven liners")
+        val parsedGrub = com.geist.commandcenter.data.CampoutDutyAndGrubPlannerEngine.parsePlans(
+            com.geist.commandcenter.data.CampoutDutyAndGrubPlannerEngine.encodePlans(listOf(grubPlan))
+        ).single()
+        assertTrue("Dutch oven liners" in parsedGrub.packedSet())
+
+        // 5. Aubree & Chase Youth Gear Bag & Uniform Readiness
+        val defaultLockers = com.geist.commandcenter.data.YouthGearAndUniformReadinessEngine.parseLockers(null)
+        assertEquals(4, defaultLockers.size)
+        val packedBand = com.geist.commandcenter.data.YouthGearAndUniformReadinessEngine.packAllOrReset(
+            defaultLockers.first { it.id == "aubree-band" },
+            packAll = true,
+        )
+        assertTrue(packedBand.isReadyToRoll)
+
+        // 6. Household Recurring Bills & Auto-Pay Digest
+        var bills = com.geist.commandcenter.data.HouseholdBillsAndAutopayEngine.parseBills(null)
+        bills = com.geist.commandcenter.data.HouseholdBillsAndAutopayEngine.togglePaidForMonth(bills, "bill-state-farm", "2026-12")
+        bills = com.geist.commandcenter.data.HouseholdBillsAndAutopayEngine.adjustBillAmount(bills, "bill-activities", 10.0)
+        val parsedBills = com.geist.commandcenter.data.HouseholdBillsAndAutopayEngine.parseBills(
+            com.geist.commandcenter.data.HouseholdBillsAndAutopayEngine.encodeBills(bills)
+        )
+        val digest = com.geist.commandcenter.data.HouseholdBillsAndAutopayEngine.evaluateDigest(parsedBills, "2026-12-27")
+        assertEquals(580.0, digest.totalMonthlyUsd, 0.01)
+        assertEquals(185.0, digest.paidThisMonthUsd, 0.01)
+        assertEquals(395.0, digest.remainingThisMonthUsd, 0.01)
+    }
 }
+
 
 
 

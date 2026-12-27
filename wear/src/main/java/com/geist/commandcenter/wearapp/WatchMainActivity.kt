@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v5.6.2)",
+                    text = "Geist Watch Companion (v5.7.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -936,6 +936,122 @@ private fun WatchTimeClockDeck(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+        }
+
+        // v5.7.0 (Wave 5): Zero-PHI Wrist Procedure & Verified Path Jar Counter
+        item {
+            val prefs = remember(context) {
+                context.getSharedPreferences("geist_watch_v57_tally", android.content.Context.MODE_PRIVATE)
+            }
+            val todayKey = remember { java.time.LocalDate.now().toString() }
+            var showWristTally by remember { mutableStateOf(false) }
+            var biopsies by remember(todayKey) { mutableStateOf(prefs.getInt("${todayKey}_bx", 0)) }
+            var cryo by remember(todayKey) { mutableStateOf(prefs.getInt("${todayKey}_cr", 0)) }
+            var jars by remember(todayKey) { mutableStateOf(prefs.getInt("${todayKey}_jr", 0)) }
+            var beamStatus by remember { mutableStateOf("") }
+
+            fun persistCounts(nb: Int, nc: Int, nj: Int) {
+                biopsies = nb.coerceAtLeast(0)
+                cryo = nc.coerceAtLeast(0)
+                jars = nj.coerceAtLeast(0)
+                prefs.edit()
+                    .putInt("${todayKey}_bx", biopsies)
+                    .putInt("${todayKey}_cr", cryo)
+                    .putInt("${todayKey}_jr", jars)
+                    .apply()
+            }
+
+            WatchCard(bgColor = WatchSlateSurface) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showWristTally = !showWristTally },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "🩺 Tally · Bx $biopsies · Cr $cryo · Jar $jars",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGoldSoft,
+                    )
+                    Text(
+                        text = if (showWristTally) "▴" else "▾",
+                        fontSize = 11.sp,
+                        color = WatchTextMuted,
+                    )
+                }
+
+                if (showWristTally) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        WatchScoreChip(
+                            label = "+Bx ($biopsies)",
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                persistCounts(biopsies + 1, cryo, jars)
+                            },
+                        )
+                        WatchScoreChip(
+                            label = "+Cryo ($cryo)",
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                persistCounts(biopsies, cryo + 1, jars)
+                            },
+                        )
+                        WatchScoreChip(
+                            label = "+Jar ✓ ($jars)",
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                persistCounts(biopsies, cryo, jars + 1)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        WatchScoreChip(
+                            label = "Reset",
+                            bg = WatchBlack,
+                            modifier = Modifier.weight(0.8f),
+                            onClick = { persistCounts(0, 0, 0) },
+                        )
+                        WatchScoreChip(
+                            label = "Beam Tally",
+                            bg = WatchGold,
+                            textColor = WatchInkDark,
+                            modifier = Modifier.weight(1.2f),
+                            onClick = {
+                                val note = "clinic $activeClinicName tally ($todayKey): $biopsies biopsies, $cryo LN2 cryo, $jars verified path jars"
+                                WatchLocalStore.beamWristBrainDumpToPhone(context, note) { msg ->
+                                    beamStatus = msg
+                                }
+                            },
+                        )
+                    }
+                    if (beamStatus.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = beamStatus,
+                            fontSize = 9.sp,
+                            color = WatchEmerald,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
