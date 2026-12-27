@@ -51,6 +51,9 @@ object CoCaptainCloudRoomEngine {
         "v54TellDannyQueue",
         "v55KidsDuesLedger",
         "v55PaydayAnchorIso",
+        "v56CohLastDateIso",
+        "v56EaglePalmExtra_aubree",
+        "v56EaglePalmExtra_chase",
     )
 }
 

@@ -386,6 +386,30 @@ private fun KidsScoutingSubScreen(
             )
         }
 
+        // v5.6.0 (Wave 4): Eagle Palm Simulator, Witauchsoman #44 OA & NOA Tracker, and Seasonal Court of Honor Summary
+        item {
+            EaglePalmSimulatorCard(
+                state = state,
+                viewModel = viewModel,
+                selectedKid = selectedKid,
+            )
+        }
+
+        item {
+            OaAndNationalOutdoorAwardsCard(
+                state = state,
+                viewModel = viewModel,
+                selectedKid = selectedKid,
+            )
+        }
+
+        item {
+            CourtOfHonorRecognitionCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         if (selectedKid == "chase") {
             item {
                 ChaseScoutingRankBoardCard(

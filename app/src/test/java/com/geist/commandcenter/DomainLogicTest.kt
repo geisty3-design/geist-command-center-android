@@ -2753,7 +2753,176 @@ class DomainLogicTest {
         assertTrue(markers.any { it.kind == "KIDS_DUES" })
         assertTrue(markers.any { it.kind == "STATE_FARM" && it.dateIso == "2027-02-28" })
     }
+
+    @Test
+    fun version56Wave4AllSixScoutingEnginesWork() {
+        val baseProfile = com.geist.commandcenter.data.ScoutbookYouthProfile(
+            scoutKey = "aubree",
+            displayName = "Aubree",
+            ranks = listOf(
+                com.geist.commandcenter.data.YouthRankRecord("first-class", "AWARDED", earnedDateIso = "2025-05-10", awardedDateIso = "2025-06-01"),
+                com.geist.commandcenter.data.YouthRankRecord("star", "AWARDED", earnedDateIso = "2025-11-12", awardedDateIso = "2025-12-05"),
+                com.geist.commandcenter.data.YouthRankRecord("life", "EARNED", earnedDateIso = "2026-11-20", awardedDateIso = ""),
+            ),
+            meritBadges = (1..24).map { idx ->
+                val isEagle = idx <= 12
+                val name = when (idx) {
+                    1 -> "Camping"
+                    2 -> "Hiking"
+                    3 -> "Environmental Science"
+                    else -> "Badge $idx"
+                }
+                val id = name.lowercase().replace(" ", "-")
+                com.geist.commandcenter.data.YouthMeritBadgeRecord(
+                    id = "mb-$idx",
+                    badgeId = id,
+                    badgeName = name,
+                    isEagleRequired = isEagle,
+                    status = "COMPLETED",
+                    completedDateIso = "2026-10-15",
+                    awardedDateIso = if (idx <= 20) "2026-10-30" else "",
+                )
+            } + listOf(
+                com.geist.commandcenter.data.YouthMeritBadgeRecord(
+                    id = "mb-ip-1",
+                    badgeId = "astronomy",
+                    badgeName = "Astronomy",
+                    isEagleRequired = false,
+                    status = "IN_PROGRESS",
+                ),
+                com.geist.commandcenter.data.YouthMeritBadgeRecord(
+                    id = "mb-ip-2",
+                    badgeId = "geocaching",
+                    badgeName = "Geocaching",
+                    isEagleRequired = false,
+                    status = "IN_PROGRESS",
+                ),
+            ),
+            campingTrips = listOf(
+                com.geist.commandcenter.data.YouthCampingTripRecord(
+                    id = "c-summer",
+                    tripName = "Hawk Mountain Summer Camp",
+                    startDateIso = "2026-07-12",
+                    tentNights = 6,
+                    isLongTermSummerCamp = true,
+                ),
+                com.geist.commandcenter.data.YouthCampingTripRecord(
+                    id = "c-short-recent",
+                    tripName = "Weekend Troop Campouts",
+                    startDateIso = "2026-09-18",
+                    tentNights = 11,
+                    isLongTermSummerCamp = false,
+                ),
+                com.geist.commandcenter.data.YouthCampingTripRecord(
+                    id = "c-older",
+                    tripName = "2024 Fall Camporees",
+                    startDateIso = "2024-10-05",
+                    tentNights = 10,
+                    isLongTermSummerCamp = false,
+                ),
+            ),
+            hikes = listOf(
+                com.geist.commandcenter.data.YouthHikingRecord("h1", "Blue Mountain & Pinnacle", "PA", "2026-10-04", 104.5)
+            ),
+            serviceProjects = listOf(
+                com.geist.commandcenter.data.YouthServiceRecord("s1", "French Creek Trail CITO", "DCNR", "2026-11-01", 26.0, isConservation = true)
+            ),
+            awards = listOf(
+                com.geist.commandcenter.data.YouthSpecialAwardRecord("aw1", "Totin' Chip", "Outdoor", earnedDateIso = "2026-11-15", awardedDateIso = "")
+            ),
+        )
+
+        // 1. Eagle Palm Simulator: 24 completed + 12 simulated = 36 badges -> 3 Palms -> 1 Silver Palm!
+        val palmActual = com.geist.commandcenter.data.EaglePalmSimulatorEngine.simulate(baseProfile, whatIfExtraBadges = 0, today = LocalDate.of(2026, 12, 26))
+        assertEquals(24, palmActual.actualCompletedBadges)
+        assertEquals(0, palmActual.palmsEarnedCount)
+        assertEquals(2, palmActual.badgesNeededForNextPalm) // 26 - 24 = 2
+        val palmSim36 = com.geist.commandcenter.data.EaglePalmSimulatorEngine.simulate(baseProfile, whatIfExtraBadges = 12, today = LocalDate.of(2026, 12, 26))
+        assertEquals(36, palmSim36.simulatedTotalBadges)
+        assertEquals(3, palmSim36.palmsEarnedCount)
+        assertEquals(1, palmSim36.silverPins)
+        assertEquals(0, palmSim36.goldPins)
+        assertEquals(0, palmSim36.bronzePins)
+        assertTrue(palmSim36.pinWearingLabel.contains("1 Silver Palm"))
+
+        // 2. Witauchsoman Lodge #44 OA & National Outdoor Awards Tracker
+        val oaNoa = com.geist.commandcenter.data.OaAndNationalOutdoorEligibilityEngine.evaluate(baseProfile, "2026-12-26")
+        assertTrue(oaNoa.isFirstClassOrHigher)
+        assertTrue(oaNoa.hasLongTerm5NightCamp2Yr)
+        assertEquals(5, oaNoa.longTermCountedNights2Yr)
+        assertEquals(11, oaNoa.shortTermTentNights2Yr)
+        assertEquals(16, oaNoa.totalQualifyingOaNights2Yr)
+        assertTrue(oaNoa.isOaElectionEligible)
+        assertEquals(3, oaNoa.noaSegments.count { it.isSegmentEarned }) // 27 camping nights, 104.5 hike mi, 26.0 conservation hrs!
+
+        // 3. Multi-Scout Midway / Troop Workshop Mode round-trip & YPT summary
+        var roster = com.geist.commandcenter.data.MultiScoutWorkshopRoster(
+            id = "ws-1",
+            workshopTitle = "Frontier Merit Badge Midway",
+            badgeId = "first-aid",
+            badgeName = "First Aid",
+            dateIso = "2026-12-26",
+            location = "Birdsboro Community Center",
+            twoDeepAdultPartner = "SM Dan K.",
+            reqColumnsPipe = "Req 1||Req 2||Req 5a",
+            scouts = listOf(
+                com.geist.commandcenter.data.WorkshopScoutEntry("s-a", "Liam T.", "Troop 595", "Req 1||Req 2"),
+                com.geist.commandcenter.data.WorkshopScoutEntry("s-b", "Noah R.", "Troop 595", "Req 1||Req 2||Req 5a"),
+            ),
+        )
+        roster = com.geist.commandcenter.data.MultiScoutWorkshopEngine.toggleScoutRequirement(roster, "s-a", "Req 5a")
+        val encodedWs = com.geist.commandcenter.data.MultiScoutWorkshopEngine.encodeRosters(listOf(roster))
+        val parsedWs = com.geist.commandcenter.data.MultiScoutWorkshopEngine.parseRosters(encodedWs).single()
+        assertEquals(2, parsedWs.scouts.size)
+        val yptSummary = com.geist.commandcenter.data.MultiScoutWorkshopEngine.buildAdvancementChairSummary(parsedWs)
+        assertTrue(yptSummary.contains("COMPLETED BLUE CARDS (2)"))
+        val batchCsv = com.geist.commandcenter.data.MultiScoutWorkshopEngine.buildScoutbookBatchCsv(parsedWs)
+        assertTrue(batchCsv.contains("\"Liam T.\""))
+
+        // 4. Per-Badge Counselor Teaching Notes & Berks County Examples (all 18 badges preloaded)
+        assertEquals(18, com.geist.commandcenter.data.BadgeCounselorTeachingNotesEngine.BERKS_GUIDES_18.size)
+        val truckGuide = com.geist.commandcenter.data.BadgeCounselorTeachingNotesEngine.guideForBadge("truck-transportation")
+        assertTrue(truckGuide.berksLocalExample.contains("I-78"))
+        val customNotesJson = com.geist.commandcenter.data.BadgeCounselorTeachingNotesEngine.encodeCustomNotes(
+            mapOf("first-aid" to com.geist.commandcenter.data.CustomBadgeTeachingNote("first-aid", "Bring SAM splints", "Trauma kit", "French Creek"))
+        )
+        assertEquals("French Creek", com.geist.commandcenter.data.BadgeCounselorTeachingNotesEngine.parseCustomNotes(customNotesJson)["first-aid"]?.favoriteLocalSpot)
+
+        // 5. Frontier Assigned Units Key-3 Directory & Charter Renewal Checklist
+        var unit = com.geist.commandcenter.data.FrontierUnitKey3Record(
+            id = "u-1",
+            unitName = "Troop 595",
+            charteredOrg = "Birdsboro Civic Assoc",
+            charterRenewalYm = "2027-01",
+            unitLeaderName = "Sam M.",
+            unitLeaderEmail = "sm@example.org",
+            committeeChairName = "Pat C.",
+            committeeChairEmail = "cc@example.org",
+            corName = "Jordan R.",
+            corEmail = "cor@example.org",
+        )
+        unit = com.geist.commandcenter.data.FrontierKey3AndRecharterEngine.toggleChecklistStep(unit, "ypt_current")
+        val parsedUnit = com.geist.commandcenter.data.FrontierKey3AndRecharterEngine.parseUnits(
+            com.geist.commandcenter.data.FrontierKey3AndRecharterEngine.encodeUnits(listOf(unit))
+        ).single()
+        val unitAudit = com.geist.commandcenter.data.FrontierKey3AndRecharterEngine.auditUnit(parsedUnit, "2026-12-26")
+        assertEquals("DUE_SOON", unitAudit.statusBadge)
+        assertEquals(1, unitAudit.completedCount)
+        assertTrue(unitAudit.key3GroupEmailsCsv.contains("sm@example.org,cc@example.org,cor@example.org"))
+
+        // 6. Seasonal Court of Honor Recognition Summary & 1-Tap Mark Awarded
+        val cohBefore = com.geist.commandcenter.data.CourtOfHonorRecognitionEngine.buildReport(listOf(baseProfile))
+        // Life rank + 4 un-awarded MBs (21..24) + 1 Totin' Chip = 6 pending items!
+        assertEquals(6, cohBefore.pendingToPresent.size)
+        assertEquals(1, cohBefore.rankPatchCount)
+        assertEquals(4, cohBefore.greenBorderElectiveMbCount)
+        assertEquals(1, cohBefore.specialAwardCount)
+        val awardedProfile = com.geist.commandcenter.data.CourtOfHonorRecognitionEngine.markAllPendingAsAwarded(baseProfile, "2026-12-26")
+        val cohAfter = com.geist.commandcenter.data.CourtOfHonorRecognitionEngine.buildReport(listOf(awardedProfile))
+        assertEquals(0, cohAfter.pendingToPresent.size)
+    }
 }
+
 
 
 

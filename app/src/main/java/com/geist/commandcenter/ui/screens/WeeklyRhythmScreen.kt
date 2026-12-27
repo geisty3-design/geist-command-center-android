@@ -1839,6 +1839,22 @@ fun WeeklyRhythmScreen(
         item {
             TabletopCounselingVisualAidsCard()
         }
+
+        // v5.6.0 (Wave 4): Multi-Scout Midway / Troop Workshop Mode & Per-Badge Berks County Teaching Notes
+        item {
+            MultiScoutWorkshopModeCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
+            BadgeCounselorTeachingNotesCard(
+                state = state,
+                viewModel = viewModel,
+                initialBadgeId = activeBadge?.id ?: "first-aid",
+            )
+        }
         }
 
         if (isScoutingFrontier) {
@@ -1861,6 +1877,14 @@ fun WeeklyRhythmScreen(
             // Wave 6: Frontier District Unit Health Pulse Radar (Commissioner Tools Upgrade)
             item {
                 FrontierUnitHealthRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            // v5.6.0 (Wave 4): Assigned Units Key-3 Directory & 5-Step Annual Charter Renewal Checklist
+            item {
+                FrontierKey3AndCharterRenewalCard(
                     state = state,
                     viewModel = viewModel,
                 )
