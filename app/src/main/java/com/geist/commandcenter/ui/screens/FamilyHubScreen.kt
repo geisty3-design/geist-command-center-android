@@ -409,6 +409,13 @@ fun FamilyHubScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                MarchingBandAndFamilySizeVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultTab = "sizes",
+                )
+            }
         }
 
         if (familySection == "sports") {
@@ -422,6 +429,13 @@ fun FamilyHubScreen(
                 YouthSeasonHighlightAndStatsCard(
                     state = state,
                     viewModel = viewModel,
+                )
+            }
+            item {
+                MarchingBandAndFamilySizeVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultTab = "band",
                 )
             }
             item {

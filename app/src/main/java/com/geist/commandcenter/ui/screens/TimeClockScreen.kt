@@ -854,6 +854,11 @@ fun TimeClockScreen(
                         viewModel = viewModel,
                     )
 
+                    ZeroPhiMohsAndSurgicalStageCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+
                     val (sStart, sEnd) = when (summaryScope) {
                         "week" -> mondayThisWeek.toString() to sundayThisWeek.toString()
                         "pay14" -> pay14Start.toString() to todayIso

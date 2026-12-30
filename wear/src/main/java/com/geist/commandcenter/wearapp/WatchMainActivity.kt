@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v5.9.0)",
+                    text = "Geist Watch Companion (v6.0.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1489,15 +1489,32 @@ private fun WatchBriefingDeck(
             }
         }
 
-        // v5.9.0 (Wave 7): Wrist Optimal Bedtime & Wake-Up Planner for Next Office Location
+        // v5.9.0 / v6.0.0 (Wave 7 + Wave 8): Wrist Optimal Bedtime, Live Wind-Down Countdown & 4-Item Night Prep
         item {
             val prefsStore = remember(context) {
                 context.getSharedPreferences("geist_watch_v59_sleep", android.content.Context.MODE_PRIVATE)
             }
+            val todayKey = remember { java.time.LocalDate.now().toString() }
             var sleepHrs by remember {
                 mutableStateOf(prefsStore.getFloat("sleep_hrs", 7.5f).toDouble())
             }
             var expandedSleep by remember { mutableStateOf(false) }
+
+            val savedPrepDay = remember { prefsStore.getString("prep_day", "").orEmpty() }
+            var prepMask by remember {
+                mutableStateOf(if (savedPrepDay == todayKey) prefsStore.getInt("prep_mask", 0) else 0)
+            }
+
+            fun togglePrepBit(bit: Int) {
+                val next = prepMask xor (1 shl bit)
+                prepMask = next
+                prefsStore.edit()
+                    .putString("prep_day", todayKey)
+                    .putInt("prep_mask", next)
+                    .apply()
+            }
+
+            val prepCount = Integer.bitCount(prepMask and 0x0F)
 
             val fmt24 = remember { DateTimeFormatter.ofPattern("HH:mm") }
             val fmt12 = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.US) }
@@ -1512,6 +1529,15 @@ private fun WatchBriefingDeck(
                 wakeLocal.minusMinutes(((sleepHrs * 60.0).toLong() + 15L))
             }
             val windDownLocal = remember(bedLocal) { bedLocal.minusMinutes(30L) }
+
+            val nowMin = remember { LocalTime.now().let { it.hour * 60 + it.minute } }
+            val bedMin = bedLocal.hour * 60 + bedLocal.minute
+            val minsUntilBed = ((bedMin - nowMin) + 1440) % 1440
+            val countdownLabel = when {
+                minsUntilBed == 0 || minsUntilBed > 1200 -> "Lights-out window active"
+                minsUntilBed <= 30 -> "Wind-down active · Bed in ${minsUntilBed}m"
+                else -> "Lights out in ${minsUntilBed / 60}h ${minsUntilBed % 60}m"
+            }
 
             WatchCard(bgColor = WatchForestElevated) {
                 Row(
@@ -1540,6 +1566,11 @@ private fun WatchBriefingDeck(
                             fontWeight = FontWeight.ExtraBold,
                             color = WatchTextPrimary,
                         )
+                        Text(
+                            text = "$countdownLabel · Prep $prepCount/4",
+                            fontSize = 10.sp,
+                            color = if (prepCount == 4) WatchEmerald else WatchTextMuted,
+                        )
                     }
                     Text(
                         text = if (expandedSleep) "▲" else "▼",
@@ -1555,6 +1586,38 @@ private fun WatchBriefingDeck(
                         fontSize = 10.sp,
                         color = WatchTextMuted,
                     )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(0 to "Scrubs", 1 to "Lunch").forEach { (bit, lbl) ->
+                            val done = (prepMask and (1 shl bit)) != 0
+                            WatchScoreChip(
+                                label = if (done) "✓ $lbl" else lbl,
+                                bg = if (done) WatchEmerald else WatchSlateSurface,
+                                textColor = if (done) WatchInkDark else WatchTextPrimary,
+                                modifier = Modifier.weight(1f),
+                                onClick = { togglePrepBit(bit) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(2 to "Kia Keys", 3 to "Charge").forEach { (bit, lbl) ->
+                            val done = (prepMask and (1 shl bit)) != 0
+                            WatchScoreChip(
+                                label = if (done) "✓ $lbl" else lbl,
+                                bg = if (done) WatchEmerald else WatchSlateSurface,
+                                textColor = if (done) WatchInkDark else WatchTextPrimary,
+                                modifier = Modifier.weight(1f),
+                                onClick = { togglePrepBit(bit) },
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),

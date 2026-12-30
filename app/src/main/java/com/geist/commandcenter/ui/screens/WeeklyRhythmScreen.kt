@@ -2021,6 +2021,12 @@ fun WeeklyRhythmScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                BadgeCounselorGrabAndGoKitCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (isScoutingBadges && badgesSubView == "bluecards") {
@@ -2093,6 +2099,12 @@ fun WeeklyRhythmScreen(
             }
             item {
                 KittatinnyOaAndServiceHoursCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                HmsrSummerCampWeekPlannerCard(
                     state = state,
                     viewModel = viewModel,
                 )

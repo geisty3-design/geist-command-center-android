@@ -3438,7 +3438,113 @@ class DomainLogicTest {
         assertEquals(3, parsedDt.trophies.size)
         assertEquals("National Championship", parsedDt.trophies.first().trophyOrBowlTitle)
     }
+
+    @Test
+    fun version60Wave8AllSixMilestoneEnginesWork() {
+        // 1. Shift Swaps, Float Coverage ($21.96/hr + $0.76/mi after 6.9 mi; $0 local) & Lead Contacts
+        var swapState = com.geist.commandcenter.data.ShiftSwapAndFloatCoverageEngine.parseState(null)
+        swapState = com.geist.commandcenter.data.ShiftSwapAndFloatCoverageEngine.addSwapEntry(
+            state = swapState,
+            dateIso = "2027-01-05",
+            clinicId = "lancaster",
+            clinicName = "Lancaster",
+            coworkerName = "Sarah MA",
+            coverageKind = "EXTRA_FLOAT",
+            shiftHours = 8.0,
+            isOvertime = false,
+        )
+        swapState = com.geist.commandcenter.data.ShiftSwapAndFloatCoverageEngine.addSwapEntry(
+            state = swapState,
+            dateIso = "2027-01-07",
+            clinicId = "exeter",
+            clinicName = "Exeter",
+            coworkerName = "Mike MA",
+            coverageKind = "SWAP_COVERED",
+            shiftHours = 8.0,
+            isOvertime = false,
+        )
+        val parsedSwap = com.geist.commandcenter.data.ShiftSwapAndFloatCoverageEngine.parseState(
+            com.geist.commandcenter.data.ShiftSwapAndFloatCoverageEngine.encodeState(swapState)
+        )
+        assertEquals(2, parsedSwap.swaps.size)
+        val lancFloat = parsedSwap.swaps.first { it.clinicId == "lancaster" }
+        val lancEst = com.geist.commandcenter.data.ShiftSwapAndFloatCoverageEngine.estimateFloatValue(lancFloat, clinicOneWayMiles = 35.0)
+        // Wage: 8.0 * $21.96 = $175.68; Reimb: (70.0 - 6.9) * $0.76 = 63.1 * 0.76 = $47.96 -> Total $223.64
+        assertEquals(175.68, lancEst.wageUsd, 0.01)
+        assertEquals(47.96, lancEst.mileageReimbUsd, 0.01)
+        assertEquals(223.64, lancEst.totalGrossValueUsd, 0.01)
+        val exeterSwap = parsedSwap.swaps.first { it.clinicId == "exeter" }
+        val exeterEst = com.geist.commandcenter.data.ShiftSwapAndFloatCoverageEngine.estimateFloatValue(exeterSwap, clinicOneWayMiles = 6.2)
+        assertEquals(0.0, exeterEst.mileageReimbUsd, 0.01) // Non-reimbursable local clinic
+
+        // 2. Zero-PHI Mohs & Surgical Stage & Autoclave Par Tracker
+        var surg = com.geist.commandcenter.data.ZeroPhiMohsAndSurgicalStageEngine.parseState(null, "2026-12-30")
+        surg = com.geist.commandcenter.data.ZeroPhiMohsAndSurgicalStageEngine.adjustCounter(surg, "stage1", 4)
+        surg = com.geist.commandcenter.data.ZeroPhiMohsAndSurgicalStageEngine.adjustCounter(surg, "stage2", 2)
+        surg = com.geist.commandcenter.data.ZeroPhiMohsAndSurgicalStageEngine.adjustCounter(surg, "closures", 3)
+        val parsedSurg = com.geist.commandcenter.data.ZeroPhiMohsAndSurgicalStageEngine.parseState(
+            com.geist.commandcenter.data.ZeroPhiMohsAndSurgicalStageEngine.encodeState(surg),
+            "2026-12-30",
+        )
+        assertEquals(9, parsedSurg.traysUsedCount)
+        assertEquals(1, parsedSurg.estimatedRemainingSterilePacks) // 10 par - 9 used
+        assertTrue(parsedSurg.needsAutoclaveTurnaround)
+
+        // 3. Hawk Mountain Scout Reservation (HMSR) Summer Camp Week Planner
+        var hmsr = com.geist.commandcenter.data.HmsrSummerCampWeekPlannerEngine.parseState(null)
+        hmsr = com.geist.commandcenter.data.HmsrSummerCampWeekPlannerEngine.toggleCampCheck(hmsr, "oa-sash")
+        val parsedHmsr = com.geist.commandcenter.data.HmsrSummerCampWeekPlannerEngine.parseState(
+            com.geist.commandcenter.data.HmsrSummerCampWeekPlannerEngine.encodeState(hmsr)
+        )
+        assertEquals(2, parsedHmsr.youthSchedules.size)
+        assertTrue(parsedHmsr.campChecklistDonePipe.contains("oa-sash"))
+
+        // 4. 18-Badge Counselor Grab-and-Go Demo Tote
+        val defRocketTote = com.geist.commandcenter.data.BadgeCounselorGrabAndGoKitEngine.forBadge(emptyMap(), "space-exploration")
+        assertEquals(3, defRocketTote.gearItems.size)
+        val packedTote = com.geist.commandcenter.data.BadgeCounselorGrabAndGoKitEngine.togglePackedItem(
+            defRocketTote,
+            defRocketTote.gearItems.first(),
+        )
+        val parsedTotes = com.geist.commandcenter.data.BadgeCounselorGrabAndGoKitEngine.parseAll(
+            com.geist.commandcenter.data.BadgeCounselorGrabAndGoKitEngine.encodeAll(mapOf("space-exploration" to packedTote))
+        )
+        assertEquals(1, parsedTotes["space-exploration"]!!.packedItems.size)
+
+        // 5. Winter Weather & PennDOT Corridor Buffer + Leave-By / Bedtime Recalculation
+        val snowCorridor = com.geist.commandcenter.data.WinterCorridorState(
+            conditionCode = "SNOW_ICE",
+            activeCorridor = "I-180 / US-15 (Lewisburg)",
+            deIceKiaMinutes = 10,
+        )
+        val parsedWinter = com.geist.commandcenter.data.WinterCorridorAdvisoryAndBufferEngine.parseState(
+            com.geist.commandcenter.data.WinterCorridorAdvisoryAndBufferEngine.encodeState(snowCorridor)
+        )
+        val adjPlan = com.geist.commandcenter.data.WinterCorridorAdvisoryAndBufferEngine.computeAdjustedCommute(
+            state = parsedWinter,
+            shiftStart24 = "08:00",
+            baseDriveMinutes = 100,
+            arrivalBufferMinutes = 15,
+            morningPrepMinutes = 45,
+            targetSleepHours = 7.5,
+        )
+        // SNOW_ICE: 25% of 100m (25m) + 20m flat + 10m de-ice = +55m -> 155m safe drive + 15m buffer = 170m before 08:00 -> Leave 05:10
+        assertEquals(55, adjPlan.addedWeatherMinutes)
+        assertEquals("05:10", adjPlan.safeLeaveBy24)
+        assertEquals("04:25", adjPlan.safeWake24)
+        assertEquals("20:40", adjPlan.safeBedtime24)
+
+        // 6. Aubree Marching Band Hub & Family Sizes / Gift Vault
+        var bandVault = com.geist.commandcenter.data.MarchingBandAndFamilySizeVaultEngine.parseState(null)
+        bandVault = com.geist.commandcenter.data.MarchingBandAndFamilySizeVaultEngine.toggleBandUniformItem(bandVault, "shako-plume")
+        val parsedBand = com.geist.commandcenter.data.MarchingBandAndFamilySizeVaultEngine.parseState(
+            com.geist.commandcenter.data.MarchingBandAndFamilySizeVaultEngine.encodeState(bandVault)
+        )
+        assertEquals(5, parsedBand.familySizes.size)
+        assertTrue(parsedBand.uniformCheckedPipe.contains("shako-plume"))
+    }
 }
+
 
 
 

@@ -387,6 +387,12 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                WinterCorridorAdvisoryAndBufferCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showDriving && drivingSubView == "costs") {
@@ -498,6 +504,18 @@ fun ClinicCommuteScreen(
             }
             item {
                 TravelClinicLunchAndBreakSpotCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                ShiftSwapAndFloatCoverageCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                ZeroPhiMohsAndSurgicalStageCard(
                     state = state,
                     viewModel = viewModel,
                 )

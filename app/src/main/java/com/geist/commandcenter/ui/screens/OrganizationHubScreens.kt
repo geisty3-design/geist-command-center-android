@@ -454,6 +454,11 @@ private fun KidsScoutingSubScreen(
                     }
 
                     "outdoor" -> {
+                        HmsrSummerCampWeekPlannerCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
                         KittatinnyOaAndServiceHoursCard(
                             state = state,
                             viewModel = viewModel,
