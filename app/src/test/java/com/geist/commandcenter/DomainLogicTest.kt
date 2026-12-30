@@ -3273,7 +3273,173 @@ class DomainLogicTest {
         )
         assertEquals(6, parsedStops.size)
     }
+
+    @Test
+    fun version59Wave7NextDayOfficeBedtimeAndAllSevenFlagshipEnginesWork() {
+        val clinics = listOf(
+            com.geist.commandcenter.data.ClinicEntity(
+                id = "exeter",
+                name = "Exeter",
+                oneWayMiles = 6.2,
+                estDriveMinutes = 12,
+                routeNote = "US-422 W",
+            ),
+            com.geist.commandcenter.data.ClinicEntity(
+                id = "lewisburg",
+                name = "Lewisburg",
+                oneWayMiles = 94.0,
+                estDriveMinutes = 112,
+                routeNote = "I-180 / US-15 N",
+            ),
+        )
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-lewisburg",
+                dateIso = "2026-12-30",
+                clinicId = "lewisburg",
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 188.0,
+                leaveBy = "05:53",
+                mileageApplied = false,
+                notes = "",
+            )
+        )
+
+        // 1. Tomorrow's Office Sleep & Bedtime Planner (Lewisburg scheduled tomorrow vs Exeter What-If vs Off-Day)
+        val prefs = com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine.parsePrefs(null, "2026-12-29")
+            .copy(scrubsReady = true, lunchPacked = true)
+        val roundPrefs = com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine.parsePrefs(
+            com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine.encodePrefs(prefs),
+            "2026-12-29",
+        )
+        val lewisburgPlan = com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine.computePlanForTomorrow(
+            todayIso = "2026-12-29",
+            clinics = clinics,
+            shifts = shifts,
+            prefs = roundPrefs,
+        )
+        assertEquals("SCHEDULED_SHIFT", lewisburgPlan.modeTag)
+        assertEquals("Lewisburg", lewisburgPlan.officeName)
+        assertEquals("05:53", lewisburgPlan.leaveBy24)
+        assertEquals("05:08", lewisburgPlan.wakeAlarm24) // 45m morning prep before 05:53
+        assertEquals("21:23", lewisburgPlan.bedtime24)   // 7.5h (450m) + 15m fall-asleep before 05:08
+        assertEquals("20:53", lewisburgPlan.windDown24)  // 30m wind-down before 21:23
+        assertEquals(2, lewisburgPlan.prepChecklistDoneCount)
+        assertTrue(lewisburgPlan.isEarlyMorningCommute)
+
+        val exeterPreview = com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine.computePlanForTomorrow(
+            todayIso = "2026-12-29",
+            clinics = clinics,
+            shifts = shifts,
+            prefs = roundPrefs,
+            previewClinicIdOverride = "exeter",
+            previewStart24Override = "08:00",
+        )
+        assertEquals("WHAT_IF_OFFICE", exeterPreview.modeTag)
+        assertEquals("07:33", exeterPreview.leaveBy24)   // 08:00 - (12m drive + 15m buffer)
+        assertEquals("06:48", exeterPreview.wakeAlarm24) // 07:33 - 45m prep
+        assertEquals("23:03", exeterPreview.bedtime24)   // 06:48 - 465m
+
+        val offDayPlan = com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine.computePlanForTomorrow(
+            todayIso = "2026-12-30", // tomorrow 2026-12-31 has no scheduled shift
+            clinics = clinics,
+            shifts = shifts,
+            prefs = roundPrefs,
+        )
+        assertEquals("OFF_DAY", offDayPlan.modeTag)
+        assertEquals("07:00", offDayPlan.wakeAlarm24)
+        assertEquals("23:15", offDayPlan.bedtime24)
+
+        // 2. Kittatinny Lodge #5 (OA) & Scouting Service Hours Vault
+        var oaState = com.geist.commandcenter.data.KittatinnyOaAndServiceHoursEngine.parseState(null)
+        oaState = com.geist.commandcenter.data.KittatinnyOaAndServiceHoursEngine.adjustServiceHours(
+            state = oaState,
+            memberId = "aubree",
+            generalDelta = 2.0,
+            conservationDelta = 1.5,
+        )
+        oaState = com.geist.commandcenter.data.KittatinnyOaAndServiceHoursEngine.toggleLodgeEvent(oaState, "kit5-spring")
+        val parsedOa = com.geist.commandcenter.data.KittatinnyOaAndServiceHoursEngine.parseState(
+            com.geist.commandcenter.data.KittatinnyOaAndServiceHoursEngine.encodeState(oaState)
+        )
+        val aubOa = parsedOa.members.first { it.memberId == "aubree" }
+        assertEquals(11.0, aubOa.generalServiceHours, 0.01)
+        assertEquals(5.5, aubOa.conservationHours, 0.01)
+        assertEquals(16.5, aubOa.totalServiceHours, 0.01)
+        assertTrue(parsedOa.lodgeEvents.first { it.id == "kit5-spring" }.registeredOrAttended)
+
+        // 3. Eagle Scout Service Project & Workbook Planner
+        var eagleProjects = com.geist.commandcenter.data.EagleServiceProjectPlannerEngine.parseProjects(null)
+        eagleProjects = eagleProjects.map {
+            if (it.youthId == "aubree") {
+                it.copy(
+                    proposalDrafted = true,
+                    unitLeaderAndCommitteeSigned = true,
+                    beneficiarySigned = true,
+                    frontierDistrictApproved = true,
+                    candidateHours = 14.0,
+                    volunteerHours = 42.5,
+                )
+            } else it
+        }
+        val parsedProjects = com.geist.commandcenter.data.EagleServiceProjectPlannerEngine.parseProjects(
+            com.geist.commandcenter.data.EagleServiceProjectPlannerEngine.encodeProjects(eagleProjects)
+        )
+        val aubProj = parsedProjects.first { it.youthId == "aubree" }
+        assertEquals(4, aubProj.completedMilestonesCount)
+        assertEquals(56.5, aubProj.totalProjectHours, 0.01)
+
+        // 4. Per-Clinic 30-Min Lunch Breakroom & Fast Pickup Directory
+        val defLancLunch = com.geist.commandcenter.data.TravelClinicLunchAndBreakSpotEngine.defaultProfileForClinic("lancaster", "Lancaster")
+        val savedLunchMap = com.geist.commandcenter.data.TravelClinicLunchAndBreakSpotEngine.parseMap(
+            com.geist.commandcenter.data.TravelClinicLunchAndBreakSpotEngine.encodeMap(
+                mapOf("lancaster" to defLancLunch.copy(pickupMinutesRoundTrip = 5))
+            )
+        )
+        assertEquals(5, savedLunchMap["lancaster"]!!.pickupMinutesRoundTrip)
+
+        // 5. Dual-Kia Roadside Kit, Cold PSI & Wiper Specs
+        var kiaKits = com.geist.commandcenter.data.DualKiaRoadsideAndTireKitEngine.parseProfiles(null)
+        kiaKits = com.geist.commandcenter.data.DualKiaRoadsideAndTireKitEngine.stampPsiCheckedToday(kiaKits, "kia-2023", "2026-12-29")
+        kiaKits = com.geist.commandcenter.data.DualKiaRoadsideAndTireKitEngine.toggleGearItem(kiaKits, "kia-2023", "blanket")
+        val parsedKits = com.geist.commandcenter.data.DualKiaRoadsideAndTireKitEngine.parseProfiles(
+            com.geist.commandcenter.data.DualKiaRoadsideAndTireKitEngine.encodeProfiles(kiaKits)
+        )
+        val chadKiaKit = parsedKits.first { it.vehicleId == "kia-2023" }
+        assertEquals("2026-12-29", chadKiaKit.lastPsiCheckIso)
+        assertTrue("blanket" in chadKiaKit.checkedGearIds)
+
+        // 6. Family Sports/Camp Physicals & Mom (Donna) Appointment Prep
+        var healthPrep = com.geist.commandcenter.data.FamilyPhysicalsAndHealthPrepEngine.parseItems(null)
+        val healthAuditBefore = com.geist.commandcenter.data.FamilyPhysicalsAndHealthPrepEngine.auditItems(healthPrep, "2026-12-29")
+        assertEquals("DUE_60D", healthAuditBefore.first { it.item.id == "donna-appt-prep" }.statusBadge)
+        healthPrep = com.geist.commandcenter.data.FamilyPhysicalsAndHealthPrepEngine.markCompletedOnDate(healthPrep, "donna-appt-prep", "2026-12-29", 6L)
+        val parsedHealth = com.geist.commandcenter.data.FamilyPhysicalsAndHealthPrepEngine.parseItems(
+            com.geist.commandcenter.data.FamilyPhysicalsAndHealthPrepEngine.encodeItems(healthPrep)
+        )
+        assertEquals("2027-06-29", parsedHealth.first { it.id == "donna-appt-prep" }.nextDueIso)
+
+        // 7. Downtime Dynasty Trophy Case & Philly Watchlist
+        var dtState = com.geist.commandcenter.data.DowntimeTrophyAndWatchlistEngine.parseState(null)
+        dtState = com.geist.commandcenter.data.DowntimeTrophyAndWatchlistEngine.addTrophy(
+            dtState,
+            "CFB 26",
+            "Year 2",
+            "National Championship",
+            "15-0",
+            "Heisman QB",
+        )
+        val parsedDt = com.geist.commandcenter.data.DowntimeTrophyAndWatchlistEngine.parseState(
+            com.geist.commandcenter.data.DowntimeTrophyAndWatchlistEngine.encodeState(dtState)
+        )
+        assertEquals(3, parsedDt.trophies.size)
+        assertEquals("National Championship", parsedDt.trophies.first().trophyOrBowlTitle)
+    }
 }
+
 
 
 

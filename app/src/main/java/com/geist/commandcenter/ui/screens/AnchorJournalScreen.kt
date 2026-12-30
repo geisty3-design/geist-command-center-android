@@ -437,6 +437,13 @@ fun AnchorJournalScreen(
 
         // Wave 10.7: Clinic-Floor & Trail Step Log + 60s Merit Badge Fitness Benchmark Timer
         item {
+            NextDayOfficeBedtimePlannerCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
             ClinicTrailStepAndFitnessTimerCard(
                 state = state,
                 viewModel = viewModel,

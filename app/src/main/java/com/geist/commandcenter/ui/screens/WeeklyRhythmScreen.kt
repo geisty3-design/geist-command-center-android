@@ -2091,6 +2091,12 @@ fun WeeklyRhythmScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                KittatinnyOaAndServiceHoursCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (isScoutingFrontier && frontierSubView == "tax_meds") {

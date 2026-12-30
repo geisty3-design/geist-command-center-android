@@ -403,6 +403,12 @@ fun FamilyHubScreen(
                     defaultPropertyKey = "home-19508",
                 )
             }
+            item {
+                FamilyPhysicalsAndHealthPrepCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (familySection == "sports") {
@@ -522,6 +528,12 @@ fun FamilyHubScreen(
                         state = state,
                         viewModel = viewModel,
                         defaultPropertyKey = "donna-mom",
+                    )
+                }
+                item {
+                    FamilyPhysicalsAndHealthPrepCard(
+                        state = state,
+                        viewModel = viewModel,
                     )
                 }
                 item {

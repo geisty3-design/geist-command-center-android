@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v5.8.0)",
+                    text = "Geist Watch Companion (v5.9.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1485,6 +1485,95 @@ private fun WatchBriefingDeck(
                         fontSize = 12.sp,
                         color = WatchTextMuted,
                     )
+                }
+            }
+        }
+
+        // v5.9.0 (Wave 7): Wrist Optimal Bedtime & Wake-Up Planner for Next Office Location
+        item {
+            val prefsStore = remember(context) {
+                context.getSharedPreferences("geist_watch_v59_sleep", android.content.Context.MODE_PRIVATE)
+            }
+            var sleepHrs by remember {
+                mutableStateOf(prefsStore.getFloat("sleep_hrs", 7.5f).toDouble())
+            }
+            var expandedSleep by remember { mutableStateOf(false) }
+
+            val fmt24 = remember { DateTimeFormatter.ofPattern("HH:mm") }
+            val fmt12 = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.US) }
+            val leaveLocal = remember(snapshot.nextShiftLeaveBy24) {
+                runCatching { LocalTime.parse(snapshot.nextShiftLeaveBy24.trim(), fmt24) }
+                    .getOrNull()
+            }
+            val wakeLocal = remember(leaveLocal) {
+                leaveLocal?.minusMinutes(45L) ?: LocalTime.of(7, 0)
+            }
+            val bedLocal = remember(wakeLocal, sleepHrs) {
+                wakeLocal.minusMinutes(((sleepHrs * 60.0).toLong() + 15L))
+            }
+            val windDownLocal = remember(bedLocal) { bedLocal.minusMinutes(30L) }
+
+            WatchCard(bgColor = WatchForestElevated) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expandedSleep = !expandedSleep },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (snapshot.nextShiftClinicName.isNotBlank()) {
+                                "🌙 BEDTIME · ${snapshot.nextShiftClinicName.uppercase(Locale.US)}"
+                            } else {
+                                "🌙 RECOVERY BEDTIME"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Bed ${bedLocal.format(fmt12)} · Wake ${wakeLocal.format(fmt12)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchTextPrimary,
+                        )
+                    }
+                    Text(
+                        text = if (expandedSleep) "▲" else "▼",
+                        fontSize = 11.sp,
+                        color = WatchGoldSoft,
+                    )
+                }
+
+                if (expandedSleep) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Screens off ${windDownLocal.format(fmt12)} (${String.format(Locale.US, "%.1fh", sleepHrs)} sleep + 45m morning prep)",
+                        fontSize = 10.sp,
+                        color = WatchTextMuted,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(7.0 to "7.0h", 7.5 to "7.5h", 8.0 to "8.0h").forEach { (hrs, lbl) ->
+                            val selected = kotlin.math.abs(sleepHrs - hrs) < 0.05
+                            WatchScoreChip(
+                                label = lbl,
+                                bg = if (selected) WatchGold else WatchSlateSurface,
+                                textColor = if (selected) WatchInkDark else WatchTextPrimary,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    sleepHrs = hrs
+                                    prefsStore.edit().putFloat("sleep_hrs", hrs.toFloat()).apply()
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

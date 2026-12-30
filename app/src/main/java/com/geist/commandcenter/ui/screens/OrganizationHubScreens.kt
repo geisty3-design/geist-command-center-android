@@ -374,6 +374,11 @@ private fun KidsScoutingSubScreen(
                             defaultScoutKey = selectedKid,
                             initiallyExpanded = true,
                         )
+
+                        KittatinnyOaAndServiceHoursCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
                     }
 
                     "eagle" -> {
@@ -417,6 +422,11 @@ private fun KidsScoutingSubScreen(
                             defaultScoutKey = selectedKid,
                         )
 
+                        EagleServiceProjectPlannerCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
                         EagleProjectWorkbookAndThreePartBlueCard(
                             state = state,
                             viewModel = viewModel,
@@ -444,6 +454,11 @@ private fun KidsScoutingSubScreen(
                     }
 
                     "outdoor" -> {
+                        KittatinnyOaAndServiceHoursCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
                         OaAndNationalOutdoorAwardsCard(
                             state = state,
                             viewModel = viewModel,

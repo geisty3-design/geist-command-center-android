@@ -113,7 +113,8 @@ object CcmaCredentialAndCeuVaultEngine {
             "NHA CCMA 2-Year Recertification Cycle (10.0 CEUs required)",
         )
         val credsIdx = rawJson.indexOf("\"credentials\"")
-        val credsSub = if (credsIdx >= 0) rawJson.substring(credsIdx) else ""
+        val bracketIdx = if (credsIdx >= 0) rawJson.indexOf('[', credsIdx) else -1
+        val credsSub = if (bracketIdx >= 0) rawJson.substring(bracketIdx) else ""
         val parsedCreds = Wave10JsonCodec.splitTopLevelObjects(credsSub).mapNotNull { obj ->
             val id = Wave10JsonCodec.getString(obj, "id")
             val title = Wave10JsonCodec.getString(obj, "title")

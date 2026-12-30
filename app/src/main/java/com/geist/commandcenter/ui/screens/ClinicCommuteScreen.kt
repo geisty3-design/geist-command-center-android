@@ -490,6 +490,18 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                NextDayOfficeBedtimePlannerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                TravelClinicLunchAndBreakSpotCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showWorkShifts && shiftsSubView == "schedule") {
@@ -1642,6 +1654,13 @@ fun ClinicCommuteScreen(
 
             item {
                 DualKiaGloveboxAndFuelMpgCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            item {
+                DualKiaRoadsideAndTireKitCard(
                     state = state,
                     viewModel = viewModel,
                 )

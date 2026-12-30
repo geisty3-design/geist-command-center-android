@@ -99,6 +99,14 @@ fun DowntimeLockerScreen(
             )
         }
 
+        // v5.9.0 (Wave 7): CFB 26 & Madden 26 Trophy Case + Philly Watchlist with Early-Clinic Bedtime Alert
+        item {
+            DowntimeTrophyAndWatchlistCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Philly Sports Scoreboard Header
         item {
             Row(
