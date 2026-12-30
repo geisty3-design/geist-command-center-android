@@ -3188,6 +3188,91 @@ class DomainLogicTest {
         assertTrue(chaseSlot.isEarned)
         assertEquals("2026-08-14", chaseSlot.earnedDateIso)
     }
+
+    @Test
+    fun version58Wave6AllSixFlagshipEnginesWork() {
+        // 1. CCMA Credential, BLS/CPR, Clearances & CEU Vault
+        var vault = com.geist.commandcenter.data.CcmaCredentialAndCeuVaultEngine.parseState(null)
+        vault = com.geist.commandcenter.data.CcmaCredentialAndCeuVaultEngine.adjustCeuCredits(vault, 1.5)
+        assertEquals(5.5, vault.ceuEarned, 0.01)
+        val roundTrippedVault = com.geist.commandcenter.data.CcmaCredentialAndCeuVaultEngine.parseState(
+            com.geist.commandcenter.data.CcmaCredentialAndCeuVaultEngine.encodeState(vault)
+        )
+        val credAudit = com.geist.commandcenter.data.CcmaCredentialAndCeuVaultEngine.auditCredentials(roundTrippedVault, "2026-12-29")
+        assertEquals(4, credAudit.size)
+        assertEquals("RENEW_90D", credAudit.first { it.item.id == "osha-hipaa" }.statusBadge)
+        assertEquals("ACTIVE", credAudit.first { it.item.id == "pa-clearances" }.statusBadge)
+
+        // 2. Zero-PHI Exam Room Par & Pathology Courier Closeout
+        var roomPar = com.geist.commandcenter.data.DermRoomConsumablesAndSpecimenParEngine.forClinic(emptyMap(), "lancaster")
+        roomPar = com.geist.commandcenter.data.DermRoomConsumablesAndSpecimenParEngine.markAllMorningParOrReset(roomPar, checkAll = true)
+        roomPar = com.geist.commandcenter.data.DermRoomConsumablesAndSpecimenParEngine.adjustSpecimenBags(roomPar, 3)
+        roomPar = roomPar.copy(jarsMatchRequisitions = true, courierLockboxLatched = true, instrumentsDispatched = true)
+        val parsedPar = com.geist.commandcenter.data.DermRoomConsumablesAndSpecimenParEngine.parseAll(
+            com.geist.commandcenter.data.DermRoomConsumablesAndSpecimenParEngine.encodeAll(mapOf("lancaster" to roomPar))
+        )["lancaster"]!!
+        assertEquals(8, parsedPar.checkedSet().size)
+        assertEquals(3, parsedPar.specimenBagCount)
+        assertTrue(com.geist.commandcenter.data.DermRoomConsumablesAndSpecimenParEngine.isCourierCloseoutComplete(parsedPar))
+
+        // 3. Adult Scouter Training, YPT & Wood Badge Eagle Patrol Ticket Vault
+        var scouter = com.geist.commandcenter.data.AdultScouterTrainingAndKnotVaultEngine.parseState(null)
+        scouter = scouter.copy(
+            woodBadgeTicketDonePipe = com.geist.commandcenter.data.AdultScouterTrainingAndKnotVaultEngine.togglePipeItem(
+                scouter.woodBadgeTicketDonePipe,
+                "ticket-3",
+            ),
+            commissionerTenureMonths = 24,
+        )
+        val parsedScouter = com.geist.commandcenter.data.AdultScouterTrainingAndKnotVaultEngine.parseState(
+            com.geist.commandcenter.data.AdultScouterTrainingAndKnotVaultEngine.encodeState(scouter)
+        )
+        val scouterAudit = com.geist.commandcenter.data.AdultScouterTrainingAndKnotVaultEngine.evaluateAudit(parsedScouter, "2026-12-29")
+        assertEquals("CURRENT", scouterAudit.yptStatusBadge)
+        assertEquals(3, scouterAudit.ticketDoneCount)
+        assertEquals(67, scouterAudit.commissionerKeyProgressPct)
+        assertTrue(scouterAudit.arrowheadReady)
+
+        // 4. Birdsboro (19508) & Mom's (Donna) Seasonal Home Maintenance Vault
+        var maint = com.geist.commandcenter.data.HomeAndDonnaMaintenanceVaultEngine.parseTasks(null)
+        maint = com.geist.commandcenter.data.HomeAndDonnaMaintenanceVaultEngine.markDone(maint, "d-hvac", "2026-12-29")
+        val parsedMaint = com.geist.commandcenter.data.HomeAndDonnaMaintenanceVaultEngine.parseTasks(
+            com.geist.commandcenter.data.HomeAndDonnaMaintenanceVaultEngine.encodeTasks(maint)
+        )
+        val donnaAudit = com.geist.commandcenter.data.HomeAndDonnaMaintenanceVaultEngine.auditProperty(parsedMaint, "donna-mom", "2026-12-29")
+        assertEquals(3, donnaAudit.size)
+        assertEquals("2027-03-29", donnaAudit.first { it.task.id == "d-hvac" }.nextDueIso)
+
+        // 5. Aubree & Chase Season Stats & Danny Update Message
+        var tracks = com.geist.commandcenter.data.YouthSeasonHighlightAndStatsEngine.parseTracks(null)
+        tracks = com.geist.commandcenter.data.YouthSeasonHighlightAndStatsEngine.adjustTrackMetric(tracks, "aubree-softball", 2, 3)
+        tracks = com.geist.commandcenter.data.YouthSeasonHighlightAndStatsEngine.adjustTrackMetric(tracks, "chase-football", 4, 2)
+        val parsedTracks = com.geist.commandcenter.data.YouthSeasonHighlightAndStatsEngine.parseTracks(
+            com.geist.commandcenter.data.YouthSeasonHighlightAndStatsEngine.encodeTracks(tracks)
+        )
+        assertEquals(3, parsedTracks.first { it.id == "aubree-softball" }.metric2Value)
+        assertEquals(2, parsedTracks.first { it.id == "chase-football" }.metric4Value)
+        assertTrue(
+            com.geist.commandcenter.data.YouthSeasonHighlightAndStatsEngine
+                .buildDannyUpdateMessage(parsedTracks.first { it.id == "aubree-softball" })
+                .contains("Hits: 3")
+        )
+
+        // 6. Berks & 51-Clinic Corridor Pit-Stop Directory
+        var stops = com.geist.commandcenter.data.BerksCorridorFuelAndPitStopEngine.parseStops(null)
+        assertEquals(5, stops.size)
+        stops = com.geist.commandcenter.data.BerksCorridorFuelAndPitStopEngine.addStop(
+            stops,
+            "US-422",
+            "Wawa · King of Prussia",
+            "US-422 & US-202",
+            "24/7 coffee & gas",
+        )
+        val parsedStops = com.geist.commandcenter.data.BerksCorridorFuelAndPitStopEngine.parseStops(
+            com.geist.commandcenter.data.BerksCorridorFuelAndPitStopEngine.encodeStops(stops)
+        )
+        assertEquals(6, parsedStops.size)
+    }
 }
 
 

@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v5.7.1)",
+                    text = "Geist Watch Companion (v5.8.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1050,6 +1050,110 @@ private fun WatchTimeClockDeck(
                             color = WatchEmerald,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // v5.8.0 (Wave 6): Zero-PHI Wrist LN2 Cryo, Lidocaine/Epi Set & Hemostasis Timer
+        item {
+            var showClinicTimer by remember { mutableStateOf(false) }
+            var remainingSec by remember { mutableStateOf(0) }
+            var activePresetLabel by remember { mutableStateOf("Ready") }
+            var timerRunning by remember { mutableStateOf(false) }
+
+            LaunchedEffect(timerRunning) {
+                while (timerRunning && remainingSec > 0) {
+                    delay(1_000L)
+                    remainingSec = (remainingSec - 1).coerceAtLeast(0)
+                    if (remainingSec == 0) {
+                        timerRunning = false
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    }
+                }
+            }
+
+            fun startPreset(sec: Int, label: String) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                remainingSec = sec
+                activePresetLabel = label
+                timerRunning = true
+            }
+
+            val mm = remainingSec / 60
+            val ss = remainingSec % 60
+            val clockText = String.format(java.util.Locale.US, "%d:%02d", mm, ss)
+
+            WatchCard(bgColor = WatchSlateSurface) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showClinicTimer = !showClinicTimer },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (remainingSec > 0) "⏱️ $activePresetLabel · $clockText" else "⏱️ Cryo · Lido · Hold Timers",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (timerRunning) WatchEmerald else WatchGoldSoft,
+                    )
+                    Text(
+                        text = if (showClinicTimer) "▴" else "▾",
+                        fontSize = 11.sp,
+                        color = WatchTextMuted,
+                    )
+                }
+
+                if (showClinicTimer) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        WatchScoreChip(
+                            label = "15s Cryo",
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = { startPreset(15, "LN2 Freeze") },
+                        )
+                        WatchScoreChip(
+                            label = "30s Thaw",
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = { startPreset(30, "LN2 Thaw") },
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        WatchScoreChip(
+                            label = "3m Lido/Epi",
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = { startPreset(180, "Lido Set") },
+                        )
+                        WatchScoreChip(
+                            label = "5m Hold",
+                            bg = WatchForestElevated,
+                            modifier = Modifier.weight(1f),
+                            onClick = { startPreset(300, "Pressure Hold") },
+                        )
+                    }
+                    if (remainingSec > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        WatchScoreChip(
+                            label = if (timerRunning) "Stop ($clockText)" else "Clear",
+                            bg = WatchBlack,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                timerRunning = false
+                                remainingSec = 0
+                                activePresetLabel = "Ready"
+                            },
                         )
                     }
                 }

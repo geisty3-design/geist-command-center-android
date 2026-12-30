@@ -396,11 +396,24 @@ fun FamilyHubScreen(
                     }
                 }
             }
+            item {
+                HomeAndDonnaMaintenanceVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultPropertyKey = "home-19508",
+                )
+            }
         }
 
         if (familySection == "sports") {
             item {
                 YouthGearAndUniformReadinessCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                YouthSeasonHighlightAndStatsCard(
                     state = state,
                     viewModel = viewModel,
                 )
@@ -502,6 +515,13 @@ fun FamilyHubScreen(
                     MomRideAndTellDannyQueueCard(
                         state = state,
                         viewModel = viewModel,
+                    )
+                }
+                item {
+                    HomeAndDonnaMaintenanceVaultCard(
+                        state = state,
+                        viewModel = viewModel,
+                        defaultPropertyKey = "donna-mom",
                     )
                 }
                 item {

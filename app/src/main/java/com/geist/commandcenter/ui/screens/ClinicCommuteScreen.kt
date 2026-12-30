@@ -381,6 +381,12 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                BerksCorridorFuelAndPitStopCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showDriving && drivingSubView == "costs") {
@@ -423,6 +429,12 @@ fun ClinicCommuteScreen(
                     defaultClinicId = selectedClinic?.id ?: "lancaster",
                 )
             }
+            item {
+                CcmaCredentialAndCeuVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showWorkShifts && shiftsSubView == "planners") {
@@ -463,6 +475,19 @@ fun ClinicCommuteScreen(
                     state = state,
                     viewModel = viewModel,
                     defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
+            item {
+                DermRoomConsumablesAndSpecimenParCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
+            item {
+                CcmaCredentialAndCeuVaultCard(
+                    state = state,
+                    viewModel = viewModel,
                 )
             }
         }

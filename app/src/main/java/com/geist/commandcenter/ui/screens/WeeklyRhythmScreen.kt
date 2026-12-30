@@ -2015,6 +2015,12 @@ fun WeeklyRhythmScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                AdultScouterTrainingAndKnotVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (isScoutingBadges && badgesSubView == "bluecards") {
@@ -2075,6 +2081,12 @@ fun WeeklyRhythmScreen(
             }
             item {
                 CampoutDutyAndGrubPlannerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                AdultScouterTrainingAndKnotVaultCard(
                     state = state,
                     viewModel = viewModel,
                 )
