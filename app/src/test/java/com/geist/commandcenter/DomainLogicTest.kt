@@ -4226,6 +4226,111 @@ class DomainLogicTest {
         assertTrue(scoutingTabItems.any { it.title.contains("Frontier District Roundtable") })
         assertFalse(scoutingTabItems.any { it.title.contains("Cradle of Liberty") })
     }
+
+    @Test
+    fun version64Season2Wave2AllSevenEnginesAnd51ClinicAutoBrowserWork() {
+        val clinics = com.geist.commandcenter.data.SeedData.clinics()
+        assertEquals(51, clinics.size)
+
+        // 1. 90-Day Paycheck & Overtime Forecaster ($21.96/hr + $32.94/hr OT + $0.76/mi tax-free)
+        val cfg = com.geist.commandcenter.data.NinetyDayForecastConfig(
+            baseWeeklyRegHours = 40.0,
+            whatIfExtraOtHoursPerWeek = 2.0,
+            whatIfExtraFloatShiftsPerPeriod = 1,
+            assumedFloatRoundTripMiles = 56.0, // KoP 56.0 - 6.9 = 49.1 * 0.76 = $37.32
+            effectiveWithholdingPct = 20.0,
+        )
+        val parsedCfg = com.geist.commandcenter.data.NinetyDayPaycheckAndOtForecasterEngine.parseConfig(
+            com.geist.commandcenter.data.NinetyDayPaycheckAndOtForecasterEngine.encodeConfig(cfg)
+        )
+        val forecast = com.geist.commandcenter.data.NinetyDayPaycheckAndOtForecasterEngine.build90DayForecast(
+            anchorDate = java.time.LocalDate.of(2026, 12, 28),
+            shifts = emptyList(),
+            interOfficeTransfers = emptyList(),
+            config = parsedCfg,
+        )
+        assertEquals(6, forecast.periods.size)
+        assertEquals(32.94, forecast.overtimeRateUsd, 0.01)
+        // Per period: 80h * 21.96 (1756.80) + 4h * 32.94 (131.76) = 1888.56 gross
+        assertEquals(1888.56, forecast.periods.first().grossWageUsd, 0.02)
+        assertEquals(37.32, forecast.periods.first().taxFreeMileageUsd, 0.02)
+
+        // 2. Derm Suture, Punch & Excision Tray Builder (Zero PHI)
+        var trays = com.geist.commandcenter.data.DermSuturePunchExcisionTrayBuilderEngine.parseRecipes(null)
+        assertTrue(trays.size >= 5)
+        trays = com.geist.commandcenter.data.DermSuturePunchExcisionTrayBuilderEngine.toggleStageCheck(trays, "tray-punch-bx", "suture")
+        val parsedTrays = com.geist.commandcenter.data.DermSuturePunchExcisionTrayBuilderEngine.parseRecipes(
+            com.geist.commandcenter.data.DermSuturePunchExcisionTrayBuilderEngine.encodeRecipes(trays)
+        )
+        assertTrue("suture" in parsedTrays.first { it.id == "tray-punch-bx" }.checkedSet())
+
+        // 3. Kids' MBC Contact Directory + Two-Deep YPT Parent-CC Draft
+        val mentors = com.geist.commandcenter.data.KidsMbcContactDirectoryEngine.parseEntries(null)
+        assertTrue(mentors.isNotEmpty())
+        val yptIntro = com.geist.commandcenter.data.KidsMbcContactDirectoryEngine.buildYptParentCcIntroDraft(mentors.first())
+        assertTrue(yptIntro.contains("YPT Two-Deep Adult Notice"))
+        assertTrue(yptIntro.contains("Hawk Mountain Council #528"))
+
+        // 4. Frontier District 60-Day Charter Radar (Strictly drops outside districts!)
+        val rawFrontierUnits = """{"units":[{"id":"u1","unitName":"Troop 595 (Frontier)","charterExpireIso":"2027-01-20","key3YptCurrent":true,"minRosterMet":true,"renewalSubmitted":false,"commissionerNote":""},{"id":"u2","unitName":"Cacoosing District Unit 99","charterExpireIso":"2027-01-10","key3YptCurrent":true,"minRosterMet":true,"renewalSubmitted":false,"commissionerNote":""}]}"""
+        val parsedUnits = com.geist.commandcenter.data.FrontierSixtyDayCharterRadarEngine.parseUnits(rawFrontierUnits)
+        assertEquals(1, parsedUnits.size)
+        val evalUnits = com.geist.commandcenter.data.FrontierSixtyDayCharterRadarEngine.evaluateUnits(
+            parsedUnits,
+            java.time.LocalDate.of(2026, 12, 31),
+        )
+        assertEquals("WARNING_30D", evalUnits.first().urgencyTier)
+
+        // 5. PA Turnpike vs. Toll-Free Backroute Comparator
+        val hatboro = clinics.first { it.id == "hatboro" }
+        val cmp = com.geist.commandcenter.data.TurnpikeVsTollFreeComparatorEngine.compareClinic(hatboro)
+        assertTrue(cmp.ezPassRoundTripTollUsd > 0.0)
+        assertTrue(cmp.tollFreeNetProfitUsd > cmp.turnpikeNetProfitUsd)
+
+        // 6. School Half-Day & Snow/Closure Alert Strip
+        val schoolAlerts = com.geist.commandcenter.data.SchoolHalfDayAndClosureEngine.parseAlerts(null)
+        val upcoming = com.geist.commandcenter.data.SchoolHalfDayAndClosureEngine.upcomingWithinDays(
+            schoolAlerts,
+            todayIso = "2026-12-31",
+            horizonDays = 21L,
+        )
+        assertTrue(upcoming.isNotEmpty())
+
+        // 7. Android Auto Phase 2: All 51 PA/DE/MD Clinics & Inter-Office Hop Browser
+        val catalog = com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.buildCatalog(
+            clinics = clinics,
+            activeOrTodayClinicId = "exeter",
+        )
+        assertEquals(5, catalog.berksHomeRuleClinics.size)
+        assertEquals(35, catalog.paReimbursableClinics.size)
+        assertEquals(11, catalog.deMdFloatClinics.size)
+        assertEquals(51, catalog.berksHomeRuleClinics.size + catalog.paReimbursableClinics.size + catalog.deMdFloatClinics.size)
+        assertTrue(catalog.interOfficeHopPresets.isNotEmpty())
+
+        val clinicSubFolders = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_CLINICS,
+            todayIso = "2026-12-31",
+            clinics = clinics,
+            shifts = emptyList(),
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertEquals(5, clinicSubFolders.size)
+        assertTrue(clinicSubFolders.all { it.isBrowsable })
+        val deMdRows = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_DE_MD,
+            todayIso = "2026-12-31",
+            clinics = clinics,
+            shifts = emptyList(),
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertEquals(11, deMdRows.size)
+    }
 }
 
 

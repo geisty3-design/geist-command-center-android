@@ -2020,6 +2020,12 @@ fun WeeklyRhythmScreen(
 
         if (isScoutingFrontier && frontierSubView == "units") {
             item {
+                FrontierSixtyDayCharterRadarCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 FrontierKey3AndCharterRenewalCard(
                     state = state,
                     viewModel = viewModel,

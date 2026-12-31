@@ -402,6 +402,17 @@ fun ClinicCommuteScreen(
                 )
             }
             item {
+                AndroidAutoClinic51AndHopMirrorCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                TurnpikeVsTollFreeComparatorCard(
+                    state = state,
+                )
+            }
+            item {
                 WeekdayCorridorBufferTunerCard(
                     state = state,
                     viewModel = viewModel,
@@ -434,6 +445,12 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkPay && paySubView == "ledgers") {
+            item {
+                NinetyDayPaycheckAndOtForecasterCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 MissedPunchAndSplitShiftFixerCard(
                     state = state,
@@ -487,6 +504,12 @@ fun ClinicCommuteScreen(
         if (showWorkShifts && shiftsSubView == "planners") {
             item {
                 MonthlyClinicRotationPainterCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                DermSuturePunchExcisionTrayBuilderCard(
                     state = state,
                     viewModel = viewModel,
                 )

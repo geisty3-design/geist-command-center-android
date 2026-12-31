@@ -400,15 +400,64 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                     }
 
                     else -> {
-                        // Look up matching item across all 4 tabs for spoken briefing & optional Maps route handoff
-                        val allItems = listOf(
+                        if (mediaId.startsWith("hop:")) {
+                            val parts = mediaId.split(":")
+                            val fromId = parts.getOrNull(1).orEmpty().ifBlank { "exeter" }
+                            val toId = parts.getOrNull(2).orEmpty().ifBlank { "wyomissing" }
+                            val fromC = clinicMap[fromId]
+                            val toC = clinicMap[toId]
+                            val hopMi = MissedPunchAndSplitShiftFixerEngine.estimateInterOfficeMiles(fromC, toC)
+                            val existing = MissedPunchAndSplitShiftFixerEngine.parseTransfers(
+                                settings[MissedPunchAndSplitShiftFixerEngine.SETTINGS_KEY]
+                            )
+                            val next = MissedPunchAndSplitShiftFixerEngine.addTransfer(
+                                existing = existing,
+                                dateIso = todayIso,
+                                fromClinicId = fromId,
+                                toClinicId = toId,
+                                transferMiles = hopMi,
+                                notes = "Stamped from 2023 Kia Soul 51-Clinic Browser",
+                            )
+                            dao.upsertSetting(
+                                SettingEntity(
+                                    key = MissedPunchAndSplitShiftFixerEngine.SETTINGS_KEY,
+                                    value = MissedPunchAndSplitShiftFixerEngine.encodeTransfers(next),
+                                )
+                            )
+                            val rate = settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+                            val usd = MissedPunchAndSplitShiftFixerEngine.computeTransferReimbursementUsd(hopMi, rate)
+                            val destAddr = toC?.address?.ifBlank { "Dermatology Partners ${toC.name}" } ?: "Dermatology Partners $toId"
+                            withContext(Dispatchers.Main) {
+                                notifyAllTabsChanged()
+                                notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_CLINIC_HOPS)
+                                HopInCommuteManager.launchTurnByTurnMaps(
+                                    applicationContext,
+                                    "google.navigation:q=${android.net.Uri.encode(destAddr)}",
+                                )
+                                speakAndAutoSettle(
+                                    title = "Hop Stamped: ${fromC?.name ?: fromId} → ${toC?.name ?: toId}",
+                                    subtitle = "+${CommuteMath.formatUsd(usd)} ($hopMi mi @ 100% ${CommuteMath.formatUsd(rate)}/mi) · Routing",
+                                    script = "Stamped inter-office hop to ${toC?.name ?: toId}, $hopMi miles for ${CommuteMath.formatUsd(usd)}. Opening Google Maps.",
+                                )
+                            }
+                            return@runCatching
+                        }
+
+                        // Look up matching item across all 4 tabs and all 5 Phase-2 clinic sub-folders
+                        val allContainers = listOf(
                             AndroidAutoMediaDeckEngine.TAB_TODAY,
                             AndroidAutoMediaDeckEngine.TAB_CLINICS,
+                            com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_7DAY,
+                            com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_PA_HOME,
+                            com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_PA_TRAVEL,
+                            com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_DE_MD,
+                            com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_CLINIC_HOPS,
                             AndroidAutoMediaDeckEngine.TAB_SCOUTING,
                             AndroidAutoMediaDeckEngine.TAB_KIA,
-                        ).flatMap { tab ->
+                        )
+                        val allItems = allContainers.flatMap { container ->
                             AndroidAutoMediaDeckEngine.buildTabItems(
-                                tabId = tab,
+                                tabId = container,
                                 todayIso = todayIso,
                                 clinics = clinics,
                                 shifts = shifts,

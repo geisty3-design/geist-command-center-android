@@ -440,6 +440,12 @@ private fun KidsScoutingSubScreen(
                             initialYouthKey = selectedKid,
                         )
 
+                        KidsMbcContactDirectoryCard(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultYouthKey = selectedKid,
+                        )
+
                         EagleServiceProjectPlannerCard(
                             state = state,
                             viewModel = viewModel,

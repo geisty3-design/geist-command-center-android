@@ -429,6 +429,12 @@ fun FamilyHubScreen(
                 )
             }
             item {
+                SchoolHalfDayAndClosureStripCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 FamilyFridgeCoCaptainPinboardCard(
                     state = state,
                     viewModel = viewModel,

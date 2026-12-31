@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v6.3.2)",
+                    text = "Geist Watch Companion (v6.4.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1839,6 +1839,60 @@ private fun WatchBriefingDeck(
                                 nowTickMs = System.currentTimeMillis()
                             }
                             v63Prefs.edit().putLong("break_end_ms", breakEndMs).apply()
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        },
+                    )
+                }
+            }
+        }
+
+        // v6.4.0 (Season 2 Wave 2): Wrist OT / Float Pay Quick-Glance & School Half-Day Bell Pill
+        item {
+            val v64Prefs = remember(context) {
+                context.getSharedPreferences("geist_watch_v64_ot_school", android.content.Context.MODE_PRIVATE)
+            }
+            var extraOtHrs by remember { mutableStateOf(v64Prefs.getInt("extra_ot_hrs", 0)) }
+            var halfDayBell by remember { mutableStateOf(v64Prefs.getBoolean("half_day_bell", false)) }
+            val otGrossBonus = extraOtHrs * 32.94 // $21.96 * 1.5 = $32.94/hr OT
+
+            WatchCard(bgColor = WatchSlateSurface) {
+                Text(
+                    text = "💵 OT & 19508 SCHOOL BELL",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchGold,
+                )
+                Text(
+                    text = String.format(
+                        java.util.Locale.US,
+                        "+%dh OT (+$%.2f) · %s",
+                        extraOtHrs,
+                        otGrossBonus,
+                        if (halfDayBell) "11:30 Half-Day" else "Normal Bell",
+                    ),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchTextPrimary,
+                )
+                Spacer(Modifier.height(5.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    WatchScoreChip(
+                        label = "+1h OT",
+                        bg = WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            extraOtHrs = (extraOtHrs + 1) % 13
+                            v64Prefs.edit().putInt("extra_ot_hrs", extraOtHrs).apply()
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        },
+                    )
+                    WatchScoreChip(
+                        label = if (halfDayBell) "🎒 Half-Day" else "🎒 Bell OK",
+                        bg = if (halfDayBell) WatchGold.copy(alpha = 0.28f) else WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            halfDayBell = !halfDayBell
+                            v64Prefs.edit().putBoolean("half_day_bell", halfDayBell).apply()
                             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         },
                     )

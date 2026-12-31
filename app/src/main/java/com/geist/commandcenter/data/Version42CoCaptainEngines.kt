@@ -83,6 +83,8 @@ object CoCaptainTwoWaySyncEngine {
         "v50LastParkedKiaJson",
         "v62HouseholdEmergencyShutoffJson",
         "v63FamilyFridgePinboardJson",
+        "v64KidsMbcDirectoryJson",
+        "v64SchoolClosureStripJson",
     )
 
     // Strictly blocked private keys — enforced even if a malformed payload arrives

@@ -8,12 +8,11 @@ import java.util.Locale
  * Pure-Kotlin 4-Tab Browse Tree & Command Deck Engine for `GeistCarMediaBrowserService`
  * (`androidx.media.MediaBrowserServiceCompat`, `<uses name="media" />`).
  *
- * Why MediaBrowserServiceCompat:
- * Google Play Services' `CarProjectionValidator` in Android Auto 17/18 blocks sideloaded
- * `<uses name="template" />` (`CarAppService`) apps from appearing in `Customize launcher`
- * unless installed from Google Play, whereas `<uses name="media" />` (`MediaBrowserServiceCompat`)
- * is officially enumerated on real vehicle head units (including the 2023 Kia Soul 10.25" display
- * and Coolwalk split-screen card right next to Google Maps) when `Unknown sources` is enabled.
+ * Upgraded in Season 2 Wave 2 (v6.4.0):
+ *  - `TAB_CLINICS` now exposes browsable sub-folders covering ALL 51 Dermatology Partners
+ *    clinics (`Next 7-Day Rotation`, `Berks Home-Rule Offices (5)`, `PA Reimbursable Travel
+ *    Offices (35)`, `Delaware & Maryland Float Offices (11)`, and `1-Tap Inter-Office
+ *    Split-Shift Hops @ 100% $0.76/mi`), plus Turnpike vs. Toll-Free cues & School Half-Day alerts!
  */
 data class CarMediaDeckItem(
     val mediaId: String,
@@ -49,8 +48,8 @@ object AndroidAutoMediaDeckEngine {
         ),
         CarMediaDeckItem(
             mediaId = TAB_CLINICS,
-            title = "7-Day & Clinics",
-            subtitle = "Upcoming 7-day rotation & 51 Dermatology Partners offices",
+            title = "51 Clinics & Hops",
+            subtitle = "7-day rotation, all 51 PA/DE/MD clinics & 1-tap $0.76/mi clinic hops",
             isBrowsable = true,
         ),
         CarMediaDeckItem(
@@ -62,7 +61,7 @@ object AndroidAutoMediaDeckEngine {
         CarMediaDeckItem(
             mediaId = TAB_KIA,
             title = "Kia & Family",
-            subtitle = "2023/2016 Kia Soul garage & Alyssa Co-Captain Fridge Pinboard",
+            subtitle = "Dual-Kia garage, School Half-Day alerts & Alyssa Fridge Pinboard",
             isBrowsable = true,
         ),
     )
@@ -90,11 +89,17 @@ object AndroidAutoMediaDeckEngine {
         val clinicMap = clinics.associateBy { it.id }
         val activeEntry = timeEntries.firstOrNull { it.isActive }
         val todayShift = shifts.firstOrNull { it.dateIso == todayIso }
+        val anchorClinicId = activeEntry?.clinicId ?: todayShift?.clinicId
         val todayLd = runCatching { LocalDate.parse(todayIso) }.getOrDefault(LocalDate.now())
         val deduct = settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
         val rate = settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
         val bufferProfile = WeekdayCorridorBufferTunerEngine.parseProfile(
             settings[WeekdayCorridorBufferTunerEngine.SETTINGS_KEY]
+        )
+        val catalog = AndroidAutoClinic51AndHopBrowserEngine.buildCatalog(
+            clinics = clinics,
+            activeOrTodayClinicId = anchorClinicId,
+            ratePerMile = rate,
         )
 
         return when (tabId) {
@@ -107,6 +112,28 @@ object AndroidAutoMediaDeckEngine {
                     isBrowsable = false,
                     spokenScript = "${snap.primaryDestinationTitle}. ${snap.primarySubtitle}. ${snap.clockStatusLine}. ${snap.purviewNextLine}.",
                 )
+
+                // Turnpike vs Toll-Free advisory row when scheduled at a travel clinic today
+                if (todayShift != null) {
+                    clinicMap[todayShift.clinicId]?.let { todayClinic ->
+                        if (CommuteMath.isClinicReimbursable(todayClinic.id)) {
+                            val tpk = TurnpikeVsTollFreeComparatorEngine.compareClinic(
+                                clinic = todayClinic,
+                                mileageRateUsd = rate,
+                                deductionMiles = deduct,
+                            )
+                            if (tpk.ezPassRoundTripTollUsd > 0.0) {
+                                items += CarMediaDeckItem(
+                                    mediaId = "cmd:speak_turnpike",
+                                    title = "🛣️ ${if (tpk.recommendsTurnpike) "Turnpike Recommended" else "Toll-Free Route Recommended"}",
+                                    subtitle = tpk.verdictHeadline,
+                                    isBrowsable = false,
+                                    spokenScript = tpk.verdictHeadline,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (activeEntry != null) {
                     val cName = clinicMap[activeEntry.clinicId]?.name ?: activeEntry.clinicId
@@ -153,15 +180,49 @@ object AndroidAutoMediaDeckEngine {
                 )
 
                 items += CarMediaDeckItem(
-                    mediaId = CMD_STAMP_CLINIC_HOP,
-                    title = "+ Log Inter-Office Clinic Hop (100% @ ${CommuteMath.formatUsd(rate)}/mi)",
-                    subtitle = "Stamps a 12.0 mi same-day clinic-to-clinic transfer (zero -6.9 mi deduction)",
-                    isBrowsable = false,
+                    mediaId = AndroidAutoClinic51AndHopBrowserEngine.FOLDER_CLINIC_HOPS,
+                    title = "🔁 Inter-Office Clinic Hops (100% @ ${CommuteMath.formatUsd(rate)}/mi)",
+                    subtitle = "${catalog.interOfficeHopPresets.size} split-shift clinic pairs · Stamp & route in 1 tap",
+                    isBrowsable = true,
                 )
                 items
             }
 
-            TAB_CLINICS -> {
+            // Phase 2: All 51 Dermatology Partners Clinics & Inter-Office Hop Car Browser
+            TAB_CLINICS -> listOf(
+                CarMediaDeckItem(
+                    mediaId = AndroidAutoClinic51AndHopBrowserEngine.FOLDER_7DAY,
+                    title = "📅 Next 7-Day Clinic Rotation",
+                    subtitle = "Upcoming shifts, weekday Leave-By buffers & Off-Day Kia rhythm",
+                    isBrowsable = true,
+                ),
+                CarMediaDeckItem(
+                    mediaId = AndroidAutoClinic51AndHopBrowserEngine.FOLDER_CLINIC_HOPS,
+                    title = "🔁 Inter-Office Split-Shift Hops (100% ${CommuteMath.formatUsd(rate)}/mi)",
+                    subtitle = "Logs full clinic-to-clinic miles (no -6.9 mi deduction) + opens Maps",
+                    isBrowsable = true,
+                ),
+                CarMediaDeckItem(
+                    mediaId = AndroidAutoClinic51AndHopBrowserEngine.FOLDER_PA_HOME,
+                    title = "🏠 Berks Home-Rule Offices (${catalog.berksHomeRuleClinics.size})",
+                    subtitle = "Douglassville, Exeter, Pottstown, Wyomissing & West Lawn",
+                    isBrowsable = true,
+                ),
+                CarMediaDeckItem(
+                    mediaId = AndroidAutoClinic51AndHopBrowserEngine.FOLDER_PA_TRAVEL,
+                    title = "🛣️ PA Reimbursable Travel Clinics (${catalog.paReimbursableClinics.size})",
+                    subtitle = "All PA travel offices sorted by distance from 19508 w/ live $0.76/mi payout",
+                    isBrowsable = true,
+                ),
+                CarMediaDeckItem(
+                    mediaId = AndroidAutoClinic51AndHopBrowserEngine.FOLDER_DE_MD,
+                    title = "🌎 Delaware & Maryland Float Clinics (${catalog.deMdFloatClinics.size})",
+                    subtitle = "All DE & MD float offices w/ round-trip miles & $0.76/mi payout",
+                    isBrowsable = true,
+                ),
+            )
+
+            AndroidAutoClinic51AndHopBrowserEngine.FOLDER_7DAY -> {
                 val items = ArrayList<CarMediaDeckItem>()
                 val dayFmt = DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)
                 for (offset in 0L..6L) {
@@ -202,27 +263,29 @@ object AndroidAutoMediaDeckEngine {
                         )
                     }
                 }
-
-                // Include key Dermatology Partners offices sorted by distance from 19508
-                clinics.sortedBy { it.oneWayMiles }.take(18).forEach { c ->
-                    val rt = c.oneWayMiles * 2.0
-                    val reimb = CommuteMath.reimbursementDollars(rt, deduct, rate, c.id)
-                    val reimbTag = if (CommuteMath.isClinicReimbursable(c.id)) {
-                        "Reimb ${CommuteMath.formatUsd(reimb)}"
-                    } else {
-                        "Local Home Rule ($0 reimb · ${String.format(Locale.US, "%.1f", rt)} car mi)"
-                    }
-                    items += CarMediaDeckItem(
-                        mediaId = "clinic:${c.id}",
-                        title = "🏥 ${c.name}",
-                        subtitle = "${String.format(Locale.US, "%.1f", c.oneWayMiles)} mi (~${c.estDriveMinutes}m) · $reimbTag · Tap to Route",
-                        isBrowsable = false,
-                        navigationQuery = c.address.ifBlank { "Dermatology Partners ${c.name}" },
-                        spokenScript = "Routing to Dermatology Partners ${c.name}, ${c.estDriveMinutes} minutes via ${c.routeNote}. $reimbTag.",
-                    )
-                }
                 items
             }
+
+            AndroidAutoClinic51AndHopBrowserEngine.FOLDER_PA_HOME ->
+                catalog.berksHomeRuleClinics.map { c -> formatClinicDeckRow(c, deduct, rate) }
+
+            AndroidAutoClinic51AndHopBrowserEngine.FOLDER_PA_TRAVEL ->
+                catalog.paReimbursableClinics.map { c -> formatClinicDeckRow(c, deduct, rate) }
+
+            AndroidAutoClinic51AndHopBrowserEngine.FOLDER_DE_MD ->
+                catalog.deMdFloatClinics.map { c -> formatClinicDeckRow(c, deduct, rate) }
+
+            AndroidAutoClinic51AndHopBrowserEngine.FOLDER_CLINIC_HOPS ->
+                catalog.interOfficeHopPresets.map { hop ->
+                    CarMediaDeckItem(
+                        mediaId = hop.mediaId,
+                        title = "🔁 ${hop.fromClinicName.substringBefore(" (")} → ${hop.toClinicName.substringBefore(" (")}",
+                        subtitle = "${String.format(Locale.US, "%.1f", hop.transferMiles)} mi · +${CommuteMath.formatUsd(hop.reimbursementUsd)} (100% @ ${CommuteMath.formatUsd(rate)}/mi) · Tap to Stamp & Route",
+                        isBrowsable = false,
+                        navigationQuery = hop.toAddress,
+                        spokenScript = "Stamped inter-office hop from ${hop.fromClinicName} to ${hop.toClinicName}, ${hop.transferMiles} miles for ${CommuteMath.formatUsd(hop.reimbursementUsd)} reimbursement. Opening route.",
+                    )
+                }
 
             TAB_SCOUTING -> {
                 val items = ArrayList<CarMediaDeckItem>()
@@ -251,7 +314,20 @@ object AndroidAutoMediaDeckEngine {
                     }
                 }
 
-                // Off-day Scouting & Youth destinations quick routes
+                // Frontier 60-Day Charter Early-Warning summary row
+                val radarUnits = FrontierSixtyDayCharterRadarEngine.evaluateUnits(
+                    FrontierSixtyDayCharterRadarEngine.parseUnits(settings[FrontierSixtyDayCharterRadarEngine.SETTINGS_KEY]),
+                    todayLd,
+                )
+                val flaggedCount = radarUnits.count { it.urgencyTier != "CLEAR" }
+                items += CarMediaDeckItem(
+                    mediaId = "scout:charter_radar",
+                    title = "🛡️ Frontier 60-Day Charter Radar ($flaggedCount Active)",
+                    subtitle = radarUnits.firstOrNull()?.let { "${it.unit.unitName}: ${it.urgencyBadge}" } ?: "All Frontier units current",
+                    isBrowsable = false,
+                    spokenScript = "Frontier District 60 day charter radar has $flaggedCount units inside the 60 day window.",
+                )
+
                 OffDayKiaDestinationsEngine.mergedDestinations(
                     customStopsRaw = settings[OffDayKiaDestinationsEngine.SETTINGS_KEY_CUSTOM_STOPS],
                     awayFieldsRaw = settings[AwayGameFieldDirectoryEngine.SETTINGS_KEY],
@@ -270,6 +346,23 @@ object AndroidAutoMediaDeckEngine {
 
             TAB_KIA -> {
                 val items = ArrayList<CarMediaDeckItem>()
+                // Upcoming School Half-Day / Closure warning row at top of Kia & Family tab!
+                val schoolUpcoming = SchoolHalfDayAndClosureEngine.upcomingWithinDays(
+                    alerts = SchoolHalfDayAndClosureEngine.parseAlerts(settings[SchoolHalfDayAndClosureEngine.SETTINGS_KEY]),
+                    todayIso = todayIso,
+                    horizonDays = 14L,
+                )
+                if (schoolUpcoming.isNotEmpty()) {
+                    val nxt = schoolUpcoming.first()
+                    items += CarMediaDeckItem(
+                        mediaId = "family:school_alert",
+                        title = "🎒 School Alert (${nxt.dateIso}): ${nxt.alertType}",
+                        subtitle = "${nxt.dismissalOrStartNote} · Pickup: ${nxt.pickupOwner}",
+                        isBrowsable = false,
+                        spokenScript = "Upcoming school schedule alert on ${nxt.dateIso}: ${nxt.alertType}, ${nxt.dismissalOrStartNote}. Pickup owner is ${nxt.pickupOwner}.",
+                    )
+                }
+
                 vehicles.forEach { v ->
                     val oilLeft = (v.oilIntervalMiles - (v.odometer - v.lastOilOdometer)).coerceAtLeast(0)
                     items += CarMediaDeckItem(
@@ -310,5 +403,27 @@ object AndroidAutoMediaDeckEngine {
 
             else -> emptyList()
         }
+    }
+
+    private fun formatClinicDeckRow(
+        c: ClinicEntity,
+        deduct: Double,
+        rate: Double,
+    ): CarMediaDeckItem {
+        val rt = c.oneWayMiles * 2.0
+        val reimb = CommuteMath.reimbursementDollars(rt, deduct, rate, c.id)
+        val reimbTag = if (CommuteMath.isClinicReimbursable(c.id)) {
+            "Reimb ${CommuteMath.formatUsd(reimb)}"
+        } else {
+            "Home Rule ($0 reimb · ${String.format(Locale.US, "%.1f", rt)} car mi)"
+        }
+        return CarMediaDeckItem(
+            mediaId = "clinic:${c.id}",
+            title = "🏥 [${c.state}] ${c.name}",
+            subtitle = "${String.format(Locale.US, "%.1f", c.oneWayMiles)} mi (~${c.estDriveMinutes}m) · $reimbTag · Tap to Route",
+            isBrowsable = false,
+            navigationQuery = c.address.ifBlank { "Dermatology Partners ${c.name}" },
+            spokenScript = "Routing to Dermatology Partners ${c.name}, ${c.estDriveMinutes} minutes via ${c.routeNote}. $reimbTag.",
+        )
     }
 }
