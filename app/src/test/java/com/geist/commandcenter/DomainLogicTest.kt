@@ -3543,7 +3543,137 @@ class DomainLogicTest {
         assertEquals(5, parsedBand.familySizes.size)
         assertTrue(parsedBand.uniformCheckedPipe.contains("shako-plume"))
     }
+
+    @Test
+    fun version61Wave9AllSevenFlagshipEnginesWork() {
+        // 1. Year-End Tax, W-2 & IRS Charitable Scouting Packet
+        val taxEntries = listOf(
+            com.geist.commandcenter.data.TimeEntryEntity(
+                id = "te-1",
+                dateIso = "2026-12-21",
+                clinicId = "lancaster",
+                clockInTime = "08:00",
+                clockOutTime = "16:30",
+                clockInEpochMs = 0L,
+                clockOutEpochMs = 0L,
+                breakMinutes = 30,
+                breakStartEpochMs = 0L,
+                notes = "",
+            )
+        )
+        val taxShifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-1",
+                dateIso = "2026-12-21",
+                clinicId = "lancaster",
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 70.0,
+                leaveBy = "06:50",
+                mileageApplied = true,
+                notes = "",
+            )
+        )
+        var taxState = com.geist.commandcenter.data.YearEndTaxAndW2ReadinessEngine.parseState(null)
+        taxState = com.geist.commandcenter.data.YearEndTaxAndW2ReadinessEngine.toggleTaxCheck(taxState, "w2-dp")
+        val parsedTax = com.geist.commandcenter.data.YearEndTaxAndW2ReadinessEngine.parseState(
+            com.geist.commandcenter.data.YearEndTaxAndW2ReadinessEngine.encodeState(taxState)
+        )
+        val taxReport = com.geist.commandcenter.data.YearEndTaxAndW2ReadinessEngine.computeAnnualRollup(
+            state = parsedTax,
+            timeEntries = taxEntries,
+            shifts = taxShifts,
+        )
+        assertEquals(8.0, taxReport.totalWorkedHours, 0.01)
+        assertEquals(175.68, taxReport.estimatedGrossWagesUsd, 0.01)       // 8.0 * $21.96
+        assertEquals(47.96, taxReport.nonTaxableMileageReimbUsd, 0.01)    // (70.0 - 6.9) * $0.76
+        assertEquals(33.60, taxReport.scoutingCharitableMilesUsd, 0.01)   // 240.0 * $0.14
+        assertEquals(178.60, taxReport.totalScoutingCharitableDeductionUsd, 0.01) // $33.60 + $145.00
+        assertEquals(3, taxReport.checklistDoneCount)
+
+        // 2. Zero-PHI Autoclave Spore Strip & Cold-Chain Station Log
+        val rec = com.geist.commandcenter.data.ClinicComplianceStationRecord(
+            clinicId = "lancaster",
+            medFridgeTempF = 40.0,
+            lastSporeTestIso = "2026-12-20",
+        )
+        assertTrue(rec.isFridgeInRange)
+        assertTrue(rec.isSporeTestDue("2026-12-30"))
+        val parsedCompliance = com.geist.commandcenter.data.DermAutoclaveSporeAndColdChainEngine.parseMap(
+            com.geist.commandcenter.data.DermAutoclaveSporeAndColdChainEngine.encodeMap(mapOf("lancaster" to rec))
+        )
+        assertEquals(40.0, parsedCompliance["lancaster"]!!.medFridgeTempF, 0.01)
+
+        // 3. Wednesday Frontier District Roundtable Planner
+        var rt = com.geist.commandcenter.data.FrontierRoundtableProgramAndAgendaEngine.parseState(null)
+        rt = com.geist.commandcenter.data.FrontierRoundtableProgramAndAgendaEngine.toggleAgendaStep(rt, "oa-report")
+        val parsedRt = com.geist.commandcenter.data.FrontierRoundtableProgramAndAgendaEngine.parseState(
+            com.geist.commandcenter.data.FrontierRoundtableProgramAndAgendaEngine.encodeState(rt)
+        )
+        assertTrue(parsedRt.agendaDonePipe.contains("oa-report"))
+        assertTrue(com.geist.commandcenter.data.FrontierRoundtableProgramAndAgendaEngine.buildUnitRecapText(parsedRt).contains("Hawk Mountain Council #528"))
+
+        // 4. Youth Position of Responsibility (POR) Tenure Clock
+        val porRecords = com.geist.commandcenter.data.YouthPositionOfResponsibilityTenureEngine.parseRecords(null)
+        val parsedPor = com.geist.commandcenter.data.YouthPositionOfResponsibilityTenureEngine.parseRecords(
+            com.geist.commandcenter.data.YouthPositionOfResponsibilityTenureEngine.encodeRecords(porRecords)
+        )
+        val aubEval = com.geist.commandcenter.data.YouthPositionOfResponsibilityTenureEngine.evaluateTenure(
+            parsedPor.first { it.youthId == "aubree" },
+            "2026-12-30",
+        )
+        assertEquals(120, aubEval.elapsedDaysTotal) // Sept 1 -> Dec 30
+        assertEquals("2027-03-01", aubEval.targetCompletionIso)
+        assertTrue(!aubEval.isRequirementMet)
+
+        // 5. Dual-Kia Real-World Pump Fill-Up, MPG & $0.76/mi Fuel Margin
+        var fills = com.geist.commandcenter.data.DualKiaFuelFillUpAndMpgLogEngine.parseEntries(null)
+        fills = com.geist.commandcenter.data.DualKiaFuelFillUpAndMpgLogEngine.addFillEntry(
+            fills,
+            "kia-2023",
+            "2027-01-04",
+            32660,
+            10.0,
+            3.30,
+            "Wawa · Exeter",
+        )
+        val parsedFills = com.geist.commandcenter.data.DualKiaFuelFillUpAndMpgLogEngine.parseEntries(
+            com.geist.commandcenter.data.DualKiaFuelFillUpAndMpgLogEngine.encodeEntries(fills)
+        )
+        val fuelStats = com.geist.commandcenter.data.DualKiaFuelFillUpAndMpgLogEngine.summarizeVehicleFuel(parsedFills, "kia-2023")
+        assertEquals(3, fuelStats.fillCount)
+        assertTrue(fuelStats.averageMpg > 30.0)
+        assertTrue(fuelStats.netFuelMarginPerReimbMileUsd > 0.60)
+
+        // 6. Family Trip, Danny SC Visit & 19508 Lockup Planner
+        var trip = com.geist.commandcenter.data.FamilyTripAndWeekendGetawayPlannerEngine.parseState(null)
+        trip = com.geist.commandcenter.data.FamilyTripAndWeekendGetawayPlannerEngine.applyPreset(trip, "SHORE_BEACH")
+        trip = trip.copy(
+            homeLockupDonePipe = com.geist.commandcenter.data.FamilyTripAndWeekendGetawayPlannerEngine.togglePipe(trip.homeLockupDonePipe, "thermostat")
+        )
+        val parsedTrip = com.geist.commandcenter.data.FamilyTripAndWeekendGetawayPlannerEngine.parseState(
+            com.geist.commandcenter.data.FamilyTripAndWeekendGetawayPlannerEngine.encodeState(trip)
+        )
+        assertEquals("SHORE_BEACH", parsedTrip.tripPreset)
+        assertTrue(parsedTrip.homeLockupDonePipe.contains("thermostat"))
+
+        // 7. Weekly Wins & Gratitude Time Capsule
+        var wins = com.geist.commandcenter.data.WeeklyWinsAndGratitudeTimeCapsuleEngine.parsePins(null)
+        wins = com.geist.commandcenter.data.WeeklyWinsAndGratitudeTimeCapsuleEngine.addPin(
+            wins,
+            "2026-12-30",
+            "Clinic",
+            "Smooth surgical float shift & zero-PHI room closeout",
+        )
+        val parsedWins = com.geist.commandcenter.data.WeeklyWinsAndGratitudeTimeCapsuleEngine.parsePins(
+            com.geist.commandcenter.data.WeeklyWinsAndGratitudeTimeCapsuleEngine.encodePins(wins)
+        )
+        assertEquals(3, parsedWins.size)
+    }
 }
+
 
 
 

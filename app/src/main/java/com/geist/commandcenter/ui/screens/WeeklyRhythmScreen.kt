@@ -2109,6 +2109,12 @@ fun WeeklyRhythmScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                FrontierRoundtableProgramAndAgendaCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (isScoutingFrontier && frontierSubView == "tax_meds") {
@@ -2140,6 +2146,12 @@ fun WeeklyRhythmScreen(
             }
             item {
                 ScoutingVolunteerReceiptVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                YearEndTaxAndW2ReadinessCard(
                     state = state,
                     viewModel = viewModel,
                 )

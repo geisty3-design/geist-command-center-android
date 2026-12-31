@@ -403,6 +403,12 @@ fun ClinicCommuteScreen(
                 )
             }
             item {
+                DualKiaFuelFillUpAndMpgLogCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 PaTurnpikeFuelProfitAndCorridorCard(
                     state = state,
                     viewModel = viewModel,
@@ -413,6 +419,12 @@ fun ClinicCommuteScreen(
         if (showWorkPay && paySubView == "ledgers") {
             item {
                 PayRateHistoryRaiseLedgerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                YearEndTaxAndW2ReadinessCard(
                     state = state,
                     viewModel = viewModel,
                 )
@@ -485,6 +497,13 @@ fun ClinicCommuteScreen(
             }
             item {
                 DermRoomConsumablesAndSpecimenParCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
+            item {
+                DermAutoclaveSporeAndColdChainCard(
                     state = state,
                     viewModel = viewModel,
                     defaultClinicId = selectedClinic?.id ?: "exeter",

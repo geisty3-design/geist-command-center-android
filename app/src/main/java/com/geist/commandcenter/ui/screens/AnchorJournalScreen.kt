@@ -444,6 +444,13 @@ fun AnchorJournalScreen(
         }
 
         item {
+            WeeklyWinsAndGratitudeTimeCapsuleCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
             ClinicTrailStepAndFitnessTimerCard(
                 state = state,
                 viewModel = viewModel,

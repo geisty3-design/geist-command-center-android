@@ -375,6 +375,12 @@ private fun KidsScoutingSubScreen(
                             initiallyExpanded = true,
                         )
 
+                        YouthPositionOfResponsibilityTenureCard(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultYouthId = selectedKid,
+                        )
+
                         KittatinnyOaAndServiceHoursCard(
                             state = state,
                             viewModel = viewModel,
@@ -420,6 +426,12 @@ private fun KidsScoutingSubScreen(
                             state = state,
                             viewModel = viewModel,
                             defaultScoutKey = selectedKid,
+                        )
+
+                        YouthPositionOfResponsibilityTenureCard(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultYouthId = selectedKid,
                         )
 
                         EagleServiceProjectPlannerCard(

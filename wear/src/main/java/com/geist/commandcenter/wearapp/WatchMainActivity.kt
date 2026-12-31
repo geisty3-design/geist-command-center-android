@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v6.0.0)",
+                    text = "Geist Watch Companion (v6.1.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1634,6 +1634,85 @@ private fun WatchBriefingDeck(
                                     sleepHrs = hrs
                                     prefsStore.edit().putFloat("sleep_hrs", hrs.toFloat()).apply()
                                 },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // v6.1.0 (Wave 9): Wrist 1-Tap Quick-Win Time Capsule & Anchor Streak Strip
+        item {
+            val winPrefs = remember(context) {
+                context.getSharedPreferences("geist_watch_v61_wins", android.content.Context.MODE_PRIVATE)
+            }
+            var totalWristWins by remember { mutableStateOf(winPrefs.getInt("win_count", 0)) }
+            var lastWinLabel by remember { mutableStateOf(winPrefs.getString("last_win", "Tap to pin a highlight").orEmpty()) }
+            var expandedWins by remember { mutableStateOf(false) }
+
+            fun recordWristWin(tag: String) {
+                val nextCount = totalWristWins + 1
+                val stamp = "${LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))} · $tag"
+                totalWristWins = nextCount
+                lastWinLabel = stamp
+                winPrefs.edit()
+                    .putInt("win_count", nextCount)
+                    .putString("last_win", stamp)
+                    .apply()
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            }
+
+            WatchCard(bgColor = WatchSlateSurface) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expandedWins = !expandedWins },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "✨ WINS CAPSULE · ${snapshot.currentStreak}D ANCHOR",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = WatchGold,
+                        )
+                        Text(
+                            text = "$totalWristWins pinned · $lastWinLabel",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WatchTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = if (expandedWins) "▲" else "▼",
+                        fontSize = 11.sp,
+                        color = WatchGoldSoft,
+                    )
+                }
+
+                if (expandedWins) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("Kids Win", "Scout Win").forEach { tag ->
+                            WatchScoreChip(
+                                label = "+ $tag",
+                                bg = WatchForestElevated,
+                                modifier = Modifier.weight(1f),
+                                onClick = { recordWristWin(tag) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("Clinic Win", "Grateful").forEach { tag ->
+                            WatchScoreChip(
+                                label = "+ $tag",
+                                bg = WatchForestElevated,
+                                modifier = Modifier.weight(1f),
+                                onClick = { recordWristWin(tag) },
                             )
                         }
                     }

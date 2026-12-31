@@ -416,6 +416,12 @@ fun FamilyHubScreen(
                     defaultTab = "sizes",
                 )
             }
+            item {
+                FamilyTripAndWeekendGetawayPlannerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (familySection == "sports") {
@@ -546,6 +552,12 @@ fun FamilyHubScreen(
                 }
                 item {
                     FamilyPhysicalsAndHealthPrepCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    FamilyTripAndWeekendGetawayPlannerCard(
                         state = state,
                         viewModel = viewModel,
                     )
