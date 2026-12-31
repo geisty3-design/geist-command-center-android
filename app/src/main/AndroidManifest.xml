@@ -43,6 +43,7 @@
         <package android:name="com.google.android.apps.recorder" />
         <package android:name="com.chadgeist.diamondscorekeeper" />
         <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.google.android.projection.gearhead" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
@@ -213,15 +214,16 @@
             </intent-filter>
         </service>
 
-        <!-- Android Auto 2023 Kia Soul Dashboard Service -->
+        <!-- Android Auto 2023 Kia Soul Dashboard Service (POI + IOT for Coolwalk split-screen alongside Google Maps) -->
         <service
             android:name=".car.GeistCarAppService"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="Geist Command Center">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.POI" />
                 <category android:name="androidx.car.app.category.IOT" />
-                <category android:name="androidx.car.app.category.NAVIGATION" />
             </intent-filter>
         </service>
 

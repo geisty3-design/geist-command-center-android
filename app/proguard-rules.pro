@@ -4,6 +4,7 @@
 -keep class com.geist.commandcenter.network.** { *; }
 -keep class com.geist.commandcenter.wear.** { *; }
 -keep class com.geist.commandcenter.car.** { *; }
+-keep class androidx.car.app.** { *; }
 -keep class com.geist.commandcenter.ocr.** { *; }
 -keep class com.geist.commandcenter.pdf.** { *; }
 -keep class com.geist.commandcenter.commute.** { *; }
