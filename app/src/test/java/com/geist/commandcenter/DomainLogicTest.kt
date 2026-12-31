@@ -4056,6 +4056,148 @@ class DomainLogicTest {
         assertEquals(2, capsule.shiftsCompleted)
         assertEquals(49.48, capsule.taxFreeReimbursementUsd, 0.02)
     }
+
+    @Test
+    fun version63Season2Wave1AllSevenEnginesAndAndroidAutoMirrorWork() {
+        val clinics = com.geist.commandcenter.data.SeedData.clinics()
+        val exeter = clinics.first { it.id == "exeter" }
+        val wyomissing = clinics.first { it.id == "wyomissing" }
+
+        // 1. Missed-Punch & Split-Shift Inter-Office Transfer Engine (100% $0.76/mi, no -6.9 mi deduction)
+        val hopMi = com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.estimateInterOfficeMiles(exeter, wyomissing)
+        assertTrue(hopMi >= 4.5)
+        val hopReimb = com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.computeTransferReimbursementUsd(10.0, 0.76)
+        assertEquals(7.60, hopReimb, 0.001)
+        val addedHops = com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.addTransfer(
+            existing = emptyList(),
+            dateIso = "2026-12-31",
+            fromClinicId = "exeter",
+            toClinicId = "wyomissing",
+            transferMiles = 10.0,
+            notes = "Mid-day float hop",
+        )
+        val encodedHops = com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.encodeTransfers(addedHops)
+        val parsedHops = com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.parseTransfers(encodedHops)
+        assertEquals(1, parsedHops.size)
+        assertEquals("wyomissing", parsedHops.first().toClinicId)
+
+        val staleEntries = listOf(
+            com.geist.commandcenter.data.TimeEntryEntity(
+                id = "te-stale",
+                dateIso = "2026-12-30",
+                clinicId = "exeter",
+                clockInTime = "07:45",
+                clockOutTime = "",
+                clockInEpochMs = 1_700_000_000_000L,
+                clockOutEpochMs = 0L,
+                breakMinutes = 0,
+                breakStartEpochMs = 0L,
+                notes = "",
+            )
+        )
+        val staleAlerts = com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.detectStaleOrMissedPunches(
+            timeEntries = staleEntries,
+            todayIso = "2026-12-31",
+            nowEpochMs = 1_700_060_000_000L,
+        )
+        assertEquals(1, staleAlerts.size)
+
+        // 2. Weekday Corridor Buffer Tuner Engine (Mon +8m, Fri +10m)
+        val bufProfile = com.geist.commandcenter.data.WeekdayBufferProfile(monExtraMin = 8, friExtraMin = 10)
+        val bufJson = com.geist.commandcenter.data.WeekdayCorridorBufferTunerEngine.encodeProfile(bufProfile)
+        val parsedBuf = com.geist.commandcenter.data.WeekdayCorridorBufferTunerEngine.parseProfile(bufJson)
+        assertEquals(8, parsedBuf.monExtraMin)
+        assertEquals(10, parsedBuf.friExtraMin)
+        // 2026-12-28 is a Monday; 08:00 start - (30m drive + 15m base + 8m Mon) = 07:07
+        val monTuned = com.geist.commandcenter.data.WeekdayCorridorBufferTunerEngine.computeTunedLeaveBy(
+            dateIso = "2026-12-28",
+            startTime24 = "08:00",
+            estDriveMinutes = 30,
+            baseBufferMinutes = 15,
+            profile = parsedBuf,
+        )
+        assertEquals("07:15", monTuned.standardLeaveBy24)
+        assertEquals("07:07", monTuned.tunedLeaveBy24)
+        assertEquals(8, monTuned.weekdayExtraMinutes)
+
+        // 3. Zero-PHI Provider Float Preference Matrix
+        val defaultProviders = com.geist.commandcenter.data.ProviderFloatPreferenceMatrixEngine.parseProfiles(null)
+        assertTrue(defaultProviders.size >= 2)
+        val customProv = com.geist.commandcenter.data.ProviderFloatProfile(
+            id = "prov-mohs",
+            providerTitle = "Mohs Float Template",
+            primaryClinicId = "king-of-prussia",
+            biopsyAndTrayPace = "Stage sterile repair packs x4",
+            cryoAndLidoPref = "1% Lido w/ Epi buffered",
+            emaFlowNote = "Prep pressure dressings",
+        )
+        val encodedProv = com.geist.commandcenter.data.ProviderFloatPreferenceMatrixEngine.encodeProfiles(
+            com.geist.commandcenter.data.ProviderFloatPreferenceMatrixEngine.upsertProfile(defaultProviders, customProv)
+        )
+        assertEquals("Mohs Float Template", com.geist.commandcenter.data.ProviderFloatPreferenceMatrixEngine.parseProfiles(encodedProv).first().providerTitle)
+
+        // 4. Blue Card Batch Sign-Off & YPT Troop Leader Draft
+        val yptDraft = com.geist.commandcenter.data.BlueCardBatchSignOffAndYptDraftEngine.buildYptSafeTroopLeaderDraft(
+            badgeName = "First Aid",
+            sessionDateIso = "2026-12-31",
+            troopLabel = "Troop 595",
+            rows = listOf(
+                com.geist.commandcenter.data.BatchBlueCardScoutRow("Chase Geist", "Troop 595", "Completed"),
+            ),
+        )
+        assertTrue(yptDraft.contains("YPT Two-Deep Adult Notice"))
+        assertTrue(yptDraft.contains("Chase Geist"))
+        assertTrue(yptDraft.contains("Hawk Mountain Council #528"))
+
+        // 5. Family Fridge & Co-Captain Pinboard
+        val fridge = com.geist.commandcenter.data.FamilyFridgePinboardState(
+            kia2023Driver = "Chad (KoP Float)",
+            kia2016Driver = "Alyssa (Home / Band)",
+            dinnerPlanNote = "Tacos @ 19508",
+        )
+        val parsedFridge = com.geist.commandcenter.data.FamilyFridgeCoCaptainPinboardEngine.parseState(
+            com.geist.commandcenter.data.FamilyFridgeCoCaptainPinboardEngine.encodeState(fridge)
+        )
+        assertEquals("Tacos @ 19508", parsedFridge.dinnerPlanNote)
+
+        // 6. Wrist 30-Min Break Timer Formatting
+        assertEquals("30:00", com.geist.commandcenter.data.WristInterOfficeAndBreakTimerMath.formatCountdownMmSs(1800))
+        assertEquals("04:05", com.geist.commandcenter.data.WristInterOfficeAndBreakTimerMath.formatCountdownMmSs(245))
+
+        // 7. Android Auto Mirror (Phase 1) Head-Unit Snapshot + Strict Purview Enforcement
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "s-mon",
+                dateIso = "2026-12-28",
+                clinicId = "king-of-prussia",
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 56.0,
+                leaveBy = "07:09",
+                mileageApplied = true,
+                notes = "",
+            )
+        )
+        val councilEvents = listOf(
+            com.geist.commandcenter.data.CouncilEventEntity("ce-out", "Cradle of Liberty Roundtable", "2026-12-29", "18:00", "Philly", "Cradle of Liberty", "Roundtable", ""),
+            com.geist.commandcenter.data.CouncilEventEntity("ce-hm-rt", "Frontier District Roundtable", "2026-12-30", "19:00", "Birdsboro", "Frontier", "Roundtable", ""),
+        )
+        val aaSnap = com.geist.commandcenter.data.AndroidAutoHeadUnitMirrorEngine.buildHeadUnitSnapshot(
+            todayIso = "2026-12-28",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = councilEvents,
+            settings = mapOf(com.geist.commandcenter.data.WeekdayCorridorBufferTunerEngine.SETTINGS_KEY to bufJson),
+        )
+        assertTrue(aaSnap.isWorkShiftDay)
+        assertEquals(8, aaSnap.weekdayBufferMinutes)
+        assertTrue(aaSnap.purviewNextLine.contains("Frontier District Roundtable"))
+        assertFalse(aaSnap.purviewNextLine.contains("Cradle of Liberty"))
+    }
 }
 
 

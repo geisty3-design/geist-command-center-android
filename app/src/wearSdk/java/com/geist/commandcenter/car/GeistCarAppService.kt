@@ -60,6 +60,7 @@ private data class CarDashboardData(
     val shifts: List<ShiftEntity> = emptyList(),
     val timeEntries: List<TimeEntryEntity> = emptyList(),
     val vehicles: List<VehicleEntity> = emptyList(),
+    val councilEvents: List<com.geist.commandcenter.data.CouncilEventEntity> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
 )
 
@@ -80,6 +81,7 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
                 shifts = dao.observeShifts().first(),
                 timeEntries = dao.observeTimeEntries().first(),
                 vehicles = dao.observeVehicles().first(),
+                councilEvents = dao.observeCouncilEvents().first(),
                 settings = dao.observeSettings().first().associate { it.key to it.value },
             )
             withContext(Dispatchers.Main) {
@@ -99,11 +101,21 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val today = LocalDate.now()
+        val todayIso = today.toString()
         val guardrail = WeeklyGuardrails.ruleFor(today.dayOfWeek)
         val hopSnap = HopInCommuteManager.buildSnapshot(
             clinics = data.clinics,
             shifts = data.shifts,
             timeEntries = data.timeEntries,
+            settings = data.settings,
+        )
+        val mirrorSnap = com.geist.commandcenter.data.AndroidAutoHeadUnitMirrorEngine.buildHeadUnitSnapshot(
+            todayIso = todayIso,
+            clinics = data.clinics,
+            shifts = data.shifts,
+            timeEntries = data.timeEntries,
+            vehicles = data.vehicles,
+            councilEvents = data.councilEvents,
             settings = data.settings,
         )
 
@@ -120,11 +132,6 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
 
         val activeEntry = hopSnap.activeEntry
         val clinicMap = data.clinics.associateBy { it.id }
-        val activeKia = data.vehicles.firstOrNull { it.id == (data.settings["activeVehicleId"] ?: "kia-2023") }
-            ?: data.vehicles.firstOrNull()
-        val oilRemaining = activeKia?.let {
-            (it.oilIntervalMiles - (it.odometer - it.lastOilOdometer)).coerceAtLeast(0)
-        } ?: 0
 
         val row1Title = if (hopSnap.isHeadingHome) {
             "Heading Home · Birdsboro (19508)"
@@ -135,12 +142,7 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val row1Text = if (hopSnap.todayShift != null && hopSnap.clinic != null && !hopSnap.isHeadingHome) {
-            val deduct = data.settings["reimbDeductionMiles"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_DEDUCTION_MILES
-            val rate = data.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
-            val usd = CommuteMath.formatUsd(
-                CommuteMath.reimbursementDollars(hopSnap.todayShift.roundTripMiles, deduct, rate, hopSnap.todayShift.clinicId)
-            )
-            "Leave 19508 by ${CommuteMath.formatTime12h(hopSnap.todayShift.leaveBy)} · ~${hopSnap.clinic.estDriveMinutes}m · Reimb $usd"
+            mirrorSnap.primarySubtitle
         } else {
             hopSnap.headline
         }
@@ -151,12 +153,6 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
             if (activeEntry.isOnBreak) "⏸ On Break · $loc ($dur)" else "● Clocked In · $loc ($dur)"
         } else {
             String.format(Locale.US, "Off Clock · %.1f / 40.0 hrs this week", weekHrs)
-        }
-
-        val kiaLine = if (activeKia != null) {
-            "${activeKia.name}: ${String.format(Locale.US, "%,d", activeKia.odometer)} mi (Oil ${String.format(Locale.US, "%,d", oilRemaining)} mi left)"
-        } else {
-            "2023 Kia Soul Ready"
         }
 
         val navQuery = if (hopSnap.isHeadingHome) {
@@ -211,12 +207,12 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
             .addRow(
                 Row.Builder()
                     .setTitle(row2Title)
-                    .addText("Rhythm: ${guardrail.label}")
+                    .addText("Rhythm: ${guardrail.label} · ${mirrorSnap.purviewNextLine}")
                     .build()
             )
             .addRow(
                 Row.Builder()
-                    .setTitle(kiaLine)
+                    .setTitle(mirrorSnap.kiaStatusLine)
                     .addText(
                         if (isOffDayMode) "Off-Day Kia Mode · Tap 'Camps & Fields' for 1-tap routing"
                         else "Tap 'Speak' above for audio briefing · '7-Day' for rotation"
@@ -232,7 +228,7 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
                 Action.Builder()
                     .setTitle("Speak")
                     .setOnClickListener {
-                        HopInCommuteManager.speakBriefing(carContext, hopSnap.spokenScript)
+                        HopInCommuteManager.speakBriefing(carContext, "${mirrorSnap.primaryDestinationTitle}. ${mirrorSnap.primarySubtitle}. ${mirrorSnap.purviewNextLine}.")
                         CarToast.makeText(carContext, "Reading briefing over Kia speakers...", CarToast.LENGTH_SHORT).show()
                     }
                     .build()
@@ -248,7 +244,7 @@ class GeistKiaDashboardCarScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return PaneTemplate.Builder(pane)
-            .setTitle("Geist · 2023 Kia Soul")
+            .setTitle("Geist Auto · 2023 Kia Soul")
             .setHeaderAction(Action.APP_ICON)
             .setActionStrip(actionStrip)
             .build()

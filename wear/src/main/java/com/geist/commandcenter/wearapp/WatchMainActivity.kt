@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v6.2.0)",
+                    text = "Geist Watch Companion (v6.3.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1767,6 +1767,78 @@ private fun WatchBriefingDeck(
                         onClick = {
                             closeChecked = !closeChecked
                             v62Prefs.edit().putString("close_day", if (closeChecked) todayKey else "").apply()
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        },
+                    )
+                }
+            }
+        }
+
+        // v6.3.0 (Season 2 Wave 1): Wrist Clinic-Hop Stamp & 30-Minute Haptic Lunch Break Countdown
+        item {
+            val v63Prefs = remember(context) {
+                context.getSharedPreferences("geist_watch_v63_hop_break", android.content.Context.MODE_PRIVATE)
+            }
+            var hopCount by remember { mutableStateOf(v63Prefs.getInt("hop_count", 0)) }
+            var breakEndMs by remember { mutableStateOf(v63Prefs.getLong("break_end_ms", 0L)) }
+            var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+            androidx.compose.runtime.LaunchedEffect(breakEndMs) {
+                while (breakEndMs > System.currentTimeMillis()) {
+                    kotlinx.coroutines.delay(1000L)
+                    nowTickMs = System.currentTimeMillis()
+                    if (nowTickMs >= breakEndMs) {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    }
+                }
+            }
+
+            val remSec = if (breakEndMs > nowTickMs) ((breakEndMs - nowTickMs) / 1000L).toInt() else 0
+            val mm = remSec / 60
+            val ss = remSec % 60
+            val breakLabel = if (remSec > 0) {
+                String.format(java.util.Locale.US, "⏱ %02d:%02d", mm, ss)
+            } else {
+                "30m Lunch"
+            }
+
+            WatchCard(bgColor = WatchSlateSurface) {
+                Text(
+                    text = "🚗 CLINIC HOP & 30M BREAK",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchGold,
+                )
+                Text(
+                    text = "$hopCount hop(s) stamped · ${if (remSec > 0) "Lunch running" else "Break ready"}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchTextPrimary,
+                )
+                Spacer(Modifier.height(5.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    WatchScoreChip(
+                        label = "+ Clinic Hop",
+                        bg = WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            hopCount += 1
+                            v63Prefs.edit().putInt("hop_count", hopCount).apply()
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        },
+                    )
+                    WatchScoreChip(
+                        label = breakLabel,
+                        bg = if (remSec > 0) WatchEmerald.copy(alpha = 0.28f) else WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (remSec > 0) {
+                                breakEndMs = 0L
+                            } else {
+                                breakEndMs = System.currentTimeMillis() + 30L * 60_000L
+                                nowTickMs = System.currentTimeMillis()
+                            }
+                            v63Prefs.edit().putLong("break_end_ms", breakEndMs).apply()
                             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         },
                     )

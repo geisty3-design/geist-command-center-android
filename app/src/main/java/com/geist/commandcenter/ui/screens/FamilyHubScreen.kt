@@ -428,6 +428,12 @@ fun FamilyHubScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                FamilyFridgeCoCaptainPinboardCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (familySection == "sports") {

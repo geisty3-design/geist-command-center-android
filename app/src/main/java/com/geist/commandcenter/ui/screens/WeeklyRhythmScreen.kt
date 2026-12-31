@@ -2007,6 +2007,11 @@ fun WeeklyRhythmScreen(
                 )
             }
             item {
+                BlueCardBatchSignOffAndYptDraftCard(
+                    state = state,
+                )
+            }
+            item {
                 YptSafePrerequisiteMessageCard(
                     state = state,
                 )

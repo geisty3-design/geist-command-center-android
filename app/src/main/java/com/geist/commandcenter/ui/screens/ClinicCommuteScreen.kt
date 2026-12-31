@@ -397,6 +397,17 @@ fun ClinicCommuteScreen(
 
         if (showDriving && drivingSubView == "costs") {
             item {
+                AndroidAutoHeadUnitMirrorCard(
+                    state = state,
+                )
+            }
+            item {
+                WeekdayCorridorBufferTunerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 DualKiaTrueCostAnalyzerCard(
                     state = state,
                     viewModel = viewModel,
@@ -423,6 +434,12 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkPay && paySubView == "ledgers") {
+            item {
+                MissedPunchAndSplitShiftFixerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 PayRateHistoryRaiseLedgerCard(
                     state = state,
@@ -470,6 +487,12 @@ fun ClinicCommuteScreen(
         if (showWorkShifts && shiftsSubView == "planners") {
             item {
                 MonthlyClinicRotationPainterCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                ProviderFloatPreferenceMatrixCard(
                     state = state,
                     viewModel = viewModel,
                 )
