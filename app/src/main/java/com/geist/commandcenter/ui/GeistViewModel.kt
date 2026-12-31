@@ -326,6 +326,14 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                 dao.upsertSetting(SettingEntity("reimbRatePerMile", "0.76"))
                 dao.upsertSetting(SettingEntity("ratesLocked_v311", "true"))
             }
+            if (bootSettings["purgedOutOfPurviewCouncil_v611"] != "true") {
+                dao.observeCouncilEvents().first().forEach { c ->
+                    if (!com.geist.commandcenter.data.CalendarPurviewFilter.isCouncilEventInPurview(c)) {
+                        dao.deleteCouncilEvent(c.id)
+                    }
+                }
+                dao.upsertSetting(SettingEntity("purgedOutOfPurviewCouncil_v611", "true"))
+            }
             if (bootSettings["kia2023ComplianceSeeded_v550"] != "true") {
                 dao.getVehicleById("kia-2023")?.let { kia23 ->
                     if (kia23.inspectionDue.isBlank()) {
@@ -572,7 +580,13 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         dao.observeVehicles(),
         dao.observeServiceLogs(),
     ) { events, clinics, shifts, vehicles, logs ->
-        Tuple5(events, clinics, shifts, vehicles, logs)
+        Tuple5(
+            events.filter { com.geist.commandcenter.data.CalendarPurviewFilter.isCouncilEventInPurview(it) },
+            clinics,
+            shifts,
+            vehicles,
+            logs,
+        )
     }
 
     private val corePart3 = combine(
@@ -981,6 +995,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                                     account = fresh,
                                     accessToken = fresh.accessToken,
                                     onlyOwnedCalendars = onlyOwnedCalendars,
+                                    knownUserEmails = linkedEmails,
                                 )
                             )
                         }
@@ -1399,7 +1414,9 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
                     if (res.isSuccess && res.getOrDefault(-1L) > 0L) addedCount++ else skippedExistingCount++
                 }
 
-                current.councilEvents.filter { it.district.contains("Frontier", ignoreCase = true) }.forEach { ev ->
+                current.councilEvents
+                    .filter { com.geist.commandcenter.data.CalendarPurviewFilter.isCouncilEventInPurview(it) }
+                    .forEach { ev ->
                     val title = "[${ev.district}] ${ev.title}"
                     if (com.geist.commandcenter.data.CalendarDedupeGuard.isAlreadyOnGoogleCalendar(
                             existingEvents = existingUnified,
@@ -1995,7 +2012,7 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (title.isBlank()) return
         val created = CouncilEventEntity(
-            id = UUID.randomUUID().toString(),
+            id = "${com.geist.commandcenter.data.CalendarPurviewFilter.USER_ADDED_COUNCIL_PREFIX}${UUID.randomUUID()}",
             title = title.trim(),
             dateIso = dateIso,
             time = time,

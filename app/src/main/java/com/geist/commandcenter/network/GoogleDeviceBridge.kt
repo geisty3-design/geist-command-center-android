@@ -66,6 +66,7 @@ data class UnifiedGoogleEvent(
     val source: String, // pixel | oauth
     val colorInt: Int = 0,
     val geistSyncKey: String = "",
+    val addedByUser: Boolean = true,
 )
 
 object GoogleDeviceBridge {
@@ -183,6 +184,8 @@ object GoogleDeviceBridge {
             CalendarContract.Calendars.IS_PRIMARY,
             CalendarContract.Calendars.VISIBLE,
             CalendarContract.Instances.STATUS,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+            CalendarContract.Instances.ORGANIZER,
         )
 
         val zone = ZoneId.systemDefault()
@@ -213,8 +216,9 @@ object GoogleDeviceBridge {
                     val isPrimary = cursor.getInt(13) == 1 || accountEmail.equals(calName, ignoreCase = true)
                     val isVisible = cursor.getInt(14) == 1
                     val status = cursor.getInt(15)
+                    val accessLevel = cursor.getInt(16)
+                    val organizer = cursor.getString(17).orEmpty()
 
-                    // Show EVERY visible, non-canceled event that appears in the user's Google Calendar app
                     if (!isVisible) continue
                     if (status == CalendarContract.Instances.STATUS_CANCELED) continue
 
@@ -227,6 +231,28 @@ object GoogleDeviceBridge {
                     }
 
                     val title = rawTitle.ifBlank { calName.ifBlank { "(Calendar Event)" } }
+                    val syncKey = extractGeistSyncKey(desc)
+                    val isOwnedCalendar = accessLevel >= CalendarContract.Calendars.CAL_ACCESS_OWNER ||
+                        (accessLevel == 0 && (isPrimary || ownerAccount.isBlank() || ownerAccount.equals(accountEmail, ignoreCase = true)))
+                    val addedByUser = com.geist.commandcenter.data.CalendarPurviewFilter.computeIsAddedByUserForGoogleEvent(
+                        accountEmail = accountEmail,
+                        ownerAccount = ownerAccount,
+                        isOwnedCalendar = isOwnedCalendar,
+                        organizerEmail = organizer,
+                        description = desc,
+                        geistSyncKey = syncKey,
+                        knownUserEmails = enabledAccounts,
+                    )
+                    if (!com.geist.commandcenter.data.CalendarPurviewFilter.isGoogleCalendarEventInPurview(
+                            title = title,
+                            location = location,
+                            description = desc,
+                            isAddedByUser = addedByUser,
+                            geistSyncKey = syncKey,
+                        )
+                    ) {
+                        continue
+                    }
 
                     // Android CalendarContract stores all-day event timestamps at 00:00 UTC
                     val startZdt = Instant.ofEpochMilli(begin).atZone(if (allDay) utcZone else zone)
@@ -250,7 +276,8 @@ object GoogleDeviceBridge {
                             location = location,
                             source = "pixel",
                             colorInt = dispColor,
-                            geistSyncKey = extractGeistSyncKey(desc),
+                            geistSyncKey = syncKey,
+                            addedByUser = addedByUser,
                         )
                     )
                 }
@@ -1035,18 +1062,18 @@ object GoogleDeviceBridge {
         root.optJSONArray("councilEvents")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                dao.upsertCouncilEvent(
-                    CouncilEventEntity(
-                        id = o.optString("id"),
-                        title = o.optString("title"),
-                        dateIso = o.optString("date"),
-                        time = o.optString("time"),
-                        location = o.optString("location"),
-                        district = o.optString("district", "Frontier"),
-                        roleTag = o.optString("role_tag"),
-                        notes = o.optString("notes"),
-                    )
+                val candidate = CouncilEventEntity(
+                    id = o.optString("id"),
+                    title = o.optString("title"),
+                    dateIso = o.optString("date"),
+                    time = o.optString("time"),
+                    location = o.optString("location"),
+                    district = o.optString("district", "Frontier"),
+                    roleTag = o.optString("role_tag"),
+                    notes = o.optString("notes"),
                 )
+                if (!com.geist.commandcenter.data.CalendarPurviewFilter.isCouncilEventInPurview(candidate)) continue
+                dao.upsertCouncilEvent(candidate)
                 importedItems++
             }
         }

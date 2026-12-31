@@ -267,29 +267,33 @@ fun UnifiedCalendarScreen(
             )
         }
 
-        // 4. Frontier District & Hawk Mountain Council Events
-        val frontierMode = state.settings["frontierFilterMode"] ?: "dim"
-        state.councilEvents.forEach { ev ->
-            val isFrontier = ev.district.equals("Frontier", ignoreCase = true)
-            if (!isFrontier && frontierMode == "hide") return@forEach
-            val sTime = ev.time.ifBlank { "19:00" }
-            put(
-                ev.dateIso,
-                MasterCalItem(
-                    id = "council-${ev.id}",
-                    sortTime = sTime,
-                    timeDisplay = CommuteMath.formatTime12h(sTime),
-                    category = "scouting",
-                    badgeText = "${ev.district} District · ${ev.roleTag.ifBlank { "Council" }}",
-                    dotColor = colorFrontier,
-                    title = ev.title,
-                    subtitle = listOfNotNull(
-                        ev.location.takeIf { it.isNotBlank() },
-                        ev.notes.takeIf { it.isNotBlank() },
-                    ).joinToString(" · "),
-                ),
-            )
-        }
+        // 4. Frontier District, Hawk Mountain Council & User-Added Events (Strict Purview)
+        state.councilEvents
+            .filter { com.geist.commandcenter.data.CalendarPurviewFilter.isCouncilEventInPurview(it) }
+            .forEach { ev ->
+                val sTime = ev.time.ifBlank { "19:00" }
+                val scopeLabel = when {
+                    ev.district.equals("Hawk Mountain", ignoreCase = true) -> "Hawk Mountain Council"
+                    ev.district.equals("Frontier", ignoreCase = true) -> "Frontier District"
+                    else -> ev.district
+                }
+                put(
+                    ev.dateIso,
+                    MasterCalItem(
+                        id = "council-${ev.id}",
+                        sortTime = sTime,
+                        timeDisplay = CommuteMath.formatTime12h(sTime),
+                        category = "scouting",
+                        badgeText = "$scopeLabel · ${ev.roleTag.ifBlank { "Council" }}",
+                        dotColor = colorFrontier,
+                        title = ev.title,
+                        subtitle = listOfNotNull(
+                            ev.location.takeIf { it.isNotBlank() },
+                            ev.notes.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                    ),
+                )
+            }
 
         // 5. Family, Sports & Support Hub Dated Items
         state.familyItems

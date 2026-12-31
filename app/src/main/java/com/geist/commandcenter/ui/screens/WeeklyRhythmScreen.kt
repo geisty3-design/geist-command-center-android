@@ -460,8 +460,9 @@ fun WeeklyRhythmScreen(
     val morningDone = state.journalEntries.any { it.entryDateIso == todayIso && it.mode == "morning" }
     val eveningDone = state.journalEntries.any { it.entryDateIso == todayIso && it.mode == "evening" }
 
-    val frontierEvents = state.councilEvents.filter { it.district.contains("Frontier", ignoreCase = true) }
-    val otherEvents = state.councilEvents.filterNot { it.district.contains("Frontier", ignoreCase = true) }
+    val frontierEvents = state.councilEvents.filter {
+        com.geist.commandcenter.data.CalendarPurviewFilter.isCouncilEventInPurview(it)
+    }
 
     val filteredBadges = state.meritBadges.filter { b ->
         val matchesQ = badgeQuery.isBlank() ||
@@ -1327,14 +1328,14 @@ fun WeeklyRhythmScreen(
         }
 
         // =====================================================================
-        // 3. HAWK MOUNTAIN COUNCIL EVENTS (PROMOTING FRONTIER DISTRICT)
+        // 3. HAWK MOUNTAIN COUNCIL & FRONTIER DISTRICT EVENTS (STRICT PURVIEW)
         // =====================================================================
         if (isScoutingFrontier && frontierSubView == "units") {
         item {
             CollapsibleBentoCard(
-                title = "Hawk Mountain Council",
-                subtitle = "Promotes Frontier District (Unit Commissioner & Roundtable)",
-                badgeText = "${frontierEvents.size} Frontier",
+                title = "Hawk Mountain & Frontier Schedule",
+                subtitle = "Strict Purview: Hawk Mountain Council, Frontier District & Events Added by You",
+                badgeText = "${frontierEvents.size} Active",
                 badgeContainerColor = Gold500,
                 badgeContentColor = Color(0xFF14221B),
                 initiallyExpanded = true,
@@ -1345,7 +1346,7 @@ fun WeeklyRhythmScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Frontier District events highlighted",
+                        "Outside districts & non-purview feeds automatically excluded",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -1368,25 +1369,28 @@ fun WeeklyRhythmScreen(
                     }
                 }
 
-                SegmentedPillRow(
-                    options = listOf(
-                        "dim" to "Dim Others",
-                        "collapse" to "Collapse",
-                        "all" to "Show All",
-                    ),
-                    selected = frontierMode,
-                    onSelect = { viewModel.saveSetting("frontierFilterMode", it) },
-                )
-
                 Text(
-                    "FRONTIER DISTRICT FOCUS (${frontierEvents.size})",
+                    "YOUR PURVIEW (${frontierEvents.size})",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.ExtraBold,
                 )
 
+                if (frontierEvents.isEmpty()) {
+                    Text(
+                        "No upcoming Frontier District or Hawk Mountain Council items logged yet. Tap '+ Add Event' to add one.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 frontierEvents.forEach { ev ->
                     val isOnGCal = "council:${ev.id}" in syncedGeistKeys
+                    val pillText = when {
+                        ev.district.contains("Frontier", ignoreCase = true) -> "Frontier"
+                        ev.district.contains("Hawk Mountain", ignoreCase = true) -> "Hawk Mountain"
+                        else -> "Added by Me"
+                    }
                     TonalListTile(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                     ) {
@@ -1397,7 +1401,7 @@ fun WeeklyRhythmScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    StatusCapsule(text = "Frontier")
+                                    StatusCapsule(text = pillText)
                                     if (ev.roleTag.isNotBlank()) {
                                         StatusCapsule(
                                             text = ev.roleTag,
@@ -1415,7 +1419,11 @@ fun WeeklyRhythmScreen(
                                 }
                                 Text(ev.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "${ev.dateIso} · ${CommuteMath.formatTime12h(ev.time)} · ${ev.location}",
+                                    listOfNotNull(
+                                        ev.dateIso,
+                                        CommuteMath.formatTime12h(ev.time.ifBlank { "19:00" }),
+                                        ev.location.takeIf { it.isNotBlank() },
+                                    ).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                 )
@@ -1427,66 +1435,6 @@ fun WeeklyRhythmScreen(
                                 }
                                 IconButton(onClick = { viewModel.deleteCouncilEvent(ev.id) }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Delete event", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (otherEvents.isNotEmpty()) {
-                    if (frontierMode == "collapse") {
-                        OutlinedButton(
-                            onClick = { expandCollapsed = !expandCollapsed },
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("${otherEvents.size} outside-Frontier events collapsed (${if (expandCollapsed) "Hide" else "Show"})")
-                        }
-                        if (expandCollapsed) {
-                            otherEvents.forEach { ev ->
-                                TonalListTile(modifier = Modifier.alpha(0.68f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("${ev.district} · ${ev.dateIso}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(ev.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                        }
-                                        IconButton(onClick = { viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) }) {
-                                            Icon(Icons.Default.CalendarMonth, contentDescription = "Add to Google Calendar", modifier = Modifier.size(17.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Text(
-                            "OTHER DISTRICTS (${otherEvents.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        otherEvents.forEach { ev ->
-                            TonalListTile(modifier = Modifier.alpha(if (frontierMode == "dim") 0.52f else 1f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("${ev.district} · ${ev.dateIso}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(ev.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = { viewModel.syncCouncilEventToGoogleCalendar(context, ev, openFallback = true) }) {
-                                            Icon(Icons.Default.CalendarMonth, contentDescription = "Add to Google Calendar", modifier = Modifier.size(17.dp))
-                                        }
-                                        IconButton(onClick = { viewModel.deleteCouncilEvent(ev.id) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete event", modifier = Modifier.size(17.dp))
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -2388,7 +2336,7 @@ fun WeeklyRhythmScreen(
                 }
                 ModernTextField(value = evLoc, onValueChange = { evLoc = it }, label = "Location", modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("Frontier", "Cacoosing", "Appalachian", "Blue Mountain", "Council-Wide").forEach { d ->
+                    listOf("Frontier", "Hawk Mountain").forEach { d ->
                         FilterChip(selected = evDistrict == d, onClick = { evDistrict = d }, label = { Text(d) })
                     }
                 }

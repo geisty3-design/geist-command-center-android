@@ -3672,6 +3672,183 @@ class DomainLogicTest {
         )
         assertEquals(3, parsedWins.size)
     }
+
+    @Test
+    fun version611CalendarPurviewFilterKeepsOnlyHawkMountainFrontierOrAddedByUser() {
+        val filter = com.geist.commandcenter.data.CalendarPurviewFilter
+
+        // 1. Events added by Chad on his own Google Calendar (personal, work, family) -> ALWAYS KEPT
+        val chadPersonalAdded = filter.computeIsAddedByUserForGoogleEvent(
+            accountEmail = "Geisty3@gmail.com",
+            ownerAccount = "Geisty3@gmail.com",
+            isOwnedCalendar = true,
+            organizerEmail = "Geisty3@gmail.com",
+        )
+        assertTrue(chadPersonalAdded)
+        assertTrue(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Exeter Derm Clinic 8:00-4:30",
+                location = "6 Hearthstone Ct, Reading, PA",
+                isAddedByUser = chadPersonalAdded,
+            )
+        )
+        assertTrue(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Aubree Marching Band Competition & Family Dinner",
+                isAddedByUser = chadPersonalAdded,
+            )
+        )
+        // Personal hike at Blue Mountain (not a district Scouting event) added by Chad -> KEPT
+        assertTrue(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Blue Mountain Hike with Chase",
+                isAddedByUser = chadPersonalAdded,
+            )
+        )
+
+        // 2. Subscribed / Read-Only External Calendar Feeds (not added by Chad)
+        val subscribedCouncilFeed = filter.computeIsAddedByUserForGoogleEvent(
+            accountEmail = "Geisty3@gmail.com",
+            ownerAccount = "hmc528@group.calendar.google.com",
+            isOwnedCalendar = false,
+            organizerEmail = "hmc528@group.calendar.google.com",
+        )
+        assertFalse(subscribedCouncilFeed)
+
+        // Subscribed items saying Frontier or Hawk Mountain -> KEPT
+        assertTrue(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Frontier District Roundtable",
+                description = "Monthly Unit Commissioner & Roundtable Staff breakout",
+                isAddedByUser = subscribedCouncilFeed,
+            )
+        )
+        assertTrue(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Hawk Mountain Council Recognition Dinner",
+                isAddedByUser = subscribedCouncilFeed,
+            )
+        )
+        assertTrue(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Spring Beaver Day",
+                location = "Hawk Mountain Scout Reservation",
+                isAddedByUser = subscribedCouncilFeed,
+            )
+        )
+
+        // Subscribed items for outside districts (even if description mentions Hawk Mountain Council!) -> DROPPED
+        assertFalse(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Cacoosing District Roundtable",
+                description = "Hawk Mountain Council monthly district meeting",
+                isAddedByUser = subscribedCouncilFeed,
+            )
+        )
+        assertFalse(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Appalachian District Klondike Derby",
+                description = "Hawk Mountain Council",
+                isAddedByUser = subscribedCouncilFeed,
+            )
+        )
+        assertFalse(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Blue Mountain District Committee Meeting",
+                isAddedByUser = subscribedCouncilFeed,
+            )
+        )
+
+        // Subscribed US Holidays / third-party invites not added by Chad and not Frontier/Hawk Mountain -> DROPPED
+        val holidayAdded = filter.computeIsAddedByUserForGoogleEvent(
+            accountEmail = "Geisty3@gmail.com",
+            ownerAccount = "en.usa#holiday@group.v.calendar.google.com",
+            isOwnedCalendar = false,
+        )
+        assertFalse(holidayAdded)
+        assertFalse(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Arbor Day",
+                isAddedByUser = holidayAdded,
+            )
+        )
+
+        // External Black Pug / 247scouting ICS import into owned calendar -> still requires Frontier or Hawk Mountain
+        val importedFeedOnOwned = filter.computeIsAddedByUserForGoogleEvent(
+            accountEmail = "Geisty3@gmail.com",
+            ownerAccount = "Geisty3@gmail.com",
+            isOwnedCalendar = true,
+            organizerEmail = "Geisty3@gmail.com",
+            description = "Register at https://scoutingevent.com/528-event",
+            uidOrSyncId = "ev-99@247scouting.com",
+        )
+        assertFalse(importedFeedOnOwned)
+        assertFalse(
+            filter.isGoogleCalendarEventInPurview(
+                title = "District Pinewood Derby",
+                description = "Register at https://scoutingevent.com/528-event",
+                isAddedByUser = importedFeedOnOwned,
+            )
+        )
+        assertTrue(
+            filter.isGoogleCalendarEventInPurview(
+                title = "Frontier District Pinewood Derby",
+                description = "Register at https://scoutingevent.com/528-event",
+                isAddedByUser = importedFeedOnOwned,
+            )
+        )
+
+        // 3. Local CouncilEventEntity purview check
+        val userAddedCustom = com.geist.commandcenter.data.CouncilEventEntity(
+            id = "user-ce-101",
+            title = "Troop 595 Unit Visit",
+            dateIso = "2027-01-14",
+            time = "19:00",
+            location = "Birdsboro",
+            district = "Frontier",
+            roleTag = "Unit Commissioner",
+            notes = "",
+        )
+        val legacyCacoosing = com.geist.commandcenter.data.CouncilEventEntity(
+            id = "ce-4",
+            title = "Cacoosing District Roundtable",
+            dateIso = "2027-01-14",
+            time = "19:00",
+            location = "Wyomissing",
+            district = "Cacoosing",
+            roleTag = "District",
+            notes = "",
+        )
+        val hawkMountainEvent = com.geist.commandcenter.data.CouncilEventEntity(
+            id = "ce-hmc",
+            title = "Hawk Mountain Council Camporee",
+            dateIso = "2027-04-18",
+            time = "08:00",
+            location = "HMSR",
+            district = "Hawk Mountain",
+            roleTag = "Council",
+            notes = "",
+        )
+        assertTrue(filter.isCouncilEventInPurview(userAddedCustom))
+        assertFalse(filter.isCouncilEventInPurview(legacyCacoosing))
+        assertTrue(filter.isCouncilEventInPurview(hawkMountainEvent))
+
+        // 4. Autopilot council detector rejects non-purview items
+        assertEquals(
+            null,
+            com.geist.commandcenter.autopilot.AutopilotEngine.detectCouncilEventKind(
+                "Cacoosing District Roundtable",
+                "Reading, PA",
+            )
+        )
+        assertEquals(
+            "Frontier" to "Roundtable",
+            com.geist.commandcenter.autopilot.AutopilotEngine.detectCouncilEventKind(
+                "Frontier District Roundtable",
+                "Birdsboro, PA",
+            )
+        )
+    }
 }
 
 

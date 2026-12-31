@@ -124,9 +124,15 @@ object AutopilotEngine {
     }
 
     fun detectCouncilEventKind(title: String, location: String): Pair<String, String>? {
+        if (!com.geist.commandcenter.data.CalendarPurviewFilter.mentionsHawkMountainOrFrontier(
+                title = title,
+                location = location,
+            )
+        ) {
+            return null
+        }
         val combined = "$title $location".lowercase(Locale.US)
-        if (SCOUTING_COUNCIL_WORDS.none { combined.contains(it) }) return null
-        val isFrontier = combined.contains("frontier") || combined.contains("roundtable") || combined.contains("commissioner")
+        val isFrontier = combined.contains("frontier")
         val district = if (isFrontier) "Frontier" else "Hawk Mountain"
         val role = when {
             combined.contains("roundtable") -> "Roundtable"

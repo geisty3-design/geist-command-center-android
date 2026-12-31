@@ -203,30 +203,33 @@ object GoogleWorkspaceRestClient {
         }.getOrNull()
     }
 
-    // 1. Google Calendar v3 (fetches ALL calendars — primary, secondary, shared, family, work, holidays — by default)
+    // 1. Google Calendar v3 (fetches calendars & filters out-of-purview items not mentioning Hawk Mountain, Frontier, or added by user)
     fun fetchCalendarEvents(
         account: GoogleAccountEntity,
         accessToken: String,
         onlyOwnedCalendars: Boolean = false,
+        knownUserEmails: Set<String> = emptySet(),
     ): List<UnifiedGoogleEvent> =
         runCatching {
             val timeMin = URLEncoder.encode(Instant.now().minusSeconds(3600L * 24 * 90).toString(), "UTF-8")
             val timeMax = URLEncoder.encode(Instant.now().plusSeconds(3600L * 24 * 365).toString(), "UTF-8")
 
-            val calTargets = mutableListOf("primary" to account.roleLabel)
+            data class CalTarget(val id: String, val label: String, val isOwned: Boolean)
+            val calTargets = mutableListOf(CalTarget("primary", account.roleLabel, true))
             if (!onlyOwnedCalendars) {
                 runCatching {
                     val calListJson = JSONObject(
                         httpApiRequest("GET", "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250", accessToken)
                     )
                     val cals = calListJson.optJSONArray("items") ?: JSONArray()
-                    val discovered = mutableListOf<Pair<String, String>>()
+                    val discovered = mutableListOf<CalTarget>()
                     for (i in 0 until cals.length()) {
                         val c = cals.optJSONObject(i) ?: continue
                         val cid = c.optString("id")
-                        if (!c.optBoolean("deleted", false) && !c.optBoolean("hidden", false) && cid.isNotBlank()) {
+                        if (!c.optBoolean("deleted", false) && !c.optBoolean("hidden", false) && c.optBoolean("selected", true) && cid.isNotBlank()) {
                             val cName = c.optString("summaryOverride").ifBlank { c.optString("summary", account.roleLabel) }
-                            discovered.add(cid to cName)
+                            val isOwned = c.optBoolean("primary", false) || c.optString("accessRole") == "owner"
+                            discovered.add(CalTarget(cid, cName, isOwned))
                         }
                     }
                     if (discovered.isNotEmpty()) {
@@ -239,7 +242,7 @@ object GoogleWorkspaceRestClient {
             val zone = ZoneId.systemDefault()
             val list = mutableListOf<UnifiedGoogleEvent>()
 
-            for ((calId, calLabel) in calTargets.take(50)) {
+            for ((calId, calLabel, isOwnedCal) in calTargets.take(50)) {
                 runCatching {
                     val encCal = URLEncoder.encode(calId, "UTF-8")
                     val url = "https://www.googleapis.com/calendar/v3/calendars/$encCal/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=$timeMin&timeMax=$timeMax"
@@ -253,6 +256,39 @@ object GoogleWorkspaceRestClient {
                         val summary = ev.optString("summary", "").trim().ifBlank { calLabel.ifBlank { "(Calendar Event)" } }
                         val loc = ev.optString("location", "")
                         val desc = ev.optString("description", "")
+                        val iCalUid = ev.optString("iCalUID", "")
+                        val creatorObj = ev.optJSONObject("creator")
+                        val organizerObj = ev.optJSONObject("organizer")
+                        val creatorEmail = creatorObj?.optString("email").orEmpty()
+                        val organizerEmail = organizerObj?.optString("email").orEmpty()
+                        val isSelf = (creatorObj?.optBoolean("self", false) == true) ||
+                            (organizerObj?.optBoolean("self", false) == true)
+                        val syncKey = GoogleDeviceBridge.extractGeistSyncKey(desc)
+
+                        val ownerAcct = if (calId.equals("primary", ignoreCase = true)) account.email else calId
+                        val addedByUser = com.geist.commandcenter.data.CalendarPurviewFilter.computeIsAddedByUserForGoogleEvent(
+                            accountEmail = account.email,
+                            ownerAccount = ownerAcct,
+                            isOwnedCalendar = isOwnedCal,
+                            organizerEmail = organizerEmail,
+                            creatorEmail = creatorEmail,
+                            isOrganizerSelf = isSelf,
+                            description = desc,
+                            geistSyncKey = syncKey,
+                            knownUserEmails = knownUserEmails,
+                            uidOrSyncId = iCalUid,
+                        )
+                        if (!com.geist.commandcenter.data.CalendarPurviewFilter.isGoogleCalendarEventInPurview(
+                                title = summary,
+                                location = loc,
+                                description = desc,
+                                isAddedByUser = addedByUser,
+                                geistSyncKey = syncKey,
+                            )
+                        ) {
+                            continue
+                        }
+
                         val startObj = ev.optJSONObject("start")
                         val endObj = ev.optJSONObject("end")
                         val dtStr = startObj?.optString("dateTime").orEmpty()
@@ -278,7 +314,8 @@ object GoogleWorkspaceRestClient {
                                     allDay = false,
                                     location = loc,
                                     source = "oauth",
-                                    geistSyncKey = GoogleDeviceBridge.extractGeistSyncKey(desc),
+                                    geistSyncKey = syncKey,
+                                    addedByUser = addedByUser,
                                 )
                             )
                         } else if (dStr.isNotBlank()) {
@@ -298,7 +335,8 @@ object GoogleWorkspaceRestClient {
                                     allDay = true,
                                     location = loc,
                                     source = "oauth",
-                                    geistSyncKey = GoogleDeviceBridge.extractGeistSyncKey(desc),
+                                    geistSyncKey = syncKey,
+                                    addedByUser = addedByUser,
                                 )
                             )
                         }
