@@ -1460,9 +1460,9 @@ fun WeeklyRhythmScreen(
                 ) {
                     Text(
                         text = if (showTodayExtraTools) {
-                            "Hide Extra Planning, Payday & Voice Tools"
+                            "Hide Extra Planning, Search, Payday & Voice Tools"
                         } else {
-                            "Show Planning, Payday & Voice Tools (9)"
+                            "Show Search, Planning, Payday & Voice Tools (10)"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -1470,6 +1470,11 @@ fun WeeklyRhythmScreen(
                 }
             }
             if (showTodayExtraTools) {
+                item {
+                    MasterCommandSearchAndVaultCapsuleCard(
+                        state = state,
+                    )
+                }
                 item {
                     V4AdaptiveCommandDeckAndAskCard(
                         state = state,
@@ -2059,6 +2064,12 @@ fun WeeklyRhythmScreen(
             }
             item {
                 FrontierRoundtableProgramAndAgendaCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                FrontierCommissionerAnnualCharterRollupCard(
                     state = state,
                     viewModel = viewModel,
                 )

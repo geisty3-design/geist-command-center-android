@@ -3849,6 +3849,213 @@ class DomainLogicTest {
             )
         )
     }
+
+    @Test
+    fun version62Wave10CapstoneAllSevenFlagshipEnginesWork() {
+        // 1. Paycheck Stub & Biweekly Deposit Reconciler ($21.96/hr + $32.94/hr OT + $0.76/mi reimb)
+        val timeEntries = listOf(
+            com.geist.commandcenter.data.TimeEntryEntity(
+                id = "te-1",
+                dateIso = "2026-12-21",
+                clinicId = "exeter",
+                clockInTime = "08:00",
+                clockOutTime = "18:30", // 10.5h - 0.5h = 10.0h
+                clockInEpochMs = 0L,
+                clockOutEpochMs = 0L,
+                breakMinutes = 30,
+                breakStartEpochMs = 0L,
+                notes = "",
+            ),
+            com.geist.commandcenter.data.TimeEntryEntity(
+                id = "te-2",
+                dateIso = "2026-12-22",
+                clinicId = "lancaster",
+                clockInTime = "07:00",
+                clockOutTime = "22:30", // 15.5h - 0.5h = 15.0h
+                clockInEpochMs = 0L,
+                clockOutEpochMs = 0L,
+                breakMinutes = 30,
+                breakStartEpochMs = 0L,
+                notes = "",
+            ),
+            com.geist.commandcenter.data.TimeEntryEntity(
+                id = "te-3",
+                dateIso = "2026-12-23",
+                clinicId = "lancaster",
+                clockInTime = "07:00",
+                clockOutTime = "24:00".let { "23:30" }, // 16.5h - 0.5h = 16.0h -> week total 41.0h (40 Reg + 1 OT)
+                clockInEpochMs = 0L,
+                clockOutEpochMs = 0L,
+                breakMinutes = 30,
+                breakStartEpochMs = 0L,
+                notes = "",
+            ),
+        )
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-home",
+                dateIso = "2026-12-21",
+                clinicId = "exeter", // Home rule -> $0.00 reimb
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 16.4,
+                leaveBy = "07:29",
+                mileageApplied = true,
+                notes = "",
+            ),
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-travel",
+                dateIso = "2026-12-22",
+                clinicId = "lancaster", // 72.0 - 6.9 = 65.1 mi * 0.76 = $49.48
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 72.0,
+                leaveBy = "06:57",
+                mileageApplied = true,
+                notes = "",
+            ),
+        )
+        val expectedGross = 40.0 * 21.96 + 1.0 * 32.94 // 878.40 + 32.94 = 911.34
+        val stubOk = com.geist.commandcenter.data.PaycheckStubEntry(
+            id = "stub-1",
+            periodStartIso = "2026-12-21",
+            periodEndIso = "2027-01-03",
+            payDateIso = "2027-01-08",
+            actualGrossOnStubUsd = 911.34,
+            actualNetDepositUsd = 710.85,
+            actualMileageDepositUsd = 49.48,
+        )
+        val recState = com.geist.commandcenter.data.PaycheckStubAndDepositReconcilerEngine.upsertStub(
+            com.geist.commandcenter.data.PaycheckStubAndDepositReconcilerEngine.parseState(null),
+            stubOk,
+        )
+        val recParsed = com.geist.commandcenter.data.PaycheckStubAndDepositReconcilerEngine.parseState(
+            com.geist.commandcenter.data.PaycheckStubAndDepositReconcilerEngine.encodeState(recState)
+        )
+        assertEquals(1, recParsed.stubs.size)
+        val recReport = com.geist.commandcenter.data.PaycheckStubAndDepositReconcilerEngine.reconcilePeriod(
+            periodStartIso = "2026-12-21",
+            periodEndIso = "2027-01-03",
+            timeEntries = timeEntries,
+            shifts = shifts,
+            stub = recParsed.stubs.first(),
+        )
+        assertEquals(expectedGross, recReport.expectedGrossWagesUsd, 0.01)
+        assertEquals(65.1, recReport.reimbursableMiles, 0.05)
+        assertEquals(49.48, recReport.expectedMileageReimbursementUsd, 0.02)
+        assertEquals("Matched", recReport.statusBadge)
+
+        // 2. Clinic Opening & Closing Room-Turn Checklist (Zero PHI)
+        var rt = com.geist.commandcenter.data.ClinicOpeningAndClosingRoomTurnEngine.parseState(null, "2026-12-31")
+        rt = com.geist.commandcenter.data.ClinicOpeningAndClosingRoomTurnEngine.toggleItem(rt, "autoclave-power", "opening")
+        rt = com.geist.commandcenter.data.ClinicOpeningAndClosingRoomTurnEngine.toggleItem(rt, "specimen-manifest-count", "closing")
+        val rtParsed = com.geist.commandcenter.data.ClinicOpeningAndClosingRoomTurnEngine.parseState(
+            com.geist.commandcenter.data.ClinicOpeningAndClosingRoomTurnEngine.encodeState(rt),
+            "2026-12-31",
+        )
+        val (openDone, closeDone, _) = com.geist.commandcenter.data.ClinicOpeningAndClosingRoomTurnEngine.completionSummary(rtParsed)
+        assertEquals(1, openDone)
+        assertEquals(1, closeDone)
+
+        // 3. Eagle Court of Honor & 18th-Birthday Runway
+        val profiles = com.geist.commandcenter.data.EagleCourtOfHonorAndBirthdayRunwayEngine.parseProfiles(null).toMutableMap()
+        val aubreeNext = com.geist.commandcenter.data.EagleCourtOfHonorAndBirthdayRunwayEngine.toggleCohStep(
+            profiles["aubree"]!!.copy(birthDateIso = "2011-05-15"),
+            "national-cert-verify",
+        )
+        profiles["aubree"] = aubreeNext
+        val parsedProfiles = com.geist.commandcenter.data.EagleCourtOfHonorAndBirthdayRunwayEngine.parseProfiles(
+            com.geist.commandcenter.data.EagleCourtOfHonorAndBirthdayRunwayEngine.encodeProfiles(profiles)
+        )
+        val runwayEval = com.geist.commandcenter.data.EagleCourtOfHonorAndBirthdayRunwayEngine.evaluateRunway(
+            profile = parsedProfiles["aubree"]!!,
+            earnedTotalBadges = 15,
+            earnedEagleRequiredBadges = 11,
+            today = java.time.LocalDate.of(2026, 12, 31),
+        )
+        assertEquals("2029-05-15", runwayEval.eighteenthBirthdayIso)
+        assertEquals(6, runwayEval.remainingBadgesTo21)
+        assertEquals(3, runwayEval.remainingEagleRequiredTo14)
+        assertEquals(1, runwayEval.cohCompletedCount)
+
+        // 4. Frontier Commissioner Annual Charter Rollup (strictly excludes outside districts!)
+        var fState = com.geist.commandcenter.data.FrontierCommissionerAnnualCharterRollupEngine.parseState(null, 2026)
+        fState = com.geist.commandcenter.data.FrontierCommissionerAnnualCharterRollupEngine.toggleUnitRecharter(fState, "Troop 595")
+        val fParsed = com.geist.commandcenter.data.FrontierCommissionerAnnualCharterRollupEngine.parseState(
+            com.geist.commandcenter.data.FrontierCommissionerAnnualCharterRollupEngine.encodeState(fState),
+            2026,
+        )
+        val fReport = com.geist.commandcenter.data.FrontierCommissionerAnnualCharterRollupEngine.buildAnnualRollup(
+            state = fParsed,
+            commissionerLogs = listOf(
+                com.geist.commandcenter.data.CommissionerLogEntity("cl-1", "Troop 595", "2026-11-12", "Unit Visit", "Strong", "Recharter check"),
+            ),
+            councilEvents = listOf(
+                com.geist.commandcenter.data.CouncilEventEntity("user-ce-1", "Frontier District Roundtable", "2026-12-09", "19:00", "Birdsboro", "Frontier", "Roundtable", ""),
+                com.geist.commandcenter.data.CouncilEventEntity("ce-out", "Cacoosing District Roundtable", "2026-12-09", "19:00", "Reading", "Cacoosing", "Roundtable", ""),
+            ),
+        )
+        assertEquals(1, fReport.totalTouchpoints)
+        assertEquals(1, fReport.purviewCouncilEventsCount)
+        assertEquals(1, fReport.recharterReadyCount)
+
+        // 5. Dual-Kia Tire Tread & 12V Battery Health
+        val kiaSpecs = com.geist.commandcenter.data.DualKiaTireBatteryAndSeasonalHealthEngine.parseSpecs(null).toMutableMap()
+        kiaSpecs["kia-2023"] = kiaSpecs["kia-2023"]!!.copy(treadFront32nds = 6, treadRear32nds = 7)
+        val kiaParsed = com.geist.commandcenter.data.DualKiaTireBatteryAndSeasonalHealthEngine.parseSpecs(
+            com.geist.commandcenter.data.DualKiaTireBatteryAndSeasonalHealthEngine.encodeSpecs(kiaSpecs)
+        )
+        val kiaEval = com.geist.commandcenter.data.DualKiaTireBatteryAndSeasonalHealthEngine.evaluateVehicle(
+            kiaParsed["kia-2023"]!!,
+            java.time.LocalDate.of(2026, 12, 31),
+        )
+        assertEquals(6, kiaEval.minTread32nds)
+        assertTrue(kiaEval.treadStatusBadge.contains("PA Pass"))
+
+        // 6. Household 19508 Emergency & Shutoff Quick-Card
+        var hState = com.geist.commandcenter.data.HouseholdEmergencyAndShutoffQuickCardEngine.parseState(null)
+        hState = com.geist.commandcenter.data.HouseholdEmergencyAndShutoffQuickCardEngine.toggleStormItem(hState, "sump-backup-ok")
+        val hParsed = com.geist.commandcenter.data.HouseholdEmergencyAndShutoffQuickCardEngine.parseState(
+            com.geist.commandcenter.data.HouseholdEmergencyAndShutoffQuickCardEngine.encodeState(hState)
+        )
+        assertTrue(hParsed.stormReadyDonePipe.contains("sump-backup-ok"))
+
+        // 7. Master Global Search & Geist Vault Year Capsule
+        val searchHits = com.geist.commandcenter.data.MasterCommandSearchAndVaultCapsuleEngine.searchAllDomains(
+            query = "Lancaster",
+            clinics = com.geist.commandcenter.data.SeedData.clinics(),
+            playbooks = emptyList(),
+            shifts = shifts,
+            meritBadges = com.geist.commandcenter.data.SeedData.meritBadges(),
+            scoutProgress = emptyList(),
+            mbSessions = emptyList(),
+            councilEvents = emptyList(),
+            commissionerLogs = emptyList(),
+            serviceLogs = emptyList(),
+            familyItems = emptyList(),
+            journalEntries = emptyList(),
+        )
+        assertTrue(searchHits.size >= 2)
+
+        val capsule = com.geist.commandcenter.data.MasterCommandSearchAndVaultCapsuleEngine.buildYearCapsule(
+            year = 2026,
+            shifts = shifts,
+            scoutProgress = emptyList(),
+            mbSessions = emptyList(),
+            councilEvents = listOf(
+                com.geist.commandcenter.data.CouncilEventEntity("user-ce-1", "Frontier Roundtable", "2026-12-09", "19:00", "Birdsboro", "Frontier", "Roundtable", ""),
+            ),
+            commissionerLogs = emptyList(),
+            serviceLogs = emptyList(),
+            journalEntries = emptyList(),
+        )
+        assertEquals(2, capsule.shiftsCompleted)
+        assertEquals(49.48, capsule.taxFreeReimbursementUsd, 0.02)
+    }
 }
 
 

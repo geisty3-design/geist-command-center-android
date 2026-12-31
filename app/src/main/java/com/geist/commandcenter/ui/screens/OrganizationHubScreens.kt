@@ -434,6 +434,12 @@ private fun KidsScoutingSubScreen(
                             defaultYouthId = selectedKid,
                         )
 
+                        EagleCourtOfHonorAndBirthdayRunwayCard(
+                            state = state,
+                            viewModel = viewModel,
+                            initialYouthKey = selectedKid,
+                        )
+
                         EagleServiceProjectPlannerCard(
                             state = state,
                             viewModel = viewModel,

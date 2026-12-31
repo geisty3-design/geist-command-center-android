@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v6.1.1)",
+                    text = "Geist Watch Companion (v6.2.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1716,6 +1716,60 @@ private fun WatchBriefingDeck(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // v6.2.0 (Wave 10 Capstone): Wrist Purview & Room-Turn Closeout Glance
+        item {
+            val v62Prefs = remember(context) {
+                context.getSharedPreferences("geist_watch_v62_capstone", android.content.Context.MODE_PRIVATE)
+            }
+            val todayKey = remember { java.time.LocalDate.now().toString() }
+            var openChecked by remember { mutableStateOf(v62Prefs.getString("open_day", "") == todayKey) }
+            var closeChecked by remember { mutableStateOf(v62Prefs.getString("close_day", "") == todayKey) }
+
+            WatchCard(bgColor = WatchSlateSurface) {
+                Text(
+                    text = "🧭 PURVIEW · HMC #528 / FRONTIER",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchGold,
+                )
+                Text(
+                    text = if (snapshot.nextEventTitle.isNotBlank()) {
+                        snapshot.nextEventTitle
+                    } else {
+                        "Calendar clean · Strict purview active"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(5.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    WatchScoreChip(
+                        label = if (openChecked) "✓ Open OK" else "Room Open",
+                        bg = if (openChecked) WatchEmerald.copy(alpha = 0.28f) else WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            openChecked = !openChecked
+                            v62Prefs.edit().putString("open_day", if (openChecked) todayKey else "").apply()
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        },
+                    )
+                    WatchScoreChip(
+                        label = if (closeChecked) "✓ Close OK" else "Room Close",
+                        bg = if (closeChecked) WatchEmerald.copy(alpha = 0.28f) else WatchForestElevated,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            closeChecked = !closeChecked
+                            v62Prefs.edit().putString("close_day", if (closeChecked) todayKey else "").apply()
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        },
+                    )
                 }
             }
         }

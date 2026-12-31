@@ -409,6 +409,12 @@ fun ClinicCommuteScreen(
                 )
             }
             item {
+                DualKiaTireBatteryAndSeasonalHealthCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 PaTurnpikeFuelProfitAndCorridorCard(
                     state = state,
                     viewModel = viewModel,
@@ -419,6 +425,12 @@ fun ClinicCommuteScreen(
         if (showWorkPay && paySubView == "ledgers") {
             item {
                 PayRateHistoryRaiseLedgerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                PaycheckStubAndDepositReconcilerCard(
                     state = state,
                     viewModel = viewModel,
                 )
@@ -507,6 +519,12 @@ fun ClinicCommuteScreen(
                     state = state,
                     viewModel = viewModel,
                     defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
+            item {
+                ClinicOpeningAndClosingRoomTurnCard(
+                    state = state,
+                    viewModel = viewModel,
                 )
             }
             item {

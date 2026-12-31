@@ -422,6 +422,12 @@ fun FamilyHubScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                HouseholdEmergencyAndShutoffQuickCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (familySection == "sports") {

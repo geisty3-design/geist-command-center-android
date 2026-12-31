@@ -451,6 +451,12 @@ fun AnchorJournalScreen(
         }
 
         item {
+            MasterCommandSearchAndVaultCapsuleCard(
+                state = state,
+            )
+        }
+
+        item {
             ClinicTrailStepAndFitnessTimerCard(
                 state = state,
                 viewModel = viewModel,
