@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v6.3.1)",
+                    text = "Geist Watch Companion (v6.3.2)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,

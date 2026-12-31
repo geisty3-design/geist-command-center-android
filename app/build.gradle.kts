@@ -15,8 +15,8 @@ android {
         applicationId = "com.geist.commandcenter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 60301
-        versionName = "6.3.1"
+        versionCode = 60302
+        versionName = "6.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("Boolean", "WEAR_SDK_ENABLED", wearSdkEnabled.toString())
     }
@@ -109,7 +109,8 @@ dependencies {
 
     if (wearSdkEnabled) {
         implementation("com.google.android.gms:play-services-wearable:18.2.0")
-        // Official Android Auto Car App Library + Projected Host Adapter for 2023 Kia Soul Infotainment Display
+        // Official Android Auto MediaBrowserServiceCompat + Car App Library for 2023 Kia Soul 10.25" Display
+        implementation("androidx.media:media:1.7.0")
         implementation("androidx.car.app:app:1.4.0")
         implementation("androidx.car.app:app-projected:1.4.0")
         // 100% On-Device Offline ML Kit Latin Text Recognition (Schedule / Service / Credential OCR)

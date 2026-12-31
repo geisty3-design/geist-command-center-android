@@ -5,9 +5,13 @@
 -keep class com.geist.commandcenter.wear.** { *; }
 -keep class com.geist.commandcenter.car.** { *; }
 -keep class androidx.car.app.** { *; }
+-keep class androidx.media.** { *; }
+-keep class android.support.v4.media.** { *; }
 -keep class com.geist.commandcenter.ocr.** { *; }
 -keep class com.geist.commandcenter.pdf.** { *; }
 -keep class com.geist.commandcenter.commute.** { *; }
 -dontwarn com.google.android.gms.**
 -dontwarn com.google.mlkit.**
 -dontwarn androidx.car.**
+-dontwarn androidx.media.**
+-dontwarn android.support.v4.media.**

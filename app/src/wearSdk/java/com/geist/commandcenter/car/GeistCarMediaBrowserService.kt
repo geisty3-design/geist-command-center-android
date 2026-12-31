@@ -1,0 +1,475 @@
+package com.geist.commandcenter.car
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.Bundle
+import android.support.v4.media.MediaBrowserCompat
+import android.support.v4.media.MediaDescriptionCompat
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import androidx.media.MediaBrowserServiceCompat
+import com.geist.commandcenter.autopilot.GeistNotificationScheduler
+import com.geist.commandcenter.commute.HopInCommuteManager
+import com.geist.commandcenter.data.AndroidAutoHeadUnitMirrorEngine
+import com.geist.commandcenter.data.AndroidAutoMediaDeckEngine
+import com.geist.commandcenter.data.CarMediaDeckItem
+import com.geist.commandcenter.data.CommuteMath
+import com.geist.commandcenter.data.GeistDatabase
+import com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine
+import com.geist.commandcenter.data.SettingEntity
+import com.geist.commandcenter.data.TimeEntryEntity
+import com.geist.commandcenter.wear.PhoneWatchSyncManager
+import com.geist.commandcenter.widget.GeistCommandWidgetProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+/**
+ * Official Android Auto `MediaBrowserServiceCompat` Command Deck for the 2023 Kia Soul 10.25" Screen.
+ *
+ * Uses `<uses name="media" />` (`android.media.browse.MediaBrowserService`), which Google Play Services'
+ * `CarProjectionValidator` officially permits for non-Play-Store GitHub APKs when `Unknown sources` is on,
+ * rendering:
+ *  - Immediate entry in Pixel `Android Auto -> Customize launcher` and the Kia Soul app drawer
+ *  - 4 touchable top-bar tabs on the 2023 Kia Soul 10.25" screen (`Today & Clock`, `7-Day & Clinics`,
+ *    `Scouting #528`, `Kia & Family`)
+ *  - Coolwalk split-screen dashboard tile right next to Google Maps with 1-tap `Clock In/Out` & `Route` buttons
+ */
+class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var mediaSession: MediaSessionCompat? = null
+    private var badgeBitmap: Bitmap? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching {
+            badgeBitmap = buildForestGoldCarArtwork()
+            val session = MediaSessionCompat(this, "GeistAutoKiaSoulSession").apply {
+                isActive = true
+                setCallback(CarDeckCallback())
+            }
+            mediaSession = session
+            sessionToken = session.sessionToken
+            publishIdleMetadata(
+                title = "Geist Command Center · 2023 Kia Soul",
+                subtitle = "Tap Browse (☰) for Today & Clock, 7-Day Clinics, Scouting #528 & Kia Garage",
+            )
+            updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
+            refreshNowPlayingFromDbAsync()
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching {
+            HopInCommuteManager.stopSpeaking()
+            mediaSession?.isActive = false
+            mediaSession?.release()
+            mediaSession = null
+            serviceScope.cancel()
+        }
+        super.onDestroy()
+    }
+
+    override fun onGetRoot(
+        clientPackageName: String,
+        clientUid: Int,
+        rootHints: Bundle?,
+    ): BrowserRoot {
+        val extras = Bundle().apply {
+            putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
+            // 1 = List items so full Leave-By, Reimbursement & Clock subtitles read cleanly on the 10.25" display
+            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
+        }
+        return BrowserRoot(AndroidAutoMediaDeckEngine.ROOT_ID, extras)
+    }
+
+    override fun onLoadChildren(
+        parentId: String,
+        result: Result<MutableList<MediaBrowserCompat.MediaItem>>,
+    ) {
+        if (parentId == AndroidAutoMediaDeckEngine.ROOT_ID) {
+            val tabs = AndroidAutoMediaDeckEngine.rootTabs()
+                .map { it.toMediaItem() }
+                .toMutableList()
+            result.sendResult(tabs)
+            return
+        }
+
+        result.detach()
+        serviceScope.launch(Dispatchers.IO) {
+            val built = runCatching {
+                val dao = GeistDatabase.getInstance(applicationContext).dao()
+                val items = AndroidAutoMediaDeckEngine.buildTabItems(
+                    tabId = parentId,
+                    todayIso = LocalDate.now().toString(),
+                    clinics = dao.observeClinics().first(),
+                    shifts = dao.observeShifts().first(),
+                    timeEntries = dao.observeTimeEntries().first(),
+                    vehicles = dao.observeVehicles().first(),
+                    councilEvents = dao.observeCouncilEvents().first(),
+                    settings = dao.observeSettings().first().associate { it.key to it.value },
+                )
+                items.map { it.toMediaItem() }.toMutableList()
+            }.getOrElse { mutableListOf() }
+
+            withContext(Dispatchers.Main) {
+                runCatching { result.sendResult(built) }
+            }
+        }
+    }
+
+    private fun CarMediaDeckItem.toMediaItem(): MediaBrowserCompat.MediaItem {
+        val desc = MediaDescriptionCompat.Builder()
+            .setMediaId(mediaId)
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setIconBitmap(badgeBitmap)
+            .build()
+        val flag = if (isBrowsable) {
+            MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
+        } else {
+            MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
+        }
+        return MediaBrowserCompat.MediaItem(desc, flag)
+    }
+
+    private fun refreshNowPlayingFromDbAsync() {
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                val dao = GeistDatabase.getInstance(applicationContext).dao()
+                val snap = AndroidAutoHeadUnitMirrorEngine.buildHeadUnitSnapshot(
+                    todayIso = LocalDate.now().toString(),
+                    clinics = dao.observeClinics().first(),
+                    shifts = dao.observeShifts().first(),
+                    timeEntries = dao.observeTimeEntries().first(),
+                    vehicles = dao.observeVehicles().first(),
+                    councilEvents = dao.observeCouncilEvents().first(),
+                    settings = dao.observeSettings().first().associate { it.key to it.value },
+                )
+                withContext(Dispatchers.Main) {
+                    publishIdleMetadata(
+                        title = snap.primaryDestinationTitle,
+                        subtitle = "${snap.primarySubtitle} · ${snap.clockStatusLine}",
+                    )
+                    updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                }
+            }
+        }
+    }
+
+    private fun publishIdleMetadata(title: String, subtitle: String) {
+        val meta = MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "Geist Command Center · 2023 Kia Soul")
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, 30_000L)
+            .apply {
+                badgeBitmap?.let {
+                    putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+                    putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, it)
+                }
+            }
+            .build()
+        mediaSession?.setMetadata(meta)
+    }
+
+    private fun updateCarPlaybackState(state: Int) {
+        val actions = PlaybackStateCompat.ACTION_PLAY or
+            PlaybackStateCompat.ACTION_PAUSE or
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or
+            PlaybackStateCompat.ACTION_STOP or
+            PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
+            PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
+
+        val clockAction = PlaybackStateCompat.CustomAction.Builder(
+            AndroidAutoMediaDeckEngine.CUSTOM_ACTION_TOGGLE_CLOCK,
+            "Clock In/Out",
+            android.R.drawable.ic_lock_idle_alarm,
+        ).build()
+
+        val routeAction = PlaybackStateCompat.CustomAction.Builder(
+            AndroidAutoMediaDeckEngine.CUSTOM_ACTION_ROUTE_PRIMARY,
+            "Route Maps",
+            android.R.drawable.ic_dialog_map,
+        ).build()
+
+        val pb = PlaybackStateCompat.Builder()
+            .setActions(actions)
+            .setState(state, 0L, if (state == PlaybackStateCompat.STATE_PLAYING) 1.0f else 0.0f)
+            .addCustomAction(clockAction)
+            .addCustomAction(routeAction)
+            .build()
+        mediaSession?.setPlaybackState(pb)
+    }
+
+    private fun speakAndAutoSettle(title: String, subtitle: String, script: String) {
+        publishIdleMetadata(title = title, subtitle = subtitle)
+        updateCarPlaybackState(PlaybackStateCompat.STATE_PLAYING)
+        HopInCommuteManager.speakBriefing(applicationContext, script)
+        serviceScope.launch {
+            delay(9_500L)
+            updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        }
+    }
+
+    private fun notifyAllTabsChanged() {
+        notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_TODAY)
+        notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_CLINICS)
+        notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_SCOUTING)
+        notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_KIA)
+    }
+
+    private inner class CarDeckCallback : MediaSessionCompat.Callback() {
+        override fun onPlay() {
+            handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+        }
+
+        override fun onPause() {
+            HopInCommuteManager.stopSpeaking()
+            updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        }
+
+        override fun onStop() {
+            HopInCommuteManager.stopSpeaking()
+            updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        }
+
+        override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+            handleMediaCommand(mediaId ?: AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+        }
+
+        override fun onPlayFromSearch(query: String?, extras: Bundle?) {
+            handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+        }
+
+        override fun onCustomAction(action: String?, extras: Bundle?) {
+            when (action) {
+                AndroidAutoMediaDeckEngine.CUSTOM_ACTION_TOGGLE_CLOCK ->
+                    handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_TOGGLE_CLOCK)
+                AndroidAutoMediaDeckEngine.CUSTOM_ACTION_ROUTE_PRIMARY ->
+                    handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_ROUTE_PRIMARY)
+            }
+        }
+    }
+
+    private fun handleMediaCommand(mediaId: String) {
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                val dao = GeistDatabase.getInstance(applicationContext).dao()
+                val todayIso = LocalDate.now().toString()
+                val clinics = dao.observeClinics().first()
+                val clinicMap = clinics.associateBy { it.id }
+                val shifts = dao.observeShifts().first()
+                val timeEntries = dao.observeTimeEntries().first()
+                val vehicles = dao.observeVehicles().first()
+                val councilEvents = dao.observeCouncilEvents().first()
+                val settings = dao.observeSettings().first().associate { it.key to it.value }
+
+                when (mediaId) {
+                    AndroidAutoMediaDeckEngine.CMD_TOGGLE_CLOCK -> {
+                        val active = timeEntries.firstOrNull { it.isActive }
+                        val nowMs = System.currentTimeMillis()
+                        val nowHhMm = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                        val speech: String
+                        val headline: String
+                        if (active != null) {
+                            val extraBreak = if (active.breakStartEpochMs > 0L && nowMs > active.breakStartEpochMs) {
+                                (((nowMs - active.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+                            } else 0
+                            dao.upsertTimeEntry(
+                                active.copy(
+                                    clockOutTime = nowHhMm,
+                                    clockOutEpochMs = nowMs,
+                                    breakMinutes = active.breakMinutes + extraBreak,
+                                    breakStartEpochMs = 0L,
+                                )
+                            )
+                            GeistNotificationScheduler.syncActiveTimeClockNotification(applicationContext, null, "")
+                            val loc = clinicMap[active.clinicId]?.name ?: active.clinicId
+                            headline = "Clocked Out · $loc (${CommuteMath.formatTime12h(nowHhMm)})"
+                            speech = "Clocked out from $loc at ${CommuteMath.formatTime12h(nowHhMm)}."
+                        } else {
+                            val targetId = shifts.firstOrNull { it.dateIso == todayIso }?.clinicId ?: "exeter"
+                            val loc = clinicMap[targetId]?.name ?: targetId
+                            val created = TimeEntryEntity(
+                                id = UUID.randomUUID().toString(),
+                                dateIso = todayIso,
+                                clinicId = targetId,
+                                clockInTime = nowHhMm,
+                                clockOutTime = "",
+                                clockInEpochMs = nowMs,
+                                clockOutEpochMs = 0L,
+                                breakMinutes = 0,
+                                breakStartEpochMs = 0L,
+                                notes = "Clocked in from 2023 Kia Soul Android Auto",
+                            )
+                            dao.upsertTimeEntry(created)
+                            GeistNotificationScheduler.syncActiveTimeClockNotification(applicationContext, created, loc)
+                            headline = "● Clocked In · $loc"
+                            speech = "Clocked in at $loc at ${CommuteMath.formatTime12h(nowHhMm)}."
+                        }
+                        GeistCommandWidgetProvider.refreshAllWidgets(applicationContext)
+                        PhoneWatchSyncManager.pushLatestFromDbAsync(applicationContext)
+                        withContext(Dispatchers.Main) {
+                            notifyAllTabsChanged()
+                            speakAndAutoSettle(headline, "Synced to Pixel Phone & Pixel Watch 4", speech)
+                        }
+                    }
+
+                    AndroidAutoMediaDeckEngine.CMD_TOGGLE_BREAK -> {
+                        val active = timeEntries.firstOrNull { it.isActive }
+                        if (active != null) {
+                            val nowMs = System.currentTimeMillis()
+                            val loc = clinicMap[active.clinicId]?.name ?: active.clinicId
+                            val updated: TimeEntryEntity
+                            val headline: String
+                            val speech: String
+                            if (active.isOnBreak) {
+                                val elapsedMin = (((nowMs - active.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+                                updated = active.copy(
+                                    breakMinutes = active.breakMinutes + elapsedMin,
+                                    breakStartEpochMs = 0L,
+                                )
+                                headline = "● Back From Break · $loc"
+                                speech = "Lunch break ended. Logged $elapsedMin minutes break at $loc."
+                            } else {
+                                updated = active.copy(breakStartEpochMs = nowMs)
+                                headline = "⏸ 30-Min Break Started · $loc"
+                                speech = "30 minute lunch break started at $loc."
+                            }
+                            dao.upsertTimeEntry(updated)
+                            GeistNotificationScheduler.syncActiveTimeClockNotification(applicationContext, updated, loc)
+                            GeistCommandWidgetProvider.refreshAllWidgets(applicationContext)
+                            PhoneWatchSyncManager.pushLatestFromDbAsync(applicationContext)
+                            withContext(Dispatchers.Main) {
+                                notifyAllTabsChanged()
+                                speakAndAutoSettle(headline, "Timecard updated", speech)
+                            }
+                        }
+                    }
+
+                    AndroidAutoMediaDeckEngine.CMD_STAMP_CLINIC_HOP -> {
+                        val existing = MissedPunchAndSplitShiftFixerEngine.parseTransfers(
+                            settings[MissedPunchAndSplitShiftFixerEngine.SETTINGS_KEY]
+                        )
+                        val fromId = shifts.firstOrNull { it.dateIso == todayIso }?.clinicId ?: "exeter"
+                        val toId = if (fromId == "wyomissing") "exeter" else "wyomissing"
+                        val hopMi = MissedPunchAndSplitShiftFixerEngine.estimateInterOfficeMiles(
+                            clinicMap[fromId],
+                            clinicMap[toId],
+                        )
+                        val next = MissedPunchAndSplitShiftFixerEngine.addTransfer(
+                            existing = existing,
+                            dateIso = todayIso,
+                            fromClinicId = fromId,
+                            toClinicId = toId,
+                            transferMiles = hopMi,
+                            notes = "Stamped from 2023 Kia Soul Android Auto",
+                        )
+                        dao.upsertSetting(
+                            SettingEntity(
+                                key = MissedPunchAndSplitShiftFixerEngine.SETTINGS_KEY,
+                                value = MissedPunchAndSplitShiftFixerEngine.encodeTransfers(next),
+                            )
+                        )
+                        val rate = settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
+                        val usd = MissedPunchAndSplitShiftFixerEngine.computeTransferReimbursementUsd(hopMi, rate)
+                        withContext(Dispatchers.Main) {
+                            notifyAllTabsChanged()
+                            speakAndAutoSettle(
+                                title = "Stamped Clinic Hop (+${CommuteMath.formatUsd(usd)})",
+                                subtitle = "$hopMi mi @ 100% ${CommuteMath.formatUsd(rate)}/mi (no -6.9 mi deduction)",
+                                script = "Logged inter-office clinic transfer of $hopMi miles for ${CommuteMath.formatUsd(usd)} reimbursement.",
+                            )
+                        }
+                    }
+
+                    else -> {
+                        // Look up matching item across all 4 tabs for spoken briefing & optional Maps route handoff
+                        val allItems = listOf(
+                            AndroidAutoMediaDeckEngine.TAB_TODAY,
+                            AndroidAutoMediaDeckEngine.TAB_CLINICS,
+                            AndroidAutoMediaDeckEngine.TAB_SCOUTING,
+                            AndroidAutoMediaDeckEngine.TAB_KIA,
+                        ).flatMap { tab ->
+                            AndroidAutoMediaDeckEngine.buildTabItems(
+                                tabId = tab,
+                                todayIso = todayIso,
+                                clinics = clinics,
+                                shifts = shifts,
+                                timeEntries = timeEntries,
+                                vehicles = vehicles,
+                                councilEvents = councilEvents,
+                                settings = settings,
+                            )
+                        }
+                        val matched = allItems.firstOrNull { it.mediaId == mediaId }
+                            ?: allItems.firstOrNull { it.mediaId == AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY }
+
+                        withContext(Dispatchers.Main) {
+                            if (matched != null) {
+                                if (matched.navigationQuery.isNotBlank()) {
+                                    HopInCommuteManager.launchTurnByTurnMaps(
+                                        applicationContext,
+                                        "google.navigation:q=${android.net.Uri.encode(matched.navigationQuery)}",
+                                    )
+                                }
+                                speakAndAutoSettle(
+                                    title = matched.title,
+                                    subtitle = matched.subtitle,
+                                    script = matched.spokenScript.ifBlank { "${matched.title}. ${matched.subtitle}" },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Generates a crisp Forest-800 & Gold-500 Command Compass badge bitmap in-memory
+     * so Android Auto's Coolwalk card and browse rows always display rich artwork.
+     */
+    private fun buildForestGoldCarArtwork(): Bitmap {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F241A")
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bgPaint)
+
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E3B65B")
+            style = Paint.Style.STROKE
+            strokeWidth = 10f
+        }
+        canvas.drawCircle(size / 2f, size / 2f, 92f, ringPaint)
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F3CE7A")
+            textSize = 86f
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        canvas.drawText("G", size / 2f, size / 2f + 30f, textPaint)
+        return bmp
+    }
+}

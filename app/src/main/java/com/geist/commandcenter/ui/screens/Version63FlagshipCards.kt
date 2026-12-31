@@ -643,7 +643,7 @@ fun AndroidAutoHeadUnitMirrorCard(
             }
         }
 
-        // 1-Time Pixel -> 2023 Kia Soul Android Auto Launcher Unlock Guide + Direct Settings Shortcut
+        // 1-Time Pixel -> 2023 Kia Soul Android Auto Launcher Unlock Guide + Direct Settings & Rescan Shortcuts
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -654,19 +654,18 @@ fun AndroidAutoHeadUnitMirrorCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    "How to Show on Your 2023 Kia Soul Screen (1-Time Pixel Setup)",
+                    "2023 Kia Soul 4-Tab Car Deck (v6.3.2 MediaBrowserServiceCompat)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    "Because Geist Command Center updates directly from GitHub instead of the Play Store, Android Auto hides it until 'Unknown sources' is toggled on once:",
+                    "v6.3.2 switches to Android Auto's official MediaBrowserServiceCompat engine (Today & Clock · 7-Day & Clinics · Scouting #528 · Kia & Family), which Google Play Services allows for GitHub APKs when 'Unknown sources' is checked:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("1. Tap 'Open Android Auto Settings' below (or Pixel Settings → Connected devices → Connection preferences → Android Auto).", style = MaterialTheme.typography.bodySmall)
-                Text("2. Scroll to the very bottom and tap 'Version' 10 times until 'Developer mode enabled' pops up.", style = MaterialTheme.typography.bodySmall)
-                Text("3. Tap the ⋮ menu (top-right) → Developer settings → check 'Unknown sources'.", style = MaterialTheme.typography.bodySmall)
-                Text("4. Back in Android Auto settings, tap 'Customize launcher', make sure 'Geist Command Center' is checked, then plug in / connect to your 2023 Kia Soul!", style = MaterialTheme.typography.bodySmall)
+                Text("1. Tap 'Open Android Auto Settings' → scroll to bottom → tap 'Version' 10× → ⋮ menu → Developer settings → check 'Unknown sources'.", style = MaterialTheme.typography.bodySmall)
+                Text("2. Tap 'Force-Rescan Android Auto' below → tap 'Force stop' once so Android Auto rescans v6.3.2 immediately.", style = MaterialTheme.typography.bodySmall)
+                Text("3. Reopen Android Auto Settings → 'Customize launcher' → confirm 'Geist Command Center' is checked, then connect to your 2023 Kia Soul!", style = MaterialTheme.typography.bodySmall)
 
                 OutlinedButton(
                     onClick = {
@@ -687,7 +686,22 @@ fun AndroidAutoHeadUnitMirrorCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Default.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Open Pixel Android Auto Settings", modifier = Modifier.padding(start = 6.dp))
+                    Text("1. Open Pixel Android Auto Settings", modifier = Modifier.padding(start = 6.dp))
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val infoIntent = Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:com.google.android.projection.gearhead"),
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(infoIntent) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("2. Force-Rescan Android Auto (Tap 'Force Stop' Once)")
                 }
             }
         }

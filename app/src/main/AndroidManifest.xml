@@ -65,13 +65,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GeistCommandCenter">
 
-        <!-- Android Auto 2023 Kia Soul Infotainment Metadata -->
+        <!-- Android Auto 2023 Kia Soul Infotainment Metadata (Official MediaBrowserServiceCompat Deck) -->
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <meta-data
-            android:name="androidx.car.app.minCarApiLevel"
-            android:value="1" />
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="ocr" />
@@ -214,16 +211,14 @@
             </intent-filter>
         </service>
 
-        <!-- Android Auto 2023 Kia Soul Dashboard Service (POI + IOT for Coolwalk split-screen alongside Google Maps) -->
+        <!-- Android Auto 2023 Kia Soul 4-Tab Command Deck (Official MediaBrowserServiceCompat — allowed under Unknown Sources!) -->
         <service
-            android:name=".car.GeistCarAppService"
+            android:name=".car.GeistCarMediaBrowserService"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:label="Geist Command Center">
             <intent-filter>
-                <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.POI" />
-                <category android:name="androidx.car.app.category.IOT" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 

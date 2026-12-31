@@ -4197,6 +4197,34 @@ class DomainLogicTest {
         assertEquals(8, aaSnap.weekdayBufferMinutes)
         assertTrue(aaSnap.purviewNextLine.contains("Frontier District Roundtable"))
         assertFalse(aaSnap.purviewNextLine.contains("Cradle of Liberty"))
+
+        // 8. Android Auto MediaBrowserServiceCompat 4-Tab Kia Soul Command Deck (v6.3.2)
+        val rootTabs = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.rootTabs()
+        assertEquals(4, rootTabs.size)
+        assertTrue(rootTabs.all { it.isBrowsable })
+        val todayTabItems = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_TODAY,
+            todayIso = "2026-12-28",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = councilEvents,
+            settings = mapOf(com.geist.commandcenter.data.WeekdayCorridorBufferTunerEngine.SETTINGS_KEY to bufJson),
+        )
+        assertTrue(todayTabItems.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.CMD_TOGGLE_CLOCK })
+        val scoutingTabItems = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_SCOUTING,
+            todayIso = "2026-12-28",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = councilEvents,
+            settings = emptyMap(),
+        )
+        assertTrue(scoutingTabItems.any { it.title.contains("Frontier District Roundtable") })
+        assertFalse(scoutingTabItems.any { it.title.contains("Cradle of Liberty") })
     }
 }
 
