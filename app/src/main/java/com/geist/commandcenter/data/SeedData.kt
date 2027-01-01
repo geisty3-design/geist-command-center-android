@@ -133,8 +133,8 @@ object SeedData {
 
         dao.insertDowntimeGames(
             listOf(
-                DowntimeGameEntity("cfb26", "College Football 26", "Dynasty Mode", "Penn State Nittany Lions", "Year 1 — Week 1", "0-0", "Dynasty recruiting & gameplan scratchpad."),
-                DowntimeGameEntity("madden26", "Madden 26", "Franchise Mode", "Philadelphia Eagles", "Season 1 — Week 1", "0-0", "Franchise roster & draft board scratchpad."),
+                DowntimeGameEntity("cfb26", "College Football 27", "Dynasty Mode", "Penn State Nittany Lions", "Year 1 — Week 1", "0-0", "Dynasty recruiting, money-play call sheet & gameplan scratchpad."),
+                DowntimeGameEntity("madden26", "Madden 27", "Franchise Mode", "Philadelphia Eagles", "Season 1 — Week 1", "0-0", "Franchise roster, play-call sheet & draft board scratchpad."),
             )
         )
 

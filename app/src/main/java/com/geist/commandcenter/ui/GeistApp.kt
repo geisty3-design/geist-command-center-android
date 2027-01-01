@@ -1032,7 +1032,7 @@ fun GeistApp(
                                 Column {
                                     Text("Quick Downtime Locker", fontWeight = FontWeight.Bold)
                                     Text(
-                                        text = "Philly scoreboard & CFB 26 / Madden 26 notes",
+                                        text = "Philly scoreboard & CFB 27 / Madden 27 play hub",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

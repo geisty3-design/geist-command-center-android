@@ -1128,7 +1128,7 @@ object DowntimeTrophyAndWatchlistEngine {
     fun defaultTrophies(): List<DynastyTrophyEntry> = listOf(
         DynastyTrophyEntry(
             id = "cfb-trophy-1",
-            gameTag = "CFB 26",
+            gameTag = "CFB 27",
             seasonYear = "Year 1",
             trophyOrBowlTitle = "Conference Title & Bowl Victory",
             finalRecordOrScore = "12-2",
@@ -1136,7 +1136,7 @@ object DowntimeTrophyAndWatchlistEngine {
         ),
         DynastyTrophyEntry(
             id = "madden-trophy-1",
-            gameTag = "Madden 26",
+            gameTag = "Madden 27",
             seasonYear = "Season 1",
             trophyOrBowlTitle = "NFC East Division Champs",
             finalRecordOrScore = "13-4",
@@ -1177,7 +1177,9 @@ object DowntimeTrophyAndWatchlistEngine {
             if (id.isBlank() || title.isBlank()) return@mapNotNull null
             DynastyTrophyEntry(
                 id = id,
-                gameTag = Wave10JsonCodec.getString(obj, "gameTag", "CFB 26"),
+                gameTag = Cfb27Madden27GamedayPlayEngine.normalizeLegacyGameTag(
+                    Wave10JsonCodec.getString(obj, "gameTag", "CFB 27")
+                ),
                 seasonYear = Wave10JsonCodec.getString(obj, "seasonYear", "Year 1"),
                 trophyOrBowlTitle = title,
                 finalRecordOrScore = Wave10JsonCodec.getString(obj, "finalRecordOrScore"),

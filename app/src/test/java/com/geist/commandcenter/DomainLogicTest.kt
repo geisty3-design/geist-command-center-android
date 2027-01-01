@@ -4493,6 +4493,115 @@ class DomainLogicTest {
         assertEquals(4, audioDeckItems.size)
         assertTrue(audioDeckItems.last().spokenScript.contains("Exeter pharmacy"))
     }
+
+    @Test
+    fun version651Cfb27AndMadden27UpgradeAndGamedayPlaySuiteWork() {
+        // 1. Legacy CFB 26 / Madden 26 labels normalize cleanly to CFB 27 & Madden 27
+        assertEquals("CFB 27", com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.normalizeLegacyGameTag("CFB 26"))
+        assertEquals("Madden 27", com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.normalizeLegacyGameTag("Madden 26"))
+        assertEquals("College Football 27", com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.displayFullTitleForId("College Football 26"))
+        assertEquals("Madden 27", com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.displayFullTitleForId("Madden 26"))
+
+        // 2. Live Match Logger + Automatic Record & Week Advancer
+        assertEquals(
+            "10-1",
+            com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.applyMatchResultToRecord("9-1", 34, 24, allowTies = false),
+        )
+        assertEquals(
+            "8-3-1",
+            com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.applyMatchResultToRecord("8-3", 20, 20, allowTies = true),
+        )
+        assertEquals(
+            "Year 2 — Week 6",
+            com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.advanceWeekInSeasonLabel("Year 2 — Week 5"),
+        )
+
+        var suite = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.parseState(null)
+        assertTrue(suite.moneyPlays.size >= 6)
+        val logged = listOf(
+            com.geist.commandcenter.data.PlayedFootballMatchLog(
+                id = "m1",
+                gameKey = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.KEY_CFB27,
+                playedDateIso = "2026-12-31",
+                weekOrStageLabel = "Week 5 · White Out",
+                opponent = "#3 Ohio State",
+                isHome = true,
+                userScore = 31,
+                oppScore = 24,
+                turnoverDiff = 2,
+                standoutPlayerLine = "318 pass yds, 3 TD",
+            ),
+            com.geist.commandcenter.data.PlayedFootballMatchLog(
+                id = "m2",
+                gameKey = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.KEY_CFB27,
+                playedDateIso = "2026-12-30",
+                weekOrStageLabel = "Week 4",
+                opponent = "Illinois",
+                isHome = false,
+                userScore = 28,
+                oppScore = 17,
+                turnoverDiff = 1,
+                standoutPlayerLine = "182 rush yds",
+            ),
+        )
+        suite = suite.copy(matchLogs = logged)
+        val roundTripped = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.parseState(
+            com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.encodeState(suite)
+        )
+        val stats = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.summarizePlayedGames(
+            roundTripped.matchLogs,
+            com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.KEY_CFB27,
+        )
+        assertEquals(2, stats.wins)
+        assertEquals("W2", stats.streakLabel)
+        assertEquals(3, stats.netTurnoverMargin)
+
+        // 3. 4th-Down & 2-Point Conversion Chart Assistant
+        val goGoal = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.evaluateFourthDownAndTwoPoint(
+            fieldZone = "GOAL_LINE",
+            yardsToGo = 2,
+            scoreDiff = -5,
+            isFourthQuarter = true,
+        )
+        assertTrue(goGoal.fourthDownVerdict.contains("GO FOR IT"))
+        assertTrue(goGoal.twoPointChartVerdict.contains("GO FOR 2"))
+
+        // 4. One-More-Game Clinic Sleep Guard Window
+        val clinics = com.geist.commandcenter.data.SeedData.clinics()
+        val earlyShift = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-early",
+                dateIso = "2027-01-01",
+                clinicId = "lancaster",
+                startTime = "07:30",
+                endTime = "16:00",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 72.0,
+                leaveBy = "06:25",
+                mileageApplied = false,
+                notes = "",
+            )
+        )
+        val earlyEveningCheck = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.evaluateOneMoreGameWindow(
+            todayIso = "2026-12-31",
+            nowLocalTime = java.time.LocalTime.of(19, 30),
+            quarterMinutes = 8,
+            accelClockSeconds = 20,
+            shifts = earlyShift,
+            clinics = clinics,
+        )
+        assertEquals("CLEAR_FULL_GAME", earlyEveningCheck.statusTier)
+        val lateNightCheck = com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.evaluateOneMoreGameWindow(
+            todayIso = "2026-12-31",
+            nowLocalTime = java.time.LocalTime.of(22, 45),
+            quarterMinutes = 8,
+            accelClockSeconds = 20,
+            shifts = earlyShift,
+            clinics = clinics,
+        )
+        assertEquals("PAST_CLINIC_CURFEW", lateNightCheck.statusTier)
+    }
 }
 
 

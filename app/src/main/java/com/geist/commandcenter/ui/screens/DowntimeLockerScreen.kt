@@ -80,18 +80,26 @@ fun DowntimeLockerScreen(
             ExpressiveScreenHeader(
                 eyebrow = "Off-Duty Recharge",
                 title = "Downtime Locker",
-                subtitle = "College Football 26 dynasty, Madden 26 franchise & live Philly Sports scoreboard.",
+                subtitle = "College Football 27 dynasty, Madden 27 franchise, live Gameday Play Hub & Philly Sports.",
             )
         }
 
-        // Dynasty & Franchise Bento Cards
+        // Dynasty & Franchise Bento Cards (CFB 27 & Madden 27)
         state.downtimeGames.forEach { game ->
             item(key = game.id) {
                 GameLogCard(game = game, onSave = { viewModel.updateDowntimeGame(it) })
             }
         }
 
-        // v5.3.0 (Wave 1): CFB 26 Recruiting Class & Madden 26 Draft / Cap Board
+        // v6.5.1: CFB 27 & Madden 27 Interactive Gameday Play Hub (Live Match Logger, Money Plays, 4th-Down/2-PT Chart & Sliders)
+        item {
+            Cfb27AndMadden27GamedayPlayCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // v5.3.0 / v6.5.1: CFB 27 Recruiting Class & Madden 27 Draft / Cap Board
         item {
             DynastyRecruitingAndDraftBoardCard(
                 state = state,
@@ -180,7 +188,10 @@ private fun GameLogCard(game: DowntimeGameEntity, onSave: (DowntimeGameEntity) -
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 StatusCapsule(text = game.modeLabel.uppercase())
-                Text(game.title, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    com.geist.commandcenter.data.Cfb27Madden27GamedayPlayEngine.displayFullTitleForId(game.title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
             }
             Surface(
                 shape = CircleShape,
@@ -425,14 +436,14 @@ fun DowntimeQuickSheetContent(
         }
 
         SegmentedPillRow(
-            options = listOf("games" to "CFB 26 / Madden", "philly" to "Philly Sports"),
+            options = listOf("games" to "CFB 27 / Madden 27", "philly" to "Philly Sports"),
             selected = mode,
             onSelect = { mode = it },
         )
 
         if (mode == "games" && game != null) {
             SegmentedPillRow(
-                options = state.downtimeGames.map { g -> g.id to (if (g.id == "cfb26") "CFB 26" else "Madden 26") },
+                options = state.downtimeGames.map { g -> g.id to (if (g.id == "cfb26") "CFB 27" else "Madden 27") },
                 selected = game.id,
                 onSelect = { selectedGameId = it },
             )

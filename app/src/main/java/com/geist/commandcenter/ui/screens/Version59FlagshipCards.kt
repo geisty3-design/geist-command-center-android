@@ -1241,7 +1241,7 @@ fun DowntimeTrophyAndWatchlistCard(
         )
     }
 
-    var gameTagDraft by remember { mutableStateOf("CFB 26") }
+    var gameTagDraft by remember { mutableStateOf("CFB 27") }
     var seasonDraft by remember { mutableStateOf("") }
     var trophyDraft by remember { mutableStateOf("") }
     var recordDraft by remember { mutableStateOf("") }
@@ -1260,7 +1260,7 @@ fun DowntimeTrophyAndWatchlistCard(
 
     CollapsibleBentoCard(
         title = "Dynasty Trophy Case & Philly Watchlist",
-        subtitle = "CFB 26 / Madden 26 championships & Philly prime-time games with tomorrow bedtime check",
+        subtitle = "CFB 27 / Madden 27 championships & Philly prime-time games with tomorrow bedtime check",
         badgeText = "${trophyState.trophies.size} trophies",
         initiallyExpanded = false,
     ) {
@@ -1279,7 +1279,7 @@ fun DowntimeTrophyAndWatchlistCard(
             }
         }
 
-        Text("CFB 26 & Madden 26 Trophy Vault", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        Text("CFB 27 & Madden 27 Trophy Vault", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         trophyState.trophies.forEach { t ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -1304,7 +1304,7 @@ fun DowntimeTrophyAndWatchlistCard(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("CFB 26", "Madden 26").forEach { g ->
+            listOf("CFB 27", "Madden 27").forEach { g ->
                 FilterChip(selected = gameTagDraft == g, onClick = { gameTagDraft = g }, label = { Text(g, style = MaterialTheme.typography.labelSmall) })
             }
         }

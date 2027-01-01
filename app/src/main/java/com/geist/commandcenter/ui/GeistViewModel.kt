@@ -206,6 +206,17 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
             // Always upsert full clinic directory & default credential templates for upgrading installs
             dao.insertClinics(SeedData.clinics())
             dao.insertCredentialsIgnore(SeedData.defaultCredentials())
+            // v6.5.1: Seamlessly upgrade existing College Football 26 / Madden 26 titles to 27 while preserving team, season, record & notes
+            dao.observeDowntimeGames().first().forEach { g ->
+                val upgradedTitle = when {
+                    g.id == "cfb26" && g.title != "College Football 27" -> "College Football 27"
+                    g.id == "madden26" && g.title != "Madden 27" -> "Madden 27"
+                    else -> null
+                }
+                if (upgradedTitle != null) {
+                    dao.upsertDowntimeGame(g.copy(title = upgradedTitle))
+                }
+            }
             val bootSettings = dao.observeSettings().first().associate { it.key to it.value }
             if (bootSettings["googleOAuthClientId"].isNullOrBlank()) {
                 dao.upsertSetting(

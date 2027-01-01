@@ -1305,15 +1305,15 @@ fun DynastyRecruitingAndDraftBoardCard(
     }
 
     CollapsibleBentoCard(
-        title = "CFB 26 Recruiting & Madden 26 Draft / Cap Board",
+        title = "CFB 27 Recruiting & Madden 27 Draft / Cap Board",
         badgeText = "${allTargets.size} Prospects",
         initiallyExpanded = true,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SegmentedPillRow(
                 options = listOf(
-                    "cfb26" to "🏈 CFB 26 Recruiting",
-                    "madden26" to "🦅 Madden 26 Draft & FA",
+                    "cfb26" to "🏈 CFB 27 Recruiting",
+                    "madden26" to "🦅 Madden 27 Draft & FA",
                 ),
                 selected = activeGame,
                 onSelect = {
