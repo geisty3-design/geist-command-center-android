@@ -107,6 +107,14 @@ fun DowntimeLockerScreen(
             )
         }
 
+        // v6.5.0 (Season 2 Wave 3): Late-Night Philly Game vs. Tomorrow Leave-By Sleep Guard
+        item {
+            LatePhillyGameSleepGuardCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         // Philly Sports Scoreboard Header
         item {
             Row(

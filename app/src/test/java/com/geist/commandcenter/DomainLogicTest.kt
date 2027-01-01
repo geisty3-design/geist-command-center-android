@@ -4331,6 +4331,168 @@ class DomainLogicTest {
         )
         assertEquals(11, deMdRows.size)
     }
+
+    @Test
+    fun version65Season2Wave3AllSevenEnginesAndPhase3AutoVoiceDeckWork() {
+        val clinics = com.geist.commandcenter.data.SeedData.clinics()
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-lanc",
+                dateIso = "2027-01-04",
+                clinicId = "lancaster",
+                startTime = "08:00",
+                endTime = "16:30",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 68.0,
+                leaveBy = "06:55",
+                mileageApplied = false,
+                notes = "",
+            ),
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "sh-exeter-next",
+                dateIso = "2027-01-05",
+                clinicId = "exeter",
+                startTime = "07:30",
+                endTime = "16:00",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 14.0,
+                leaveBy = "06:50",
+                mileageApplied = false,
+                notes = "",
+            ),
+        )
+
+        // 1. 60-Second Out-the-Door Morning Checklist (Travel float adds E-ZPass + Backup Scrubs; auto-resets next day!)
+        var otd = com.geist.commandcenter.data.OutTheDoorMorningChecklistEngine.parseState(null)
+        otd = com.geist.commandcenter.data.OutTheDoorMorningChecklistEngine.toggleItem(otd, "2027-01-04", "ccma_badge")
+        otd = com.geist.commandcenter.data.OutTheDoorMorningChecklistEngine.toggleItem(otd, "2027-01-04", "ezpass_windshield")
+        val otdRaw = com.geist.commandcenter.data.OutTheDoorMorningChecklistEngine.encodeState(otd)
+        val travelReport = com.geist.commandcenter.data.OutTheDoorMorningChecklistEngine.evaluateChecklist(
+            todayIso = "2027-01-04",
+            clinics = clinics,
+            shifts = shifts,
+            rawJson = otdRaw,
+        )
+        assertTrue(travelReport.isTravelFloatDay)
+        assertEquals(7, travelReport.totalCount)
+        assertEquals(2, travelReport.readyCount)
+        // Next morning ("2027-01-05" local Berks Exeter) auto-resets checked count to 0 and drops travel-only items to 5!
+        val nextMorningLocalReport = com.geist.commandcenter.data.OutTheDoorMorningChecklistEngine.evaluateChecklist(
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = shifts,
+            rawJson = otdRaw,
+        )
+        assertFalse(nextMorningLocalReport.isTravelFloatDay)
+        assertEquals(5, nextMorningLocalReport.totalCount)
+        assertEquals(0, nextMorningLocalReport.readyCount)
+
+        // 2. Scrubs & Sneaker 450-Hour Midsole Cushion Wear Tracker from real TimeEntryEntity punches
+        val gear = com.geist.commandcenter.data.ScrubsAndSneakerWearTrackerEngine.parseItems(null)
+        val punch = com.geist.commandcenter.data.TimeEntryEntity(
+            id = "te-v65-1",
+            dateIso = "2026-12-20",
+            clinicId = "exeter",
+            clockInTime = "08:00",
+            clockOutTime = "18:30",
+            clockInEpochMs = 1_797_000_000_000L,
+            clockOutEpochMs = 1_797_000_000_000L + (10L * 3600_000L) + (30L * 60_000L),
+            breakMinutes = 30,
+            breakStartEpochMs = 0L,
+            notes = "",
+        ) // 10.0 net hours
+        val wearEval = com.geist.commandcenter.data.ScrubsAndSneakerWearTrackerEngine.evaluateGearWear(
+            items = gear,
+            timeEntries = listOf(punch),
+        )
+        val primaryShoe = wearEval.first { it.item.id == "gear-sneaker-primary" }
+        assertEquals(10.0, primaryShoe.loggedPunchHoursSinceStart, 0.01)
+        assertEquals(130.0, primaryShoe.totalFloorHours, 0.01)
+        val resetGear = com.geist.commandcenter.data.ScrubsAndSneakerWearTrackerEngine.rotateFreshPairReset(
+            gear,
+            "gear-sneaker-primary",
+            "2027-01-04",
+        )
+        assertEquals(0.0, resetGear.first { it.id == "gear-sneaker-primary" }.baselineHours, 0.01)
+
+        // 3. Weather-Tiered Campout & Klondike Packing List (Co-Captain synced)
+        var pack = com.geist.commandcenter.data.WeatherTierCampoutPackingEngine.parseState(null)
+            .copy(activeTierId = com.geist.commandcenter.data.CampoutWeatherTier.KLONDIKE_SUBFREEZING.id, selectedScoutKey = "chase")
+        val klondikeRows = com.geist.commandcenter.data.WeatherTierCampoutPackingEngine.itemsForTier(pack)
+        assertEquals(6, klondikeRows.size)
+        assertTrue(klondikeRows.any { it.second.contains("ZERO cotton") })
+        pack = com.geist.commandcenter.data.WeatherTierCampoutPackingEngine.toggleGearKey(pack, klondikeRows.first().first)
+        val decodedPack = com.geist.commandcenter.data.WeatherTierCampoutPackingEngine.parseState(
+            com.geist.commandcenter.data.WeatherTierCampoutPackingEngine.encodeState(pack)
+        )
+        assertTrue(klondikeRows.first().first in decodedPack.checkedSet())
+        assertTrue("v65WeatherTierCampoutPackingJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 4. Dual-Kia VIN, Bulb, Filter, Wiper & 79–94 ft-lbs Lug-Torque Glovebox Spec Sheet
+        val kiaSpecs = com.geist.commandcenter.data.DualKiaPartsAndTorqueGloveboxEngine.parseSpecs(null)
+        assertEquals(2, kiaSpecs.size)
+        assertTrue(kiaSpecs.first { it.vehicleId == "kia-2023" }.oilViscosityAndCapacity.contains("0W-20"))
+        assertTrue(kiaSpecs.first { it.vehicleId == "kia-2016" }.oilViscosityAndCapacity.contains("5W-20"))
+        assertTrue(kiaSpecs.all { it.oilFilterPart.contains("26300-35505") && it.wheelLugTorque.contains("79–94") })
+        assertTrue("v65DualKiaPartsGloveboxJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 5. Mom (Donna) Errand & Shift-Corridor Bundler
+        val donnaErrands = com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.parseErrands(null)
+        val bundled = com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.bundleWithUpcomingShifts(
+            todayIso = "2027-01-04",
+            errands = donnaErrands,
+            shifts = shifts,
+            clinics = clinics,
+        )
+        val exeterRx = bundled.first { it.errand.corridorKey == "US422_WEST_BERKS" }
+        assertTrue(exeterRx.isZeroDetourMatch)
+        assertEquals("2027-01-05", exeterRx.recommendedShiftDateIso)
+        assertTrue(com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.buildDonnaDropOffSmsDraft(exeterRx).contains("Hi Mom!"))
+        assertTrue("v65DonnaErrandBundlerJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 6. Late Philly Game vs. Tomorrow Leave-By Sleep Guard
+        val lateWestCoastTeams = listOf(
+            com.geist.commandcenter.data.PhillyTeamEntity("sixers", "Sixers", "NBA", "22-12", "W", "10:00 PM @ Lakers", ""),
+            com.geist.commandcenter.data.PhillyTeamEntity("phillies", "Phillies", "MLB", "90-65", "W", "6:05 PM Home", ""),
+        )
+        val verdicts = com.geist.commandcenter.data.LatePhillyGameSleepGuardEngine.evaluateTonightGames(
+            todayIso = "2027-01-04", // Tomorrow 2027-01-05 is 07:30 Exeter shift!
+            phillyTeams = lateWestCoastTeams,
+            shifts = shifts,
+            clinics = clinics,
+            prefs = com.geist.commandcenter.data.PhillySleepGuardPrefs(targetSleepHours = 7.5, morningPrepMinutes = 45),
+        )
+        assertEquals("DVR_HIGHLIGHTS_ONLY", verdicts[0].verdictCode)
+        assertEquals("WATCH_LIVE_CLEAR", verdicts[1].verdictCode)
+
+        // 7. Android Auto Phase 3: 4-Channel Audio Studio & Steering-Wheel Voice Inbox
+        var inbox = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.addVoiceNote(
+            existing = emptyList(),
+            todayIso = "2027-01-04",
+            time12h = "4:45 PM",
+            rawTranscript = "capture pick up Mom's prescription at Exeter pharmacy",
+        )
+        assertEquals(1, inbox.size)
+        assertEquals("DONNA_ERRAND", inbox.first().category)
+        assertEquals("donna", com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.familyLaneForCategory(inbox.first().category))
+        val encodedInbox = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.encodeNotes(inbox)
+
+        val audioDeckItems = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.FOLDER_AUDIO_CHANNELS,
+            todayIso = "2027-01-04",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = listOf(punch),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = mapOf(com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.SETTINGS_KEY to encodedInbox),
+            phillyTeams = lateWestCoastTeams,
+        )
+        assertEquals(4, audioDeckItems.size)
+        assertTrue(audioDeckItems.last().spokenScript.contains("Exeter pharmacy"))
+    }
 }
 
 

@@ -206,7 +206,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v6.4.0)",
+                    text = "Geist Watch Companion (v6.5.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -1050,6 +1050,125 @@ private fun WatchTimeClockDeck(
                             color = WatchEmerald,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // v6.5.0 (Season 2 Wave 3): Wrist Out-the-Door Ready Check & Drive-Home Note Beamer
+        item {
+            val otdPrefs = remember(context) {
+                context.getSharedPreferences("geist_watch_v65_otd", android.content.Context.MODE_PRIVATE)
+            }
+            val todayKey = remember { java.time.LocalDate.now().toString() }
+            var showOtd by remember { mutableStateOf(false) }
+            var badgeReady by remember(todayKey) { mutableStateOf(otdPrefs.getBoolean("${todayKey}_badge", false)) }
+            var scrubsReady by remember(todayKey) { mutableStateOf(otdPrefs.getBoolean("${todayKey}_scrubs", false)) }
+            var lunchReady by remember(todayKey) { mutableStateOf(otdPrefs.getBoolean("${todayKey}_lunch", false)) }
+            var keysReady by remember(todayKey) { mutableStateOf(otdPrefs.getBoolean("${todayKey}_keys", false)) }
+            var otdBeamMsg by remember { mutableStateOf("") }
+            val readyCnt = listOf(badgeReady, scrubsReady, lunchReady, keysReady).count { it }
+
+            fun toggleOtd(field: String, nextVal: Boolean) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                otdPrefs.edit().putBoolean("${todayKey}_$field", nextVal).apply()
+            }
+
+            WatchCard(bgColor = WatchSlateSurface) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showOtd = !showOtd },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (readyCnt == 4) "✓ Out-the-Door 4/4 Ready" else "🔑 Out-the-Door · $readyCnt/4",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (readyCnt == 4) WatchEmerald else WatchGoldSoft,
+                    )
+                    Text(
+                        text = if (showOtd) "▴" else "▾",
+                        fontSize = 11.sp,
+                        color = WatchTextMuted,
+                    )
+                }
+
+                if (showOtd) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        WatchScoreChip(
+                            label = if (badgeReady) "✓ Badge" else "Badge",
+                            bg = if (badgeReady) WatchEmerald else WatchForestElevated,
+                            textColor = if (badgeReady) WatchInkDark else WatchTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                badgeReady = !badgeReady
+                                toggleOtd("badge", badgeReady)
+                            },
+                        )
+                        WatchScoreChip(
+                            label = if (scrubsReady) "✓ Scrubs" else "Scrubs",
+                            bg = if (scrubsReady) WatchEmerald else WatchForestElevated,
+                            textColor = if (scrubsReady) WatchInkDark else WatchTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                scrubsReady = !scrubsReady
+                                toggleOtd("scrubs", scrubsReady)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        WatchScoreChip(
+                            label = if (lunchReady) "✓ Lunch" else "Lunch",
+                            bg = if (lunchReady) WatchEmerald else WatchForestElevated,
+                            textColor = if (lunchReady) WatchInkDark else WatchTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                lunchReady = !lunchReady
+                                toggleOtd("lunch", lunchReady)
+                            },
+                        )
+                        WatchScoreChip(
+                            label = if (keysReady) "✓ Kia/EZ" else "Kia/EZ",
+                            bg = if (keysReady) WatchEmerald else WatchForestElevated,
+                            textColor = if (keysReady) WatchInkDark else WatchTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                keysReady = !keysReady
+                                toggleOtd("keys", keysReady)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    WatchScoreChip(
+                        label = "Beam Mom Rx / Errand Ping",
+                        bg = WatchGold,
+                        textColor = WatchInkDark,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            WatchLocalStore.beamWristBrainDumpToPhone(
+                                context,
+                                "Check Mom (Donna) corridor errand on drive home from $activeClinicName ($todayKey)",
+                            ) { msg -> otdBeamMsg = msg }
+                        },
+                    )
+                    if (otdBeamMsg.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = otdBeamMsg,
+                            fontSize = 9.sp,
+                            color = WatchEmerald,
                         )
                     }
                 }

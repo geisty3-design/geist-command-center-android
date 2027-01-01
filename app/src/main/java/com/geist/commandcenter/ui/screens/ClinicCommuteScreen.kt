@@ -408,6 +408,12 @@ fun ClinicCommuteScreen(
                 )
             }
             item {
+                AndroidAutoPhase3AudioAndVoiceInboxCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 TurnpikeVsTollFreeComparatorCard(
                     state = state,
                 )
@@ -502,6 +508,18 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkShifts && shiftsSubView == "planners") {
+            item {
+                OutTheDoorMorningChecklistCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                ScrubsAndSneakerWearTrackerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 MonthlyClinicRotationPainterCard(
                     state = state,
@@ -1748,6 +1766,13 @@ fun ClinicCommuteScreen(
 
             item {
                 DualKiaSeasonalLifecycleCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+
+            item {
+                DualKiaPartsAndTorqueGloveboxCard(
                     state = state,
                     viewModel = viewModel,
                 )

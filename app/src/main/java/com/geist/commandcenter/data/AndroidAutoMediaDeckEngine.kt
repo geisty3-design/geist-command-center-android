@@ -76,6 +76,7 @@ object AndroidAutoMediaDeckEngine {
         councilEvents: List<CouncilEventEntity>,
         settings: Map<String, String>,
         nowEpochMs: Long = System.currentTimeMillis(),
+        phillyTeams: List<PhillyTeamEntity> = emptyList(),
     ): List<CarMediaDeckItem> {
         val snap = AndroidAutoHeadUnitMirrorEngine.buildHeadUnitSnapshot(
             todayIso = todayIso,
@@ -111,6 +112,16 @@ object AndroidAutoMediaDeckEngine {
                     subtitle = "${snap.primarySubtitle} · Tap to hear over Kia speakers",
                     isBrowsable = false,
                     spokenScript = "${snap.primaryDestinationTitle}. ${snap.primarySubtitle}. ${snap.clockStatusLine}. ${snap.purviewNextLine}.",
+                )
+
+                val openVoiceCount = AndroidAutoVoiceCaptureAndAudioDeckEngine
+                    .parseNotes(settings[AndroidAutoVoiceCaptureAndAudioDeckEngine.SETTINGS_KEY])
+                    .count { !it.promoted }
+                items += CarMediaDeckItem(
+                    mediaId = AndroidAutoVoiceCaptureAndAudioDeckEngine.FOLDER_AUDIO_CHANNELS,
+                    title = "🔊 4-Channel Audio Studio & Voice Inbox ($openVoiceCount)",
+                    subtitle = "Morning Out-the-Door, Drive-Home & Mom Errands, Frontier #528 & Kia Specs",
+                    isBrowsable = true,
                 )
 
                 // Turnpike vs Toll-Free advisory row when scheduled at a travel clinic today
@@ -391,6 +402,25 @@ object AndroidAutoMediaDeckEngine {
                     isBrowsable = false,
                     spokenScript = "Tonight's dinner plan: ${fridge.dinnerPlanNote}. Pickup handoff: ${fridge.kidsPickupOwner}.",
                 )
+                val donnaOpen = DonnaErrandAndShiftBundlerEngine.bundleWithUpcomingShifts(
+                    todayIso = todayIso,
+                    errands = DonnaErrandAndShiftBundlerEngine.parseErrands(settings[DonnaErrandAndShiftBundlerEngine.SETTINGS_KEY])
+                        .filter { !it.completed },
+                    shifts = shifts,
+                    clinics = clinics,
+                )
+                if (donnaOpen.isNotEmpty()) {
+                    val topDonna = donnaOpen.first()
+                    items += CarMediaDeckItem(
+                        mediaId = "family:donna_errand",
+                        title = "💐 Mom (Donna): ${topDonna.errand.title}",
+                        subtitle = "${topDonna.recommendedShiftDateIso} (${topDonna.recommendedClinicName}) · ~${topDonna.estimatedPassBy12h} @ ${topDonna.errand.stopLocation}",
+                        isBrowsable = false,
+                        navigationQuery = topDonna.errand.stopLocation,
+                        spokenScript = "Mom Donna corridor bundle: ${topDonna.errand.title} at ${topDonna.errand.stopLocation}, best zero detour shift is ${topDonna.recommendedShiftDateIso} after ${topDonna.recommendedClinicName} around ${topDonna.estimatedPassBy12h}.",
+                    )
+                }
+
                 items += CarMediaDeckItem(
                     mediaId = "family:pins",
                     title = "📌 Alyssa Co-Captain Fridge Pins",
@@ -399,6 +429,27 @@ object AndroidAutoMediaDeckEngine {
                     spokenScript = "Top family fridge pins: First, ${fridge.pin1}. Second, ${fridge.pin2}. Third, ${fridge.pin3}.",
                 )
                 items
+            }
+
+            AndroidAutoVoiceCaptureAndAudioDeckEngine.FOLDER_AUDIO_CHANNELS -> {
+                AndroidAutoVoiceCaptureAndAudioDeckEngine.buildFourAudioChannels(
+                    todayIso = todayIso,
+                    clinics = clinics,
+                    shifts = shifts,
+                    timeEntries = timeEntries,
+                    vehicles = vehicles,
+                    councilEvents = councilEvents,
+                    phillyTeams = phillyTeams,
+                    settings = settings,
+                ).map { ch ->
+                    CarMediaDeckItem(
+                        mediaId = ch.mediaId,
+                        title = ch.channelTitle,
+                        subtitle = ch.subtitle,
+                        isBrowsable = false,
+                        spokenScript = ch.spokenScript,
+                    )
+                }
             }
 
             else -> emptyList()

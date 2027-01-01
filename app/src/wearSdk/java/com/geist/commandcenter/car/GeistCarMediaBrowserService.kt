@@ -122,6 +122,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                     vehicles = dao.observeVehicles().first(),
                     councilEvents = dao.observeCouncilEvents().first(),
                     settings = dao.observeSettings().first().associate { it.key to it.value },
+                    phillyTeams = dao.observePhillyTeams().first(),
                 )
                 items.map { it.toMediaItem() }.toMutableList()
             }.getOrElse { mutableListOf() }
@@ -229,6 +230,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
 
     private fun notifyAllTabsChanged() {
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_TODAY)
+        notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.FOLDER_AUDIO_CHANNELS)
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_CLINICS)
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_SCOUTING)
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_KIA)
@@ -254,7 +256,13 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
         }
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
-            handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+            val trimmed = query?.trim().orEmpty()
+            val lower = trimmed.lowercase(java.util.Locale.US)
+            if (trimmed.isBlank() || lower in setOf("today", "briefing", "geist", "morning briefing")) {
+                handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+            } else {
+                handleVoiceCaptureFromCarSearch(trimmed)
+            }
         }
 
         override fun onCustomAction(action: String?, extras: Bundle?) {
@@ -263,6 +271,42 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                     handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_TOGGLE_CLOCK)
                 AndroidAutoMediaDeckEngine.CUSTOM_ACTION_ROUTE_PRIMARY ->
                     handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_ROUTE_PRIMARY)
+            }
+        }
+    }
+
+    private fun handleVoiceCaptureFromCarSearch(spokenQuery: String) {
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                val dao = GeistDatabase.getInstance(applicationContext).dao()
+                val todayIso = LocalDate.now().toString()
+                val now12h = CommuteMath.formatTime12h(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")))
+                val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+                val existing = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.parseNotes(
+                    settingsMap[com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.SETTINGS_KEY]
+                )
+                val updated = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.addVoiceNote(
+                    existing = existing,
+                    todayIso = todayIso,
+                    time12h = now12h,
+                    rawTranscript = spokenQuery,
+                    sourceLabel = "2023 Kia Soul Steering-Wheel Mic",
+                )
+                dao.upsertSetting(
+                    SettingEntity(
+                        key = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.SETTINGS_KEY,
+                        value = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.encodeNotes(updated),
+                    )
+                )
+                val savedNote = updated.firstOrNull()
+                withContext(Dispatchers.Main) {
+                    notifyAllTabsChanged()
+                    speakAndAutoSettle(
+                        title = "🎙️ Saved Drive-Home Voice Note",
+                        subtitle = "${savedNote?.category ?: "INBOX"}: \"${savedNote?.transcript ?: spokenQuery}\"",
+                        script = "Saved to your Geist Drive-Home Voice Inbox: ${savedNote?.transcript ?: spokenQuery}.",
+                    )
+                }
             }
         }
     }
@@ -443,9 +487,11 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                             return@runCatching
                         }
 
-                        // Look up matching item across all 4 tabs and all 5 Phase-2 clinic sub-folders
+                        // Look up matching item across all 4 tabs, Phase-2 clinic sub-folders & Phase-3 Audio Studio
+                        val phillyTeams = dao.observePhillyTeams().first()
                         val allContainers = listOf(
                             AndroidAutoMediaDeckEngine.TAB_TODAY,
+                            com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.FOLDER_AUDIO_CHANNELS,
                             AndroidAutoMediaDeckEngine.TAB_CLINICS,
                             com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_7DAY,
                             com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_PA_HOME,
@@ -465,6 +511,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                                 vehicles = vehicles,
                                 councilEvents = councilEvents,
                                 settings = settings,
+                                phillyTeams = phillyTeams,
                             )
                         }
                         val matched = allItems.firstOrNull { it.mediaId == mediaId }

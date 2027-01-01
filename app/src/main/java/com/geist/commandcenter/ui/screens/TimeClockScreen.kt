@@ -536,6 +536,14 @@ fun TimeClockScreen(
         }
 
         // v5.4.0: Clock-Out Wrap-Up & Tomorrow Prep Prompt
+        // v6.5.0 (Season 2 Wave 3): 60-Second Out-the-Door Morning Checklist
+        item {
+            OutTheDoorMorningChecklistCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
         item {
             ClockOutWrapUpAndTomorrowPrepCard(
                 state = state,

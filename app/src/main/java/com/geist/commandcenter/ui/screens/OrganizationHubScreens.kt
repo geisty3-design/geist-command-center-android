@@ -499,6 +499,11 @@ private fun KidsScoutingSubScreen(
                             viewModel = viewModel,
                         )
 
+                        WeatherTierCampoutPackingCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
                         CampoutFamilyPackingLoadoutCard(
                             state = state,
                             viewModel = viewModel,
