@@ -4602,6 +4602,111 @@ class DomainLogicTest {
         )
         assertEquals("PAST_CLINIC_CURFEW", lateNightCheck.statusTier)
     }
+
+    @Test
+    fun version66Season2Wave4PlayStation16GameHubAndAllWave4EnginesWork() {
+        val clinics = com.geist.commandcenter.data.SeedData.clinics()
+
+        // 0A. Dedicated PlayStation Hub Shelf pre-loaded with all 16 of Chad's real PS5 games
+        val psShelf = com.geist.commandcenter.data.PlayStationHubLibraryEngine.parseLibrary(null)
+        assertEquals(16, psShelf.size)
+        val titles = psShelf.map { it.title }
+        assertTrue(titles.any { it.contains("MLB The Show 26") })
+        assertTrue(titles.any { it.contains("Spider-Man 2") })
+        assertTrue(titles.any { it.contains("Miles Morales") })
+        assertTrue(titles.any { it.contains("Hogwarts Legacy") })
+        assertTrue(titles.any { it.contains("Jurassic World Evolution 3") })
+        assertTrue(titles.any { it.contains("Jedi: Survivor") })
+        assertTrue(titles.any { it.contains("Jedi: Fallen Order") })
+        assertTrue(titles.any { it.contains("Watch Dogs 2") })
+        assertTrue(titles.any { it.contains("Watch Dogs: Legion") })
+        assertTrue(titles.any { it.contains("NBA 2K") })
+        assertTrue(titles.any { it.contains("NHL") })
+        val decodedShelf = com.geist.commandcenter.data.PlayStationHubLibraryEngine.parseLibrary(
+            com.geist.commandcenter.data.PlayStationHubLibraryEngine.encodeLibrary(psShelf)
+        )
+        assertEquals(16, decodedShelf.size)
+
+        // 0B. PlayStation Wave 4 Versatility: H2H Rivalry Series + 2-Minute Victory Kneel-Down & Timeout Burn Calculator
+        val h2h = com.geist.commandcenter.data.PlayStationH2hAndClockLabEngine.parseSeries(null)
+        assertTrue(h2h.any { it.rivalName.contains("Chase") })
+        assertTrue(h2h.any { it.rivalName.contains("Danny") })
+        // 1:15 (75s) left, opponent has 1 timeout, 1st down, 40s play clock -> 1st kneel (2s, opp TO), 2nd kneel (2+40=42s), 3rd kneel (2+40=42s) = 86s >= 75s -> VICTORY FORMATION!
+        val kneelOk = com.geist.commandcenter.data.PlayStationH2hAndClockLabEngine.evaluateVictoryKneelClock(
+            secondsRemaining = 75,
+            opponentTimeouts = 1,
+            playClockSeconds = 40,
+            currentDown = 1,
+        )
+        assertTrue(kneelOk.canKneelOutToZero)
+        // 1:55 (115s) left, opponent has 2 timeouts -> 1st kneel (2s, TO1), 2nd kneel (2s, TO2), 3rd kneel (2+40=42s) = 46s < 115s -> NEED 1 FIRST DOWN!
+        val kneelShort = com.geist.commandcenter.data.PlayStationH2hAndClockLabEngine.evaluateVictoryKneelClock(
+            secondsRemaining = 115,
+            opponentTimeouts = 2,
+            playClockSeconds = 40,
+            currentDown = 1,
+        )
+        assertFalse(kneelShort.canKneelOutToZero)
+
+        // 1. Monthly Mileage Reimbursement Audit Sheet (-6.9 mi deduction, $0 Berks home rule, 100% $0.76/mi hops)
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity("s1", "2027-01-06", "exeter", "08:00", "16:30", 15, "kia-2023", 16.4, "07:20", true, ""),
+            com.geist.commandcenter.data.ShiftEntity("s2", "2027-01-07", "lancaster", "08:00", "16:30", 15, "kia-2023", 76.9, "06:55", true, ""),
+        )
+        val hops = listOf(
+            com.geist.commandcenter.data.InterOfficeTransferEntry("h1", "2027-01-06", "exeter", "wyomissing", 10.0, ""),
+        )
+        val audit = com.geist.commandcenter.data.MonthlyMileageAuditSheetEngine.compileMonthAudit(
+            yearMonth = "2027-01",
+            shifts = shifts,
+            clinics = clinics,
+            interOfficeTransfers = hops,
+        )
+        assertEquals(1, audit.homeRuleZeroShiftCount)
+        assertEquals(1, audit.reimbursableShiftCount)
+        assertEquals(1, audit.interOfficeHopCount)
+        // Reimbursable miles: 0 (Exeter) + 70.0 (Lancaster 76.9 - 6.9) + 10.0 (100% hop) = 80.0 mi * $0.76 = $60.80
+        assertEquals(80.0, audit.totalReimbursableMiles, 0.01)
+        assertEquals(60.80, audit.totalTaxFreeReimbursementUsd, 0.02)
+        assertTrue(com.geist.commandcenter.data.MonthlyMileageAuditSheetEngine.exportCsvAuditSheet(audit).contains("60.80"))
+
+        // 2. Zero-PHI Topical Steroid Potency Class I–VII Cheat-Sheet
+        assertEquals(7, com.geist.commandcenter.data.TopicalSteroidPotencyPocketEngine.CLASSES_I_TO_VII.size)
+        assertTrue(com.geist.commandcenter.data.TopicalSteroidPotencyPocketEngine.filterClasses("clobetasol").first().potencyClass.contains("Class I"))
+
+        // 3. Kittatinny Lodge #5 OA Dues & 6-Month Brotherhood Eligibility
+        val lodgeMembers = com.geist.commandcenter.data.KittatinnyLodge5DuesAndBrotherhoodEngine.parseMembers(null)
+        val evalAfter6Mo = com.geist.commandcenter.data.KittatinnyLodge5DuesAndBrotherhoodEngine.evaluateMembers(
+            lodgeMembers,
+            java.time.LocalDate.of(2027, 4, 1), // >6 months after Aubree's 2026-09-12 Ordeal!
+        )
+        assertTrue(evalAfter6Mo.first { it.member.memberKey == "aubree" }.brotherhoodEligible)
+        assertTrue("v66KittatinnyLodge5TrackerJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 4. Eagle BOR Mock-Question Deck
+        val borDeck = com.geist.commandcenter.data.EagleBorMockDeckEngine.parseDeck(null)
+        assertTrue(borDeck.size >= 6)
+        assertTrue("v66EagleBorMockDeckJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 5. Dual-Kia 30k/60k/90k/100k Factory Predictor + Family Gift Vault
+        val kia2023 = com.geist.commandcenter.data.VehicleEntity("kia-2023", "2023 Kia Soul", "Chad", 2023, 28_500, 25_000, 5000, 25_000, 7500, "2027-10", "")
+        val milestones = com.geist.commandcenter.data.KiaFactoryMilestonePredictorEngine.predictMilestones(kia2023)
+        assertTrue(milestones.first { it.milestoneMiles == 30_000 }.statusBadge.contains("DUE WINDOW"))
+        assertTrue("v66FamilyGiftVaultJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 6. Android Auto Phase 4: Parked Clinic Arrival & Clock-In / Drive-Home Handoff in TAB_TODAY
+        val todayDeck = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_TODAY,
+            todayIso = "2027-01-07",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = listOf(kia2023),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(todayDeck.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.CMD_PARKED_ARRIVAL_HANDOFF && it.title.contains("Lancaster") })
+    }
 }
 
 

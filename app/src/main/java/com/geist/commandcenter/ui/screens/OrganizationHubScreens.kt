@@ -464,6 +464,12 @@ private fun KidsScoutingSubScreen(
                             selectedKid = selectedKid,
                         )
 
+                        EagleBorMockDeckCard(
+                            state = state,
+                            viewModel = viewModel,
+                            defaultScoutKey = selectedKid,
+                        )
+
                         EaglePalmSimulatorCard(
                             state = state,
                             viewModel = viewModel,
@@ -479,6 +485,11 @@ private fun KidsScoutingSubScreen(
 
                     "outdoor" -> {
                         HmsrSummerCampWeekPlannerCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
+                        KittatinnyLodge5DuesAndBrotherhoodCard(
                             state = state,
                             viewModel = viewModel,
                         )

@@ -217,6 +217,22 @@ fun GlobalCommandSearchDialog(
             }
         }
 
+        com.geist.commandcenter.data.PlayStationHubLibraryEngine.parseLibrary(
+            state.settings[com.geist.commandcenter.data.PlayStationHubLibraryEngine.SETTINGS_KEY]
+        ).forEach { g ->
+            val blob = "${g.title} ${g.franchiseTag} ${g.playStatus} ${g.modeOrStatBadge} ${g.currentObjectiveNote}".lowercase(Locale.US)
+            if (blob.contains(q) || "playstation ps5".contains(q)) {
+                out.add(
+                    SpotlightHit(
+                        category = "PlayStation · ${g.playStatus}",
+                        title = "🎮 ${g.title}",
+                        subtitle = "${g.completionPct}% · ${g.modeOrStatBadge.ifBlank { g.currentObjectiveNote }.take(65)}",
+                        targetTab = GeistTab.PLAYSTATION,
+                    )
+                )
+            }
+        }
+
         out.take(30)
     }
 

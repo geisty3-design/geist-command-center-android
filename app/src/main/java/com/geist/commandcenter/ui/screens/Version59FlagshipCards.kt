@@ -1259,9 +1259,9 @@ fun DowntimeTrophyAndWatchlistCard(
     }
 
     CollapsibleBentoCard(
-        title = "Dynasty Trophy Case & Philly Watchlist",
-        subtitle = "CFB 27 / Madden 27 championships & Philly prime-time games with tomorrow bedtime check",
-        badgeText = "${trophyState.trophies.size} trophies",
+        title = "Philly Big-4 Must-Watch Pinboard",
+        subtitle = "Eagles, Phillies, Sixers & Flyers prime-time games with tomorrow early-clinic bedtime check",
+        badgeText = "${trophyState.watchlist.size} Pinned",
         initiallyExpanded = false,
     ) {
         if (tomorrowBedPlan.clinicId.isNotBlank() && tomorrowBedPlan.isEarlyMorningCommute) {
@@ -1278,54 +1278,6 @@ fun DowntimeTrophyAndWatchlistCard(
                 )
             }
         }
-
-        Text("CFB 27 & Madden 27 Trophy Vault", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-        trophyState.trophies.forEach { t ->
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("🏆 ${t.gameTag} · ${t.seasonYear}: ${t.trophyOrBowlTitle}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                        if (t.finalRecordOrScore.isNotBlank() || t.mvpOrNote.isNotBlank()) {
-                            Text(listOf(t.finalRecordOrScore, t.mvpOrNote).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    IconButton(onClick = { persist(trophyState.copy(trophies = trophyState.trophies.filterNot { it.id == t.id })) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove trophy", modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("CFB 27", "Madden 27").forEach { g ->
-                FilterChip(selected = gameTagDraft == g, onClick = { gameTagDraft = g }, label = { Text(g, style = MaterialTheme.typography.labelSmall) })
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ModernTextField(value = seasonDraft, onValueChange = { seasonDraft = it }, label = "Season/Yr", modifier = Modifier.weight(0.9f))
-            ModernTextField(value = trophyDraft, onValueChange = { trophyDraft = it }, label = "Bowl / Trophy Won", modifier = Modifier.weight(1.4f))
-            ModernTextField(value = recordDraft, onValueChange = { recordDraft = it }, label = "Record", modifier = Modifier.weight(0.8f))
-        }
-        OutlinedButton(
-            onClick = {
-                if (trophyDraft.isNotBlank()) {
-                    persist(DowntimeTrophyAndWatchlistEngine.addTrophy(trophyState, gameTagDraft, seasonDraft.ifBlank { "Season" }, trophyDraft, recordDraft, ""))
-                    seasonDraft = ""
-                    trophyDraft = ""
-                    recordDraft = ""
-                }
-            },
-            shape = CircleShape,
-        ) { Text("+ Add Trophy to Vault", style = MaterialTheme.typography.labelSmall) }
-
-        HorizontalDivider()
 
         Text("Philly Big-4 Must-Watch Pinboard", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         trophyState.watchlist.forEach { w ->

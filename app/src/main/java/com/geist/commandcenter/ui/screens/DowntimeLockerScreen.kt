@@ -78,46 +78,23 @@ fun DowntimeLockerScreen(
     ) {
         item {
             ExpressiveScreenHeader(
-                eyebrow = "Off-Duty Recharge",
-                title = "Downtime Locker",
-                subtitle = "College Football 27 dynasty, Madden 27 franchise, live Gameday Play Hub & Philly Sports.",
-            )
-        }
-
-        // Dynasty & Franchise Bento Cards (CFB 27 & Madden 27)
-        state.downtimeGames.forEach { game ->
-            item(key = game.id) {
-                GameLogCard(game = game, onSave = { viewModel.updateDowntimeGame(it) })
-            }
-        }
-
-        // v6.5.1: CFB 27 & Madden 27 Interactive Gameday Play Hub (Live Match Logger, Money Plays, 4th-Down/2-PT Chart & Sliders)
-        item {
-            Cfb27AndMadden27GamedayPlayCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // v5.3.0 / v6.5.1: CFB 27 Recruiting Class & Madden 27 Draft / Cap Board
-        item {
-            DynastyRecruitingAndDraftBoardCard(
-                state = state,
-                viewModel = viewModel,
-            )
-        }
-
-        // v5.9.0 (Wave 7): CFB 26 & Madden 26 Trophy Case + Philly Watchlist with Early-Clinic Bedtime Alert
-        item {
-            DowntimeTrophyAndWatchlistCard(
-                state = state,
-                viewModel = viewModel,
+                eyebrow = "Philadelphia Big-4 Live",
+                title = "Philly Sports Hub",
+                subtitle = "Live Eagles, Phillies, Sixers & Flyers scoreboard, must-watch pinboard & early-clinic sleep guard.",
             )
         }
 
         // v6.5.0 (Season 2 Wave 3): Late-Night Philly Game vs. Tomorrow Leave-By Sleep Guard
         item {
             LatePhillyGameSleepGuardCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        // Philly Big-4 Must-Watch Pinboard
+        item {
+            DowntimeTrophyAndWatchlistCard(
                 state = state,
                 viewModel = viewModel,
             )
@@ -392,7 +369,8 @@ private fun PhillyTeamCard(team: PhillyTeamEntity, onSave: (PhillyTeamEntity) ->
 fun DowntimeQuickSheetContent(
     state: GeistUiState,
     viewModel: GeistViewModel,
-    onOpenFullLocker: () -> Unit,
+    onOpenPlayStationHub: () -> Unit,
+    onOpenPhillyHub: () -> Unit = onOpenPlayStationHub,
 ) {
     val syncState by viewModel.phillySyncState.collectAsStateWithLifecycle()
     var mode by remember { mutableStateOf("games") }
@@ -416,7 +394,10 @@ fun DowntimeQuickSheetContent(
             Column {
                 StatusCapsule(text = "QUICK DRAWER")
                 Spacer(Modifier.height(4.dp))
-                Text("Downtime Locker", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (mode == "games") "PlayStation Quick Log" else "Philly Sports Quick Scores",
+                    style = MaterialTheme.typography.titleLarge,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (mode == "philly") {
@@ -429,8 +410,8 @@ fun DowntimeQuickSheetContent(
                     }
                 }
                 ExpressivePrimaryButton(
-                    text = "Full Locker",
-                    onClick = onOpenFullLocker,
+                    text = if (mode == "games") "PlayStation Hub" else "Philly Hub",
+                    onClick = { if (mode == "games") onOpenPlayStationHub() else onOpenPhillyHub() },
                 )
             }
         }

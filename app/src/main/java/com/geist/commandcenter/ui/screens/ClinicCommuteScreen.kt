@@ -414,6 +414,12 @@ fun ClinicCommuteScreen(
                 )
             }
             item {
+                AndroidAutoParkedArrivalHandoffCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 TurnpikeVsTollFreeComparatorCard(
                     state = state,
                 )
@@ -451,6 +457,11 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkPay && paySubView == "ledgers") {
+            item {
+                MonthlyMileageAuditSheetCard(
+                    state = state,
+                )
+            }
             item {
                 NinetyDayPaycheckAndOtForecasterCard(
                     state = state,
@@ -519,6 +530,9 @@ fun ClinicCommuteScreen(
                     state = state,
                     viewModel = viewModel,
                 )
+            }
+            item {
+                TopicalSteroidPotencyPocketCard()
             }
             item {
                 MonthlyClinicRotationPainterCard(
@@ -1768,6 +1782,12 @@ fun ClinicCommuteScreen(
                 DualKiaSeasonalLifecycleCard(
                     state = state,
                     viewModel = viewModel,
+                )
+            }
+
+            item {
+                KiaFactoryMilestonePredictorCard(
+                    state = state,
                 )
             }
 

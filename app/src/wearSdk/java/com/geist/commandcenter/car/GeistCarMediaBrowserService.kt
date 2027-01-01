@@ -375,6 +375,98 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                         }
                     }
 
+                    com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.CMD_PARKED_ARRIVAL_HANDOFF -> {
+                        val active = timeEntries.firstOrNull { it.isActive }
+                        val nowMs = System.currentTimeMillis()
+                        val nowHhMm = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                        val now12h = CommuteMath.formatTime12h(nowHhMm)
+                        val prevSt = com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.parseState(
+                            settings[com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.SETTINGS_KEY]
+                        )
+                        val headline: String
+                        val speech: String
+                        if (active == null) {
+                            val targetId = shifts.firstOrNull { it.dateIso == todayIso }?.clinicId ?: "exeter"
+                            val loc = clinicMap[targetId]?.name ?: targetId
+                            val created = TimeEntryEntity(
+                                id = UUID.randomUUID().toString(),
+                                dateIso = todayIso,
+                                clinicId = targetId,
+                                clockInTime = nowHhMm,
+                                clockOutTime = "",
+                                clockInEpochMs = nowMs,
+                                clockOutEpochMs = 0L,
+                                breakMinutes = 0,
+                                breakStartEpochMs = 0L,
+                                notes = "Parked & clocked in from 2023 Kia Soul Phase 4 Handoff",
+                            )
+                            dao.upsertTimeEntry(created)
+                            val handoffSt = prevSt.copy(
+                                lastDateIso = todayIso,
+                                clinicId = targetId,
+                                clinicName = loc,
+                                parkedTime12h = now12h,
+                                lastActionType = "ARRIVED_AND_CLOCKED_IN",
+                            )
+                            dao.upsertSetting(
+                                SettingEntity(
+                                    key = com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.SETTINGS_KEY,
+                                    value = com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.encodeState(handoffSt),
+                                )
+                            )
+                            GeistNotificationScheduler.syncActiveTimeClockNotification(applicationContext, created, loc)
+                            headline = "🅿️ Parked & Clocked In · $loc ($now12h)"
+                            speech = "Parked at Dermatology Partners $loc and clocked in at $now12h. Synced to your Pixel Watch 4."
+                        } else {
+                            val extraBreak = if (active.breakStartEpochMs > 0L && nowMs > active.breakStartEpochMs) {
+                                (((nowMs - active.breakStartEpochMs) + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+                            } else 0
+                            dao.upsertTimeEntry(
+                                active.copy(
+                                    clockOutTime = nowHhMm,
+                                    clockOutEpochMs = nowMs,
+                                    breakMinutes = active.breakMinutes + extraBreak,
+                                    breakStartEpochMs = 0L,
+                                )
+                            )
+                            val loc = clinicMap[active.clinicId]?.name ?: active.clinicId
+                            val handoffSt = prevSt.copy(
+                                lastDateIso = todayIso,
+                                clinicId = active.clinicId,
+                                clinicName = loc,
+                                departedTime12h = now12h,
+                                lastActionType = "CLOCKED_OUT_HEADING_HOME",
+                            )
+                            dao.upsertSetting(
+                                SettingEntity(
+                                    key = com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.SETTINGS_KEY,
+                                    value = com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.encodeState(handoffSt),
+                                )
+                            )
+                            val donnaToday = com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.bundleWithUpcomingShifts(
+                                todayIso = todayIso,
+                                errands = com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine
+                                    .parseErrands(settings[com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.SETTINGS_KEY])
+                                    .filter { !it.completed },
+                                shifts = shifts,
+                                clinics = clinics,
+                            ).filter { it.recommendedShiftDateIso == todayIso }
+                            GeistNotificationScheduler.syncActiveTimeClockNotification(applicationContext, null, "")
+                            headline = "🏁 Clocked Out · Heading Home from $loc ($now12h)"
+                            speech = if (donnaToday.isNotEmpty()) {
+                                "Clocked out from $loc at $now12h. Reminder on your corridor home: ${donnaToday.first().errand.title} at ${donnaToday.first().errand.stopLocation}."
+                            } else {
+                                "Clocked out from $loc at $now12h. Clear corridor heading home to Birdsboro 19508."
+                            }
+                        }
+                        GeistCommandWidgetProvider.refreshAllWidgets(applicationContext)
+                        PhoneWatchSyncManager.pushLatestFromDbAsync(applicationContext)
+                        withContext(Dispatchers.Main) {
+                            notifyAllTabsChanged()
+                            speakAndAutoSettle(headline, "Phase 4 Kia Soul Handoff", speech)
+                        }
+                    }
+
                     AndroidAutoMediaDeckEngine.CMD_TOGGLE_BREAK -> {
                         val active = timeEntries.firstOrNull { it.isActive }
                         if (active != null) {

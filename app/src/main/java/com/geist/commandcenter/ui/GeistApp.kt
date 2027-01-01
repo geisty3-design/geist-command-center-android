@@ -97,6 +97,7 @@ import com.geist.commandcenter.ui.screens.DrivingHubScreen
 import com.geist.commandcenter.ui.screens.FamilyHubScreen
 import com.geist.commandcenter.ui.screens.GlobalCommandSearchDialog
 import com.geist.commandcenter.ui.screens.GoogleHubScreen
+import com.geist.commandcenter.ui.screens.PlayStationHubScreen
 import com.geist.commandcenter.ui.screens.ScoutingHubScreen
 import com.geist.commandcenter.ui.screens.TimeClockScreen
 import com.geist.commandcenter.ui.screens.UnifiedCalendarScreen
@@ -117,8 +118,9 @@ enum class GeistTab(val label: String, val icon: ImageVector) {
     CLOCK("Clock", Icons.Default.Schedule),
     CLINIC("Clinics", Icons.Default.DirectionsCar),
     FAMILY("Family", Icons.Default.Groups),
+    PLAYSTATION("PlayStation", Icons.Default.SportsEsports),
     JOURNAL("Journal", Icons.Default.Book),
-    LOCKER("Locker", Icons.Default.SportsEsports),
+    LOCKER("Philly", Icons.Default.SportsEsports),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -225,6 +227,7 @@ fun GeistApp(
                 if (isWorkDayToday) GeistTab.WORK else GeistTab.DRIVING,
                 GeistTab.SCOUTING,
                 GeistTab.FAMILY,
+                GeistTab.PLAYSTATION,
                 GeistTab.JOURNAL,
             )
             com.geist.commandcenter.data.FamilyProfile.ALYSSA -> listOf(
@@ -258,7 +261,7 @@ fun GeistApp(
 
     LaunchedEffect(activeProfile) {
         val allowedExtras = if (activeProfile.isVaultOwner) {
-            setOf(GeistTab.WORK, GeistTab.DRIVING, GeistTab.LOCKER, GeistTab.CALENDAR)
+            setOf(GeistTab.WORK, GeistTab.DRIVING, GeistTab.PLAYSTATION, GeistTab.LOCKER, GeistTab.CALENDAR)
         } else {
             setOf(GeistTab.CALENDAR)
         }
@@ -726,6 +729,10 @@ fun GeistApp(
                                     activeTab = GeistTab.SCOUTING
                                 },
                             )
+                            GeistTab.PLAYSTATION.name -> PlayStationHubScreen(
+                                state = state,
+                                viewModel = viewModel,
+                            )
                             GeistTab.JOURNAL.name -> {
                                 if (vaultProtectionActive && !vaultUnlocked) {
                                     com.geist.commandcenter.ui.screens.PrivateVaultGateCard(
@@ -743,7 +750,7 @@ fun GeistApp(
                                             SegmentedPillRow(
                                                 options = listOf(
                                                     "journal" to "Anchor & DreamBeans",
-                                                    "locker" to "Downtime Locker",
+                                                    "locker" to "Philly Sports",
                                                 ),
                                                 selected = journalSubSection,
                                                 onSelect = { journalSubSection = it },
@@ -767,14 +774,14 @@ fun GeistApp(
         }
 
         // =====================================================================
-        // FLOATING UNDO TOAST + 5-TAB ERGONOMIC SPATIAL CAPSULE DOCK
+        // FLOATING UNDO TOAST + 6-TAB ERGONOMIC SPATIAL CAPSULE DOCK
         // =====================================================================
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -791,8 +798,8 @@ fun GeistApp(
                     tonalElevation = 6.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         visibleTabs.forEach { tab ->
@@ -835,7 +842,7 @@ fun GeistApp(
                                         }
                                         activeTab = tab
                                     }
-                                    .padding(horizontal = if (isSelected) 15.dp else 13.dp),
+                                    .padding(horizontal = if (isSelected) 12.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
@@ -1030,9 +1037,9 @@ fun GeistApp(
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                                 Column {
-                                    Text("Quick Downtime Locker", fontWeight = FontWeight.Bold)
+                                    Text("Quick PlayStation & Philly Drawer", fontWeight = FontWeight.Bold)
                                     Text(
-                                        text = "Philly scoreboard & CFB 27 / Madden 27 play hub",
+                                        text = "CFB 27 / Madden 27 quick log & Philly live scoreboard",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1205,10 +1212,16 @@ fun GeistApp(
             DowntimeQuickSheetContent(
                 state = state,
                 viewModel = viewModel,
-                onOpenFullLocker = {
+                onOpenPlayStationHub = {
                     showQuickLockerSheet = false
                     showGoogleHub = false
-                    activeTab = GeistTab.LOCKER
+                    activeTab = GeistTab.PLAYSTATION
+                },
+                onOpenPhillyHub = {
+                    showQuickLockerSheet = false
+                    showGoogleHub = false
+                    journalSubSection = "locker"
+                    activeTab = GeistTab.JOURNAL
                 },
             )
         }

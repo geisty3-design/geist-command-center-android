@@ -441,6 +441,12 @@ fun FamilyHubScreen(
                 )
             }
             item {
+                FamilyGiftAndCelebrationVaultCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 FamilyFridgeCoCaptainPinboardCard(
                     state = state,
                     viewModel = viewModel,

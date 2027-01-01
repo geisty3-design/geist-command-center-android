@@ -146,6 +146,14 @@ object AndroidAutoMediaDeckEngine {
                     }
                 }
 
+                items += AndroidAutoParkedArrivalHandoffEngine.buildCarDeckRow(
+                    todayIso = todayIso,
+                    clinics = clinics,
+                    shifts = shifts,
+                    timeEntries = timeEntries,
+                    settings = settings,
+                )
+
                 if (activeEntry != null) {
                     val cName = clinicMap[activeEntry.clinicId]?.name ?: activeEntry.clinicId
                     val dur = TimeClockMath.formatHoursMinutes(TimeClockMath.netWorkedSeconds(activeEntry, nowEpochMs))
