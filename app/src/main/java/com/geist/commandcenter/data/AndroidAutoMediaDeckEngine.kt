@@ -106,12 +106,22 @@ object AndroidAutoMediaDeckEngine {
         return when (tabId) {
             TAB_TODAY -> {
                 val items = ArrayList<CarMediaDeckItem>()
+                val nowHhMm = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
                 items += CarMediaDeckItem(
                     mediaId = CMD_SPEAK_TODAY,
                     title = "▶ ${snap.primaryDestinationTitle}",
                     subtitle = "${snap.primarySubtitle} · Tap to hear over Kia speakers",
                     isBrowsable = false,
                     spokenScript = "${snap.primaryDestinationTitle}. ${snap.primarySubtitle}. ${snap.clockStatusLine}. ${snap.purviewNextLine}.",
+                )
+
+                // Wave 9: Morning Weather-Adjusted Leave-By Countdown
+                items += AndroidAutoWaves6To9Engine.buildMorningWeatherLeaveByRow(
+                    todayIso = todayIso,
+                    nowTime24 = nowHhMm,
+                    clinics = clinics,
+                    shifts = shifts,
+                    settings = settings,
                 )
 
                 val openVoiceCount = AndroidAutoVoiceCaptureAndAudioDeckEngine
@@ -160,6 +170,14 @@ object AndroidAutoMediaDeckEngine {
                     shifts = shifts,
                     timeEntries = timeEntries,
                     settings = settings,
+                )
+
+                // Wave 7: 1-Tap "Running 10 Min Late from Clinic" Audio Confirmation & Co-Captain Flag
+                items += AndroidAutoWaves6To9Engine.buildRunning10LateCarRow(
+                    todayIso = todayIso,
+                    clinics = clinics,
+                    shifts = shifts,
+                    timeEntries = timeEntries,
                 )
 
                 if (activeEntry != null) {
@@ -355,6 +373,14 @@ object AndroidAutoMediaDeckEngine {
                     spokenScript = "Frontier District 60 day charter radar has $flaggedCount units inside the 60 day window.",
                 )
 
+                // Wave 8: Hawk Mountain Council #528 / HMSR Camp & Troop Site Quick-Nav Drawer
+                items += CarMediaDeckItem(
+                    mediaId = AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528,
+                    title = "🏕️ Hawk Mountain #528 / HMSR & Troop Quick-Nav",
+                    subtitle = "1-tap Maps to HMSR Camp, Council #528 HQ, Lodge #5 & Troop 595",
+                    isBrowsable = true,
+                )
+
                 OffDayKiaDestinationsEngine.mergedDestinations(
                     customStopsRaw = settings[OffDayKiaDestinationsEngine.SETTINGS_KEY_CUSTOM_STOPS],
                     awayFieldsRaw = settings[AwayGameFieldDirectoryEngine.SETTINGS_KEY],
@@ -373,6 +399,17 @@ object AndroidAutoMediaDeckEngine {
 
             TAB_KIA -> {
                 val items = ArrayList<CarMediaDeckItem>()
+                // Wave 6: Evening Kids' Pickup & Practice Field Quick-Nav Drawer
+                val carpoolCount = FamilyCarpoolMatrixEngine
+                    .parseSlots(settings[FamilyCarpoolMatrixEngine.SETTINGS_KEY])
+                    .size
+                items += CarMediaDeckItem(
+                    mediaId = AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP,
+                    title = "⚾🎺 Evening Kids' Pickup & Practice Fields ($carpoolCount)",
+                    subtitle = "Softball, Marching Band, Baseball, BICYFL & Troop 595 Who-Drives-Who + Route",
+                    isBrowsable = true,
+                )
+
                 // Upcoming School Half-Day / Closure warning row at top of Kia & Family tab!
                 val schoolUpcoming = SchoolHalfDayAndClosureEngine.upcomingWithinDays(
                     alerts = SchoolHalfDayAndClosureEngine.parseAlerts(settings[SchoolHalfDayAndClosureEngine.SETTINGS_KEY]),
@@ -447,6 +484,12 @@ object AndroidAutoMediaDeckEngine {
                 items += AndroidAutoMirrorV1Engine.buildWeekendGameplanCarRow(settings)
                 items
             }
+
+            AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP ->
+                AndroidAutoWaves6To9Engine.buildEveningPickupDrawerItems(settings)
+
+            AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528 ->
+                AndroidAutoWaves6To9Engine.buildHawkMountain528QuickNavSites()
 
             AndroidAutoVoiceCaptureAndAudioDeckEngine.FOLDER_AUDIO_CHANNELS -> {
                 AndroidAutoVoiceCaptureAndAudioDeckEngine.buildFourAudioChannels(

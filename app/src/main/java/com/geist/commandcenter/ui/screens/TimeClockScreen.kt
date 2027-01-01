@@ -553,6 +553,13 @@ fun TimeClockScreen(
 
         // v4.2.0: GPS Clinic Arrival Auto-Clock-In / Clock-Out Prompt + Unified Shift-Mileage Linker
         item {
+            QuickLunchBreakCountdownCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
             GpsAutoClockInAndShiftMileageLinkerCard(
                 state = state,
                 viewModel = viewModel,

@@ -397,6 +397,18 @@ fun ClinicCommuteScreen(
 
         if (showDriving && drivingSubView == "costs") {
             item {
+                AndroidAutoWaves6To9MirrorCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                CorridorGasSpreadTopTierCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 AndroidAutoHeadUnitMirrorCard(
                     state = state,
                 )
@@ -464,6 +476,18 @@ fun ClinicCommuteScreen(
 
         if (showWorkPay && paySubView == "ledgers") {
             item {
+                AnnualMileagePaystubVarianceCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                HolidayPayAndOtOptimizerCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 MonthlyMileageAuditSheetCard(
                     state = state,
                 )
@@ -525,6 +549,25 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkShifts && shiftsSubView == "planners") {
+            item {
+                BiopsyFormalinReconciliationCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                Ln2CryoAndRoomStockingCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                FloatClinicAccessQuickStripCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultClinicId = selectedClinic?.id ?: "exeter",
+                )
+            }
             item {
                 OutTheDoorMorningChecklistCard(
                     state = state,
@@ -1524,6 +1567,24 @@ fun ClinicCommuteScreen(
 
         // Visual Kia Soul Odometer (+/- & Set Exact), Oil & Tire Due Editors, PA Compliance & Glovebox (GARAGE & ODO DEFAULT!)
         if (showDriving && drivingSubView == "garage") {
+            item {
+                PaWinterSaltUndercarriageCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                DualKiaWiperCabinBulbCountdownCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                TirePsiColdSnapDropCalculatorCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             activeVehicle?.let { veh ->
                 item {
                     val oilDriven = (veh.odometer - veh.lastOilOdometer).coerceAtLeast(0)

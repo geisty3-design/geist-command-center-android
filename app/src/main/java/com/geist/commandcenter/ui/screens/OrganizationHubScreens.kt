@@ -375,6 +375,12 @@ private fun KidsScoutingSubScreen(
                             initiallyExpanded = true,
                         )
 
+                        KidsPamphletReadingProgressCard(
+                            state = state,
+                            viewModel = viewModel,
+                            selectedKid = selectedKid,
+                        )
+
                         YouthPositionOfResponsibilityTenureCard(
                             state = state,
                             viewModel = viewModel,
@@ -490,6 +496,11 @@ private fun KidsScoutingSubScreen(
                         )
 
                         KittatinnyLodge5DuesAndBrotherhoodCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
+                        KittatinnyLodge5PatchTradingCard(
                             state = state,
                             viewModel = viewModel,
                         )

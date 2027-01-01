@@ -207,7 +207,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v7.0.0)",
+                    text = "Geist Watch Companion (v7.4.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -637,21 +637,43 @@ private fun WatchTimeClockDeck(
                     },
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (snapshot.isOnBreak && snapshot.breakRemainingSeconds30Min(nowEpochMs) <= 120L) WatchCoral else WatchTextMuted,
+                    color = if (snapshot.isOnBreak && snapshot.breakRemainingSeconds30Min(nowEpochMs) <= 180L) WatchCoral else WatchTextMuted,
                     textAlign = TextAlign.Center,
                 )
                 if (snapshot.isOnBreak) {
                     val remSec = snapshot.breakRemainingSeconds30Min(nowEpochMs)
-                    var firedTwoMinWarn by remember(snapshot.breakStartEpochMs) { mutableStateOf(false) }
+                    var firedThreeMinWarn by remember(snapshot.breakStartEpochMs) { mutableStateOf(false) }
                     var firedZeroAlarm by remember(snapshot.breakStartEpochMs) { mutableStateOf(false) }
                     LaunchedEffect(remSec) {
-                        if (remSec in 1L..120L && !firedTwoMinWarn) {
-                            firedTwoMinWarn = true
+                        if (remSec in 1L..180L && !firedThreeMinWarn) {
+                            firedThreeMinWarn = true
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            runCatching {
+                                @Suppress("DEPRECATION")
+                                val vib = context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                                vib?.vibrate(
+                                    android.os.VibrationEffect.createWaveform(
+                                        longArrayOf(0L, 260L, 120L, 260L, 120L, 380L),
+                                        -1,
+                                    )
+                                )
+                            }
                         }
                         if (remSec <= 0L && !firedZeroAlarm) {
                             firedZeroAlarm = true
                             view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+                        }
+                    }
+                    if (remSec in 1L..180L) {
+                        Spacer(Modifier.height(3.dp))
+                        Surface(shape = CircleShape, color = WatchGold) {
+                            Text(
+                                text = "🔔 3 MIN LEFT · PUNCH BACK IN",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WatchInkDark,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -661,7 +683,7 @@ private fun WatchTimeClockDeck(
                             .fillMaxWidth(0.76f)
                             .height(4.dp)
                             .clip(CircleShape),
-                        color = if (remSec <= 0L) WatchCoral else WatchGold,
+                        color = if (remSec <= 180L) WatchCoral else WatchGold,
                         trackColor = Color(0xFF0C1A13),
                     )
                 }

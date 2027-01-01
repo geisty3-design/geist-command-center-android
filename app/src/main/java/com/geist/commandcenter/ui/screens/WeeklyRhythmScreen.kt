@@ -2001,6 +2001,12 @@ fun WeeklyRhythmScreen(
 
         if (isScoutingBadges && badgesSubView == "bluecards") {
             item {
+                BlueCardPipelineAgingAlertCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 PartialBlueCardFollowUpQueueCard(
                     state = state,
                     viewModel = viewModel,
@@ -2036,6 +2042,18 @@ fun WeeklyRhythmScreen(
         }
 
         if (isScoutingFrontier && frontierSubView == "units") {
+            item {
+                CommissionerVoiceToBulletCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                KittatinnyLodge5PatchTradingCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 FrontierSixtyDayCharterRadarCard(
                     state = state,

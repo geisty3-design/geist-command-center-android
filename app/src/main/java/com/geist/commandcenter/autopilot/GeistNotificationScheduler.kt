@@ -57,9 +57,11 @@ object GeistNotificationScheduler {
     const val ACTION_CLOCK_IN = "com.geist.commandcenter.ACTION_CLOCK_IN"
     const val ACTION_CLOCK_TOGGLE_BREAK = "com.geist.commandcenter.ACTION_CLOCK_TOGGLE_BREAK"
     const val ACTION_CLOCK_OUT = "com.geist.commandcenter.ACTION_CLOCK_OUT"
+    const val ACTION_LUNCH_BREAK_3MIN_BUZZ = "com.geist.commandcenter.ACTION_LUNCH_BREAK_3MIN_BUZZ"
 
     private const val AUTOPILOT_JOB_ID = 19508
     private const val ACTIVE_CLOCK_NOTIF_ID = 9191
+    private const val LUNCH_3MIN_BUZZ_REQ_CODE = 9199
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -181,6 +183,35 @@ object GeistNotificationScheduler {
         com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(context)
     }
 
+    fun scheduleOrCancelLunchBreakThreeMinBuzz(
+        context: Context,
+        triggerAtEpochMs: Long,
+        targetMinutes: Int = 30,
+    ) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, GeistAlarmReceiver::class.java).apply {
+            action = ACTION_LUNCH_BREAK_3MIN_BUZZ
+            putExtra("targetMinutes", targetMinutes)
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            LUNCH_3MIN_BUZZ_REQ_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        runCatching { am.cancel(pi) }
+        val nowMs = System.currentTimeMillis()
+        if (triggerAtEpochMs > nowMs + 1_000L) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtEpochMs, pi)
+                } else {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtEpochMs, pi)
+                }
+            }
+        }
+    }
+
     fun syncActiveTimeClockNotification(
         context: Context,
         activeEntry: TimeEntryEntity?,
@@ -191,8 +222,16 @@ object GeistNotificationScheduler {
         com.geist.commandcenter.widget.GeistCompactClockWidgetProvider.refreshAllWidgets(context)
         val nm = NotificationManagerCompat.from(context)
         if (activeEntry == null || !activeEntry.isActive) {
+            scheduleOrCancelLunchBreakThreeMinBuzz(context, 0L)
             runCatching { nm.cancel(ACTIVE_CLOCK_NOTIF_ID) }
             return
+        }
+        if (activeEntry.isOnBreak && activeEntry.breakStartEpochMs > 0L) {
+            val warnMs = com.geist.commandcenter.data.QuickLunchBreakCountdownEngine
+                .computeThreeMinWarningTriggerEpochMs(activeEntry.breakStartEpochMs, 30)
+            scheduleOrCancelLunchBreakThreeMinBuzz(context, warnMs, 30)
+        } else {
+            scheduleOrCancelLunchBreakThreeMinBuzz(context, 0L)
         }
         if (!hasNotificationPermission(context)) return
 
@@ -598,6 +637,32 @@ class GeistAlarmReceiver : BroadcastReceiver() {
                     .setContentIntent(contentPi)
                     .build()
                 runCatching { NotificationManagerCompat.from(context).notify(notifId, notif) }
+            }
+            GeistNotificationScheduler.ACTION_LUNCH_BREAK_3MIN_BUZZ -> {
+                val mins = intent?.getIntExtra("targetMinutes", 30) ?: 30
+                val body = "3 minutes remaining on your $mins-minute lunch break — walk back to punch in on time!"
+                val endBreakIntent = Intent(context, GeistAlarmReceiver::class.java).apply {
+                    this.action = GeistNotificationScheduler.ACTION_CLOCK_TOGGLE_BREAK
+                }
+                val endBreakPi = PendingIntent.getBroadcast(
+                    context,
+                    9198,
+                    endBreakIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val notif = NotificationCompat.Builder(context, GeistNotificationScheduler.CHANNEL_COMMUTE)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("🔔 3 Min Left on Lunch Break")
+                    .setContentText(body)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setVibrate(longArrayOf(0L, 280L, 140L, 280L, 140L, 400L))
+                    .setAutoCancel(true)
+                    .setContentIntent(contentPi)
+                    .addAction(0, "▶ Punch Back In Now", endBreakPi)
+                    .build()
+                runCatching { NotificationManagerCompat.from(context).notify(9199, notif) }
+                com.geist.commandcenter.wear.PhoneWatchSyncManager.pushLatestFromDbAsync(context)
             }
         }
     }

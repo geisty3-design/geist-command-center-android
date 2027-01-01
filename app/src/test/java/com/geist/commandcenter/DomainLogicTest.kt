@@ -4842,7 +4842,189 @@ class DomainLogicTest {
         )
         assertTrue(autoKia.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_SPEAK_WEEKEND_GAMEPLAN })
     }
+
+    @Test
+    fun version74Season2Waves6To9AllTwentySixFeaturesWork() {
+        // 1. All 7 new Waves 6–9 Family/Youth/Garage Co-Captain 2-way sync keys are registered
+        val sharedKeys = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS
+        assertTrue("v74FamilyCarpoolMatrixJson" in sharedKeys)
+        assertTrue("v74SharedPantryParJson" in sharedKeys)
+        assertTrue("v74KidsPamphletProgressJson" in sharedKeys)
+        assertTrue("v74KidsRoutineStreaksJson" in sharedKeys)
+        assertTrue("v74KiaWiperCabinBulbJson" in sharedKeys)
+        assertTrue("v74Home19508SeasonalLogJson" in sharedKeys)
+        assertTrue("v74KittatinnyPatchVaultJson" in sharedKeys)
+
+        // 2. Wave 6: Carpool Matrix, Paystub Mileage Variance (-6.9 mi & Berks $0 rule), Biopsy Counter, >30d Blue-Card Aging, Winter Salt, CFB 27 Portal & Madden 53-Cut
+        val carpool = com.geist.commandcenter.data.FamilyCarpoolMatrixEngine.parseSlots(null)
+        assertTrue(carpool.size >= 5)
+        val encodedCarpool = com.geist.commandcenter.data.FamilyCarpoolMatrixEngine.encodeSlots(carpool)
+        assertEquals(carpool.size, com.geist.commandcenter.data.FamilyCarpoolMatrixEngine.parseSlots(encodedCarpool).size)
+
+        val testShifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity("s-home", "2027-01-04", "exeter", "08:00", "16:30", 15, "kia-2023", 18.0, "07:20", true, ""),
+            com.geist.commandcenter.data.ShiftEntity("s-travel", "2027-01-05", "lancaster", "08:00", "16:30", 15, "kia-2023", 76.9, "06:45", true, ""),
+        )
+        // Exeter = $0 (Berks home rule); Lancaster = (76.9 - 6.9) * $0.76 = $53.20
+        val expUsd = com.geist.commandcenter.data.AnnualMileagePaystubVarianceEngine.computeExpectedWindowMileageUsd(
+            shifts = testShifts,
+            startIso = "2027-01-01",
+            endIso = "2027-01-14",
+        )
+        assertEquals(53.20, expUsd, 0.01)
+        val varianceEval = com.geist.commandcenter.data.AnnualMileagePaystubVarianceEngine.evaluateEntries(
+            entries = listOf(com.geist.commandcenter.data.PaystubCheckEntry("p1", "2027-01-15", "2027-01-01", "2027-01-14", 20.00)),
+            shifts = testShifts,
+        )
+        assertTrue(varianceEval.first().flaggedShort)
+
+        val biopsy = com.geist.commandcenter.data.BiopsyFormalinCounterState("2027-01-05", "lancaster", 6, 6, 6)
+        assertTrue(biopsy.isReconciled)
+        assertTrue(!biopsy.copy(courierBagCount = 5).isReconciled)
+
+        val aging = com.geist.commandcenter.data.BlueCardPipelineAgingAlertEngine.evaluatePipeline(
+            todayIso = "2027-01-05",
+            scoutProgress = listOf(
+                com.geist.commandcenter.data.ScoutProgressEntity("sp1", "first-aid", "Liam K.", "Troop 595", "Counseling", "", "", 1_762_776_000_000L),
+            ),
+            meritBadges = listOf(com.geist.commandcenter.data.MeritBadgeEntity("first-aid", "First Aid", true, "Eagle", "", "")),
+            mbSessions = emptyList(),
+            touchOverrides = emptyMap(),
+        )
+        assertTrue(aging.first().isAging30Plus)
+        assertTrue(aging.first().yptSafeNudgeDraft.contains("YPT Two-Deep"))
+
+        val portalCuts = com.geist.commandcenter.data.Cfb27PortalAndMadden53CutdownEngine.parse(null)
+        assertTrue(portalCuts.totalCapFreedMillions > 5.0)
+
+        // 3. Wave 7: Pantry Par, 51-Clinic Access Strip, Pamphlet Progress, Gas Spread, Open-World Collectibles
+        val pantry = com.geist.commandcenter.data.SharedPantryParLevelEngine.parseItems(null)
+        assertTrue(pantry.any { it.isBelowPar })
+        val gasSavings = com.geist.commandcenter.data.CorridorGasSpreadTopTierEngine.computeTankSpreadSavingsUsd(
+            com.geist.commandcenter.data.CorridorGasSpreadTopTierEngine.parseStations(null)
+        )
+        assertTrue(gasSavings > 2.0)
+        val openWorlds = com.geist.commandcenter.data.OpenWorldCollectibleDistrictEngine.parseRows(null)
+        assertTrue(openWorlds.any { it.gameTitle.contains("Spider-Man 2") })
+        assertTrue(openWorlds.any { it.gameTitle.contains("Hogwarts Legacy") })
+        assertTrue(openWorlds.any { it.gameTitle.contains("Jedi: Survivor") })
+
+        // 4. Wave 8: Kids Routine Streaks, LN2 Cryo, Holiday & OT Optimizer ($21.96/$32.94), Commissioner Bullets, Jurassic Architect
+        var streakSt = com.geist.commandcenter.data.KidsRoutineStreaksEngine.parse(null, "2027-01-05")
+        com.geist.commandcenter.data.KidsRoutineStreaksEngine.AUBREE_ITEMS.forEach { item ->
+            streakSt = com.geist.commandcenter.data.KidsRoutineStreaksEngine.toggleCheck(streakSt, "aubree", item, "2027-01-05")
+        }
+        assertEquals(5, streakSt.aubreeStreakDays)
+
+        val holOt = com.geist.commandcenter.data.HolidayPayAndOtOptimizerEngine.evaluate(
+            com.geist.commandcenter.data.HolidayOtOptimizerState(workedClinicHours = 42.0, holidayPaidHours = 8.0, floatingHolidaysRemaining = 2, workedOnHolidayHours = 0.0),
+            baseHourlyUsd = 21.96,
+        )
+        assertEquals(2.0, holOt.trueOvertimeHours, 0.01)
+        // 40*21.96 (878.40) + 2*32.94 (65.88) + 8*21.96 (175.68) = 1119.96
+        assertEquals(1119.96, holOt.totalGrossUsd, 0.02)
+
+        val bullets = com.geist.commandcenter.data.CommissionerVoiceToBulletEngine.formatToBullets(
+            unitName = "Troop 595",
+            dateIso = "2027-01-05",
+            rawTranscript = "20 Scouts attended. SPL led patrol relay. Key 3 YPT is 100% current. Follow up next month.",
+        )
+        assertTrue(bullets.contains("FRONTIER DISTRICT · HAWK MOUNTAIN COUNCIL #528"))
+        assertTrue(bullets.contains("Youth-Led / Patrol Method"))
+
+        val jwe = com.geist.commandcenter.data.JurassicParkArchitectState(
+            dinoAppealPct = 98,
+            amenityCoveragePct = 96,
+            shelterCoveragePct = 98,
+            transportPct = 95,
+        )
+        assertTrue(jwe.projectedStarRating >= 4.8)
+
+        // 5. Wave 9: 19508 Home Log, Lunch Break 3-Min Watch Buzz Epoch, Lodge #5 Patches, Tire PSI Cold-Snap, Watch Dogs & Philly Franchises
+        val warnMs = com.geist.commandcenter.data.QuickLunchBreakCountdownEngine.computeThreeMinWarningTriggerEpochMs(
+            breakStartEpochMs = 1_000_000L,
+            targetMinutes = 30,
+        )
+        // 30m = 1,800,000 ms; minus 3m (180,000 ms) = +1,620,000 ms -> 2,620,000
+        assertEquals(2_620_000L, warnMs)
+
+        val psiEval = com.geist.commandcenter.data.TirePsiColdSnapDropEngine.evaluate(
+            com.geist.commandcenter.data.TirePsiColdSnapState(doorJambTargetPsi = 34.0, lastFilledTempF = 64, morningTempF = 24)
+        )
+        assertEquals(4.0, psiEval.psiDrop, 0.01)
+        assertEquals(30.0, psiEval.estimatedMorningColdPsi, 0.01)
+
+        val wdPhilly = com.geist.commandcenter.data.WatchDogsDedSecAndPhillyFranchiseEngine.parse(null)
+        assertEquals(3, wdPhilly.franchises.size)
+        assertTrue(wdPhilly.franchises.any { it.teamName.contains("Phillies") })
+        assertTrue(wdPhilly.franchises.any { it.teamName.contains("76ers") })
+        assertTrue(wdPhilly.franchises.any { it.teamName.contains("Flyers") })
+
+        // 6. Waves 6–9 Android Auto 2023 Kia Soul 10.25" Browse Tree Verification
+        val clinics = listOf(
+            com.geist.commandcenter.data.ClinicEntity("lancaster", "Lancaster", 38.45, 48, "US-222 S", "Lancaster, PA", "PA"),
+        )
+        val todayTab = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_TODAY,
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = testShifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(todayTab.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.CMD_MORNING_WEATHER_LEAVE_BY })
+        assertTrue(todayTab.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.CMD_RUNNING_10_LATE })
+
+        val scoutingTab = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_SCOUTING,
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = testShifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(scoutingTab.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528 })
+        val scoutSites = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528,
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = testShifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(scoutSites.any { it.title.contains("Hawk Mountain Scout Reservation") })
+
+        val kiaTab = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_KIA,
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = testShifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(kiaTab.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP })
+        val pickupItems = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP,
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = testShifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(pickupItems.size >= 5)
+    }
 }
+
 
 
 

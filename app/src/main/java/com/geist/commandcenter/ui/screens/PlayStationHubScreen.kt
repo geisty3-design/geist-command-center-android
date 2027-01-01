@@ -114,23 +114,60 @@ fun PlayStationHubScreen(
         }
 
         item {
-            SegmentedPillRow(
-                options = listOf(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
                     "football27" to "🏈 CFB & Madden",
-                    "career" to "⭐ Career",
+                    "career" to "⭐ Career & Philly",
+                    "worlds" to "🗺️ Worlds & Parks",
                     "library" to "🎮 Shelf (${psGames.size})",
                     "h2h" to "⚔️ H2H & Clock",
                     "trophies" to "🏆 Trophies",
-                ),
-                selected = psSubTab,
-                onSelect = { psSubTab = it },
-            )
+                ).forEach { (key, label) ->
+                    FilterChip(
+                        selected = psSubTab == key,
+                        onClick = { psSubTab = key },
+                        label = { Text(label, fontWeight = FontWeight.Bold) },
+                    )
+                }
+            }
         }
 
         when (psSubTab) {
             "career" -> {
                 item {
                     PlayStationCareerStudioCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    WatchDogsDedSecAndPhillyFranchiseCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+
+            "worlds" -> {
+                item {
+                    OpenWorldCollectibleDistrictCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    JurassicParkArchitectCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    WatchDogsDedSecAndPhillyFranchiseCard(
                         state = state,
                         viewModel = viewModel,
                     )
@@ -154,6 +191,12 @@ fun PlayStationHubScreen(
                 }
                 item {
                     DynastyRecruitingAndDraftBoardCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    Cfb27PortalAndMadden53CutdownCard(
                         state = state,
                         viewModel = viewModel,
                     )

@@ -70,6 +70,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
             updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
             refreshNowPlayingFromDbAsync()
             startLiveCarShiftTicker()
+            maybeSpeakFirstMorningIgnitionCountdownAsync()
         }
     }
 
@@ -78,6 +79,52 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
             while (true) {
                 delay(30_000L)
                 refreshNowPlayingFromDbAsync()
+            }
+        }
+    }
+
+    /**
+     * Wave 9: Automatically speaks the weather-adjusted morning Leave-By countdown once per day
+     * on first 2023 Kia Soul car ignition when scheduled to work a clinic shift.
+     */
+    private fun maybeSpeakFirstMorningIgnitionCountdownAsync() {
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                val nowLt = LocalTime.now()
+                if (nowLt.hour !in 4..10) return@runCatching
+                val dao = GeistDatabase.getInstance(applicationContext).dao()
+                val todayIso = LocalDate.now().toString()
+                val settings = dao.observeSettings().first().associate { it.key to it.value }
+                val cfg = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.parseWeatherConfig(
+                    settings[com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.WEATHER_SETTINGS_KEY]
+                )
+                if (!cfg.autoSpeakFirstIgnition) return@runCatching
+                if (settings[com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.LAST_MORNING_SPOKEN_DATE_KEY] == todayIso) {
+                    return@runCatching
+                }
+                val shifts = dao.observeShifts().first()
+                if (shifts.none { it.dateIso == todayIso }) return@runCatching
+                val clinics = dao.observeClinics().first()
+                val row = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.buildMorningWeatherLeaveByRow(
+                    todayIso = todayIso,
+                    nowTime24 = nowLt.format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US)),
+                    clinics = clinics,
+                    shifts = shifts,
+                    settings = settings,
+                )
+                dao.upsertSetting(
+                    SettingEntity(
+                        key = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.LAST_MORNING_SPOKEN_DATE_KEY,
+                        value = todayIso,
+                    )
+                )
+                withContext(Dispatchers.Main) {
+                    speakAndAutoSettle(
+                        title = row.title,
+                        subtitle = row.subtitle,
+                        script = row.spokenScript,
+                    )
+                }
             }
         }
     }
@@ -250,7 +297,9 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
         notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.FOLDER_AUDIO_CHANNELS)
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_CLINICS)
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_SCOUTING)
+        notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528)
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_KIA)
+        notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP)
     }
 
     private inner class CarDeckCallback : MediaSessionCompat.Callback() {
@@ -279,6 +328,8 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                 handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
             } else if (lower.contains("heading home") || lower.contains("birdsboro") || lower.contains("19508")) {
                 handleMediaCommand(com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_HEADING_HOME_19508)
+            } else if (lower.contains("running late") || lower.contains("10 min late") || lower.contains("ten minutes late")) {
+                handleMediaCommand(com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.CMD_RUNNING_10_LATE)
             } else {
                 handleVoiceCaptureFromCarSearch(trimmed)
             }
@@ -599,6 +650,66 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                         }
                     }
 
+                    com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.CMD_RUNNING_10_LATE -> {
+                        val activeOrTodayId = timeEntries.firstOrNull { it.isActive }?.clinicId
+                            ?: shifts.firstOrNull { it.dateIso == todayIso }?.clinicId
+                            ?: "exeter"
+                        val clinic = clinicMap[activeOrTodayId]
+                        val now24 = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US))
+                        val dispatched = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.buildRunning10LateArrivalState(
+                            todayIso = todayIso,
+                            nowTime24 = now24,
+                            clinic = clinic,
+                        )
+                        dao.upsertSetting(
+                            SettingEntity(
+                                key = com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.ARRIVAL_SETTINGS_KEY,
+                                value = com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.encodeArrival(dispatched),
+                            )
+                        )
+                        GeistCommandWidgetProvider.refreshAllWidgets(applicationContext)
+                        withContext(Dispatchers.Main) {
+                            notifyAllTabsChanged()
+                            speakAndAutoSettle(
+                                title = dispatched.statusHeadline,
+                                subtitle = "Alyssa Co-Captain Arrival Bar updated (+10m buffer)",
+                                script = "Flagged running 10 minutes late from ${dispatched.originOfficeName}. Updated arrival estimate to Birdsboro 19508 is ${dispatched.etaTo19508Time12h}.",
+                            )
+                        }
+                    }
+
+                    com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.CMD_MORNING_WEATHER_LEAVE_BY -> {
+                        val curCfg = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.parseWeatherConfig(
+                            settings[com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.WEATHER_SETTINGS_KEY]
+                        )
+                        val nextTier = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.cycleWeatherTier(curCfg.weatherTier)
+                        val nextCfg = curCfg.copy(weatherTier = nextTier)
+                        val encoded = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.encodeWeatherConfig(nextCfg)
+                        dao.upsertSetting(
+                            SettingEntity(
+                                key = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.WEATHER_SETTINGS_KEY,
+                                value = encoded,
+                            )
+                        )
+                        val mergedSettings = settings + (com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.WEATHER_SETTINGS_KEY to encoded)
+                        val now24 = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US))
+                        val row = com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.buildMorningWeatherLeaveByRow(
+                            todayIso = todayIso,
+                            nowTime24 = now24,
+                            clinics = clinics,
+                            shifts = shifts,
+                            settings = mergedSettings,
+                        )
+                        withContext(Dispatchers.Main) {
+                            notifyAllTabsChanged()
+                            speakAndAutoSettle(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                script = row.spokenScript,
+                            )
+                        }
+                    }
+
                     else -> {
                         if (mediaId.startsWith("hop:")) {
                             val parts = mediaId.split(":")
@@ -643,7 +754,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                             return@runCatching
                         }
 
-                        // Look up matching item across all 4 tabs, Phase-2 clinic sub-folders & Phase-3 Audio Studio
+                        // Look up matching item across all 4 tabs, Phase-2 clinic sub-folders, Audio Studio & Waves 6–8 drawers
                         val phillyTeams = dao.observePhillyTeams().first()
                         val allContainers = listOf(
                             AndroidAutoMediaDeckEngine.TAB_TODAY,
@@ -655,7 +766,9 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                             com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_DE_MD,
                             com.geist.commandcenter.data.AndroidAutoClinic51AndHopBrowserEngine.FOLDER_CLINIC_HOPS,
                             AndroidAutoMediaDeckEngine.TAB_SCOUTING,
+                            com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528,
                             AndroidAutoMediaDeckEngine.TAB_KIA,
+                            com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP,
                         )
                         val allItems = allContainers.flatMap { container ->
                             AndroidAutoMediaDeckEngine.buildTabItems(

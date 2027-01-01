@@ -152,6 +152,12 @@ fun FamilyHubScreen(
 
         if (familySection == "meals_dues") {
             item {
+                SharedPantryParLevelCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 BusyNightDinnerAndSharedGroceryCard(
                     state = state,
                     viewModel = viewModel,
@@ -455,6 +461,18 @@ fun FamilyHubScreen(
                 )
             }
             item {
+                KidsRoutineStreaksCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                Home19508SeasonalApplianceLogCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 FamilyFridgeCoCaptainPinboardCard(
                     state = state,
                     viewModel = viewModel,
@@ -463,6 +481,12 @@ fun FamilyHubScreen(
         }
 
         if (familySection == "sports") {
+            item {
+                FamilyCarpoolMatrixCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 YouthGearAndUniformReadinessCard(
                     state = state,
