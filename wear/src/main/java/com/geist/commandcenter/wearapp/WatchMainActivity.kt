@@ -129,6 +129,7 @@ enum class WatchDeck(val key: String, val shortTitle: String) {
     CLOCK("clock", "Time Clock"),
     BRIEFING("briefing", "Briefing"),
     SIDELINE("sideline", "Sideline"),
+    PS5("ps5", "PS5 Couch"),
     SCOUT("scout", "Scout Camp"),
     CHECKLIST("checklist", "Checklist"),
     SYNC("sync", "Clinics & Sync"),
@@ -206,7 +207,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v6.6.0)",
+                    text = "Geist Watch Companion (v7.0.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -307,10 +308,10 @@ fun GeistPixelWatchApp(
         }
     }
 
-    // Keep Pixel Watch 4 display awake during active sideline scorekeeping
+    // Keep Pixel Watch 4 display awake during active sideline or PS5 couch scorekeeping
     LaunchedEffect(pagerState.currentPage) {
         val deck = WatchDeck.entries.getOrElse(pagerState.currentPage) { WatchDeck.CLOCK }
-        onKeepScreenOn(deck == WatchDeck.SIDELINE)
+        onKeepScreenOn(deck == WatchDeck.SIDELINE || deck == WatchDeck.PS5)
     }
 
     LaunchedEffect(requestedDeckKey) {
@@ -329,7 +330,7 @@ fun GeistPixelWatchApp(
             .fillMaxSize()
             .background(WatchBlack),
     ) {
-        // Swipeable 5-Deck Circular Pager
+        // Swipeable 7-Deck Circular Pager
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -359,6 +360,9 @@ fun GeistPixelWatchApp(
                 )
                 WatchDeck.SIDELINE -> WatchSidelineDeck(
                     sideline = sideline,
+                    isActivePage = pagerState.currentPage == page,
+                )
+                WatchDeck.PS5 -> WatchPs5CouchScoreDeck(
                     isActivePage = pagerState.currentPage == page,
                 )
                 WatchDeck.SCOUT -> WatchScoutCampDeck(
@@ -3188,5 +3192,235 @@ private fun WatchScoutCampDeck(
         }
     }
 }
+
+@Composable
+private fun WatchPs5CouchScoreDeck(
+    isActivePage: Boolean,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("geist_watch_ps5_couch_v70", android.content.Context.MODE_PRIVATE)
+    }
+    val games = remember { listOf("CFB 27", "Madden 27", "MLB 26", "NBA 2K", "EA NHL") }
+
+    var gameTitle by remember { mutableStateOf(prefs.getString("game", "CFB 27") ?: "CFB 27") }
+    var myScore by remember { mutableStateOf(prefs.getInt("myScore", 0)) }
+    var oppScore by remember { mutableStateOf(prefs.getInt("oppScore", 0)) }
+    var period by remember { mutableStateOf(prefs.getString("period", "Q4") ?: "Q4") }
+    var secLeft by remember { mutableStateOf(prefs.getInt("secLeft", 105)) }
+    var oppTo by remember { mutableStateOf(prefs.getInt("oppTo", 1)) }
+
+    fun persistPs5() {
+        prefs.edit()
+            .putString("game", gameTitle)
+            .putInt("myScore", myScore)
+            .putInt("oppScore", oppScore)
+            .putString("period", period)
+            .putInt("secLeft", secLeft)
+            .putInt("oppTo", oppTo)
+            .apply()
+    }
+
+    val isFootball = gameTitle.contains("CFB") || gameTitle.contains("Madden")
+    val pointsRow = when {
+        isFootball -> listOf(7, 3, 2, 1)
+        gameTitle.contains("NBA") -> listOf(3, 2, 1)
+        else -> listOf(1, 2, 4)
+    }
+
+    val kneelVerdict = remember(gameTitle, myScore, oppScore, secLeft, oppTo, period) {
+        if (!isFootball) {
+            val diff = myScore - oppScore
+            when {
+                diff > 0 -> "🟢 Up +$diff ($period)"
+                diff == 0 -> "🟡 Tied $myScore-$oppScore ($period)"
+                else -> "🔴 Trail $diff ($period)"
+            }
+        } else if (myScore <= oppScore) {
+            "🔴 Trail/Tied · 2-Min Drill"
+        } else {
+            var burned = 0
+            var remTo = oppTo.coerceIn(0, 3)
+            var kneels = 0
+            for (k in 1..3) {
+                kneels = k
+                burned += 2
+                if (burned >= secLeft) break
+                if (remTo > 0) remTo -= 1 else burned += 40
+                if (burned >= secLeft) break
+            }
+            if (burned >= secLeft) "🟢 KNEEL OUT 0:00 (${kneels}x)" else "🟡 NEED 1ST DOWN (${secLeft - burned}s left)"
+        }
+    }
+
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        item {
+            WatchCard(bgColor = Color(0xFF132238)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "🎮 $gameTitle",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGold,
+                        modifier = Modifier.clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val nextIdx = (games.indexOf(gameTitle) + 1) % games.size
+                            gameTitle = games[nextIdx]
+                            period = if (gameTitle.contains("MLB")) "1st" else if (gameTitle.contains("NHL")) "P1" else "Q1"
+                            persistPs5()
+                        },
+                    )
+                    Text(
+                        text = period,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchEmerald,
+                        modifier = Modifier.clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val seq = if (gameTitle.contains("MLB")) {
+                                listOf("1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "Ext")
+                            } else if (gameTitle.contains("NHL")) {
+                                listOf("P1", "P2", "P3", "OT")
+                            } else {
+                                listOf("Q1", "Q2", "Q3", "Q4", "OT")
+                            }
+                            period = seq[(seq.indexOf(period) + 1) % seq.size]
+                            persistPs5()
+                        },
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "$myScore  —  $oppScore",
+                    fontSize = 24.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchTextPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = kneelVerdict,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchGoldSoft,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        item {
+            WatchCard(bgColor = WatchForestSurface) {
+                Text("YOU (+SCORE)", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = WatchGold)
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    pointsRow.forEach { pts ->
+                        WatchScoreChip(
+                            label = "+$pts",
+                            bg = WatchGold,
+                            textColor = WatchInkDark,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                myScore += pts
+                                persistPs5()
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("RIVAL (+SCORE)", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = WatchTextMuted)
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    pointsRow.forEach { pts ->
+                        WatchScoreChip(
+                            label = "+$pts",
+                            bg = WatchSlateSurface,
+                            textColor = WatchTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                oppScore += pts
+                                persistPs5()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isFootball) {
+            item {
+                WatchCard(bgColor = WatchSlateSurface) {
+                    val fmtClock = String.format(Locale.US, "%d:%02d", secLeft / 60, secLeft % 60)
+                    Text(
+                        text = "2-MIN KNEEL LAB · $fmtClock · ${oppTo} TO",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGold,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        WatchScoreChip(
+                            label = "-15s",
+                            bg = WatchForestSurface,
+                            textColor = WatchTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                secLeft = (secLeft - 15).coerceAtLeast(5)
+                                persistPs5()
+                            },
+                        )
+                        WatchScoreChip(
+                            label = "+15s",
+                            bg = WatchForestSurface,
+                            textColor = WatchTextPrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                secLeft = (secLeft + 15).coerceAtMost(300)
+                                persistPs5()
+                            },
+                        )
+                        WatchScoreChip(
+                            label = "TO:$oppTo",
+                            bg = WatchEmerald,
+                            textColor = WatchInkDark,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                oppTo = (oppTo + 1) % 4
+                                persistPs5()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            WatchPrimaryPillButton(
+                text = "Reset Couch Match",
+                bgColor = WatchSlateSurface,
+                textColor = WatchCoral,
+                icon = Icons.Default.Refresh,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    myScore = 0
+                    oppScore = 0
+                    secLeft = 105
+                    oppTo = 1
+                    persistPs5()
+                },
+            )
+        }
+    }
+}
+
 
 

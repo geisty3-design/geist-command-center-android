@@ -414,6 +414,12 @@ fun ClinicCommuteScreen(
                 )
             }
             item {
+                AndroidAutoMirrorV1Card(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 AndroidAutoParkedArrivalHandoffCard(
                     state = state,
                     viewModel = viewModel,

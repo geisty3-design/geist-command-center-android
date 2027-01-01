@@ -117,7 +117,8 @@ fun PlayStationHubScreen(
             SegmentedPillRow(
                 options = listOf(
                     "football27" to "🏈 CFB & Madden",
-                    "library" to "🎮 PS5 Shelf (${psGames.size})",
+                    "career" to "⭐ Career",
+                    "library" to "🎮 Shelf (${psGames.size})",
                     "h2h" to "⚔️ H2H & Clock",
                     "trophies" to "🏆 Trophies",
                 ),
@@ -127,6 +128,15 @@ fun PlayStationHubScreen(
         }
 
         when (psSubTab) {
+            "career" -> {
+                item {
+                    PlayStationCareerStudioCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+
             "football27" -> {
                 state.downtimeGames.forEach { game ->
                     item(key = "ps-dynasty-${game.id}") {

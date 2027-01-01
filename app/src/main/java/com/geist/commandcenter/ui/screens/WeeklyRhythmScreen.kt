@@ -1495,6 +1495,23 @@ fun WeeklyRhythmScreen(
                     )
                 }
                 item {
+                    SundayOneSwitchWeekAutoArmCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
+                    HomeScreenWidgetsV70StudioCard(
+                        state = state,
+                    )
+                }
+                item {
+                    VersionedBackupDiffRestoreStudioCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
                     SundayWeekLockInWizardCard(
                         state = state,
                         viewModel = viewModel,

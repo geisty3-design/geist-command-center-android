@@ -69,6 +69,16 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
             )
             updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
             refreshNowPlayingFromDbAsync()
+            startLiveCarShiftTicker()
+        }
+    }
+
+    private fun startLiveCarShiftTicker() {
+        serviceScope.launch {
+            while (true) {
+                delay(30_000L)
+                refreshNowPlayingFromDbAsync()
+            }
         }
     }
 
@@ -152,7 +162,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
                 val dao = GeistDatabase.getInstance(applicationContext).dao()
-                val snap = AndroidAutoHeadUnitMirrorEngine.buildHeadUnitSnapshot(
+                val liveBar = com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.buildLiveCarNowPlayingBar(
                     todayIso = LocalDate.now().toString(),
                     clinics = dao.observeClinics().first(),
                     shifts = dao.observeShifts().first(),
@@ -163,8 +173,8 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                 )
                 withContext(Dispatchers.Main) {
                     publishIdleMetadata(
-                        title = snap.primaryDestinationTitle,
-                        subtitle = "${snap.primarySubtitle} · ${snap.clockStatusLine}",
+                        title = liveBar.title,
+                        subtitle = liveBar.subtitle,
                     )
                     updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
                 }
@@ -209,11 +219,18 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
             android.R.drawable.ic_dialog_map,
         ).build()
 
+        val homeAction = PlaybackStateCompat.CustomAction.Builder(
+            com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CUSTOM_ACTION_HEADING_HOME,
+            "Home 19508",
+            android.R.drawable.ic_menu_mylocation,
+        ).build()
+
         val pb = PlaybackStateCompat.Builder()
             .setActions(actions)
             .setState(state, 0L, if (state == PlaybackStateCompat.STATE_PLAYING) 1.0f else 0.0f)
             .addCustomAction(clockAction)
             .addCustomAction(routeAction)
+            .addCustomAction(homeAction)
             .build()
         mediaSession?.setPlaybackState(pb)
     }
@@ -260,6 +277,8 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
             val lower = trimmed.lowercase(java.util.Locale.US)
             if (trimmed.isBlank() || lower in setOf("today", "briefing", "geist", "morning briefing")) {
                 handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+            } else if (lower.contains("heading home") || lower.contains("birdsboro") || lower.contains("19508")) {
+                handleMediaCommand(com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_HEADING_HOME_19508)
             } else {
                 handleVoiceCaptureFromCarSearch(trimmed)
             }
@@ -271,6 +290,8 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                     handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_TOGGLE_CLOCK)
                 AndroidAutoMediaDeckEngine.CUSTOM_ACTION_ROUTE_PRIMARY ->
                     handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_ROUTE_PRIMARY)
+                com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CUSTOM_ACTION_HEADING_HOME ->
+                    handleMediaCommand(com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_HEADING_HOME_19508)
             }
         }
     }
@@ -531,6 +552,49 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                                 title = "Stamped Clinic Hop (+${CommuteMath.formatUsd(usd)})",
                                 subtitle = "$hopMi mi @ 100% ${CommuteMath.formatUsd(rate)}/mi (no -6.9 mi deduction)",
                                 script = "Logged inter-office clinic transfer of $hopMi miles for ${CommuteMath.formatUsd(usd)} reimbursement.",
+                            )
+                        }
+                    }
+
+                    com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_HEADING_HOME_19508 -> {
+                        val activeOrTodayId = timeEntries.firstOrNull { it.isActive }?.clinicId
+                            ?: shifts.firstOrNull { it.dateIso == todayIso }?.clinicId
+                            ?: "exeter"
+                        val clinic = clinicMap[activeOrTodayId]
+                        val donnaMatches = com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.bundleWithUpcomingShifts(
+                            todayIso = todayIso,
+                            errands = com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.parseErrands(
+                                settings[com.geist.commandcenter.data.DonnaErrandAndShiftBundlerEngine.SETTINGS_KEY]
+                            ).filter { !it.completed },
+                            shifts = shifts,
+                            clinics = clinics,
+                        ).filter { it.recommendedShiftDateIso == todayIso }
+                        val stopNote = donnaMatches.firstOrNull()?.let { "${it.errand.title} at ${it.errand.stopLocation}" }.orEmpty()
+                        val now24 = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US))
+                        val dispatched = com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.buildHeadingHomeDispatch(
+                            todayIso = todayIso,
+                            nowTime24 = now24,
+                            clinic = clinic,
+                            corridorStopNote = stopNote,
+                        )
+                        dao.upsertSetting(
+                            SettingEntity(
+                                key = com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.ARRIVAL_SETTINGS_KEY,
+                                value = com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.encodeArrival(dispatched),
+                            )
+                        )
+                        GeistCommandWidgetProvider.refreshAllWidgets(applicationContext)
+                        val stopSpeech = if (stopNote.isNotBlank()) " Mom Donna corridor stop included: $stopNote." else ""
+                        withContext(Dispatchers.Main) {
+                            notifyAllTabsChanged()
+                            HopInCommuteManager.launchTurnByTurnMaps(
+                                applicationContext,
+                                "google.navigation:q=${android.net.Uri.encode("Birdsboro, PA 19508")}",
+                            )
+                            speakAndAutoSettle(
+                                title = dispatched.statusHeadline,
+                                subtitle = "Alyssa Co-Captain Arrival Bar updated · Routing to 19508",
+                                script = "Heading home to Birdsboro 19508 from ${dispatched.originOfficeName}. Estimated arrival ${dispatched.etaTo19508Time12h}.$stopSpeech Opening Google Maps.",
                             )
                         }
                     }

@@ -4707,6 +4707,141 @@ class DomainLogicTest {
         )
         assertTrue(todayDeck.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoParkedArrivalHandoffEngine.CMD_PARKED_ARRIVAL_HANDOFF && it.title.contains("Lancaster") })
     }
+
+    @Test
+    fun version70Season2Wave5MajorUpgradeWidgetsWatchCareerAuto10Work() {
+        val clinics = SeedData.clinics()
+        val lancaster = clinics.first { it.id == "lancaster" }
+        val kia2023 = com.geist.commandcenter.data.VehicleEntity(
+            "kia-2023", "2023 Kia Soul", "Chad", 2023, 38_420, 35_000, 5000, 35_000, 7500, "2027-10", ""
+        )
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity("s1", "2027-01-04", "exeter", "08:00", "16:30", 15, "kia-2023", 16.4, "07:20", true, ""),
+            com.geist.commandcenter.data.ShiftEntity("s2", "2027-01-05", "lancaster", "08:00", "16:30", 15, "kia-2023", 76.9, "06:55", true, ""),
+        )
+
+        // 1. Co-Captain Live Arrival Bar + Shared Weekend Gameplan (2-Way Synced)
+        val dispatch = com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.buildHeadingHomeDispatch(
+            todayIso = "2027-01-05",
+            nowTime24 = "16:30",
+            clinic = lancaster,
+            corridorStopNote = "Mom Donna RX Pickup",
+        )
+        assertEquals("CORRIDOR_STOP", dispatch.statusCode)
+        assertTrue(dispatch.etaTo19508Time12h.isNotBlank())
+        assertTrue(dispatch.smsReadyBody.contains("Lancaster"))
+        val roundTripArrival = com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.parseArrival(
+            com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.encodeArrival(dispatch)
+        )
+        assertEquals(dispatch.etaTo19508Time12h, roundTripArrival.etaTo19508Time12h)
+        assertEquals(6, com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.defaultWeekendSlots().size)
+        assertTrue("v70CoCaptainLiveArrivalJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+        assertTrue("v70SharedWeekendGameplanJson" in com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS)
+
+        // 2. Native Home-Screen Widgets 2.0 (4x2 Brief w/ Bedtime + 4x1 Clock & Kia Strip)
+        val widgetSnap = com.geist.commandcenter.data.HomeScreenWidgetV70BriefEngine.buildSnapshot(
+            todayIso = "2027-01-04",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = listOf(kia2023),
+            familyItems = emptyList(),
+            settings = mapOf(
+                com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.ARRIVAL_SETTINGS_KEY to
+                    com.geist.commandcenter.data.CoCaptainLiveArrivalAndWeekendEngine.encodeArrival(dispatch)
+            ),
+        )
+        assertTrue(widgetSnap.fourByTwoHeadline.contains("Exeter"))
+        assertTrue(widgetSnap.fourByOneKiaOdoLine.contains("38,420"))
+        assertTrue(widgetSnap.fourByTwoBedtimeBadge.contains("Bed"))
+
+        // 3. Pixel Watch 4 Wrist Couch Score Tapper & 2-Min Kneel Verdict
+        val wristState = com.geist.commandcenter.data.WristCouchMatchState(
+            gameTitle = "CFB 27",
+            myScore = 28,
+            oppScore = 24,
+            periodLabel = "Q4",
+            secondsLeftInGame = 75,
+            oppTimeouts = 1,
+        )
+        assertTrue(com.geist.commandcenter.data.PixelWatchCouchScoreEngine.evaluateWristVictoryKneel(wristState).contains("KNEEL OUT"))
+
+        // 4. Sunday 1-Switch Week Auto-Arm Engine (enforces -6.9 mi, $0 Berks rule & strict Hawk Mtn/Frontier purview)
+        val councilMixed = listOf(
+            com.geist.commandcenter.data.CouncilEventEntity("c1", "Frontier Roundtable", "2027-01-06", "19:00", "Exeter", "Frontier", "Commissioner", ""),
+            com.geist.commandcenter.data.CouncilEventEntity("c2", "Cacoosing District Roundtable", "2027-01-06", "19:00", "Reading", "Cacoosing", "Guest", ""),
+        )
+        val armJson = com.geist.commandcenter.data.SundayOneSwitchWeekAutoArmEngine.encodeArmedState("2027-01-04", true, "Sun 8:00 PM")
+        val autoArm = com.geist.commandcenter.data.SundayOneSwitchWeekAutoArmEngine.evaluateWeekPlan(
+            todayIso = "2027-01-04",
+            clinics = clinics,
+            shifts = shifts,
+            mbSessions = emptyList(),
+            councilEvents = councilMixed,
+            settings = mapOf(com.geist.commandcenter.data.SundayOneSwitchWeekAutoArmEngine.SETTINGS_KEY to armJson),
+            explicitMondayIso = "2027-01-04",
+        )
+        assertTrue(autoArm.isArmed)
+        assertEquals(2, autoArm.scheduledShiftCount)
+        assertEquals(1, autoArm.inPurviewScoutingCount) // Only Frontier Roundtable!
+        assertEquals(53.20, autoArm.projectedTaxFreeReimbUsd, 0.02) // Exeter $0 + Lancaster (76.9 - 6.9) * $0.76 = $53.20
+
+        // 5. Versioned .geistbackup Diff & Selective Section Filter
+        val sampleBackup = """
+            {
+              "settings": {
+                "v70PlayStationCareerStudioJson": "{}",
+                "v66KittatinnyLodge5TrackerJson": "{}"
+              },
+              "shifts": [{"id":"s1","date":"2027-01-05"}],
+              "downtimeGames": [{"id":"cfb26","title":"College Football 27"},{"id":"madden26","title":"Madden 27"}]
+            }
+        """.trimIndent()
+        val diff = com.geist.commandcenter.data.VersionedBackupDiffRestoreEngine.computeDiffAgainstLiveState(
+            rawBackupJson = sampleBackup,
+            liveState = com.geist.commandcenter.ui.GeistUiState(),
+        )
+        assertEquals(1, diff.first { it.sectionId == "WORK" }.backupItemCount)
+        assertEquals(3, diff.first { it.sectionId == "PLAYSTATION" }.backupItemCount)
+        val filteredPsOnly = com.geist.commandcenter.data.VersionedBackupDiffRestoreEngine.filterBackupJsonBySections(
+            rawBackupJson = sampleBackup,
+            selectedSections = setOf("PLAYSTATION"),
+        )
+        assertTrue(filteredPsOnly.contains("downtimeGames"))
+        assertTrue(filteredPsOnly.contains("v70PlayStationCareerStudioJson"))
+        assertTrue(!filteredPsOnly.contains("\"shifts\""))
+
+        // 6. PlayStation Career Mode Studio (CFB 27 RTG, Madden 27 Superstar, MLB 26 RTTS)
+        val careers = com.geist.commandcenter.data.PlayStationCareerStudioEngine.parseCareers(null)
+        assertEquals(3, careers.size)
+        assertTrue(careers.any { it.gameTag == "CFB 27" && it.modeTitle.contains("Road to Glory") })
+        assertTrue(careers.any { it.gameTag == "Madden 27" && it.modeTitle.contains("Superstar") })
+        assertTrue(careers.any { it.gameTag == "MLB The Show 26" && it.modeTitle.contains("RTTS") })
+
+        // 7. Android Auto Mirror 1.0: Heading Home 19508 row in TAB_TODAY & Weekend Gameplan in TAB_KIA
+        val autoToday = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_TODAY,
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = listOf(kia2023),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(autoToday.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_HEADING_HOME_19508 })
+        val autoKia = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_KIA,
+            todayIso = "2027-01-05",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = listOf(kia2023),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(autoKia.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_SPEAK_WEEKEND_GAMEPLAN })
+    }
 }
 
 

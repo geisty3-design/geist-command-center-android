@@ -154,6 +154,14 @@ object AndroidAutoMediaDeckEngine {
                     settings = settings,
                 )
 
+                items += AndroidAutoMirrorV1Engine.buildHeadingHomeCarRow(
+                    todayIso = todayIso,
+                    clinics = clinics,
+                    shifts = shifts,
+                    timeEntries = timeEntries,
+                    settings = settings,
+                )
+
                 if (activeEntry != null) {
                     val cName = clinicMap[activeEntry.clinicId]?.name ?: activeEntry.clinicId
                     val dur = TimeClockMath.formatHoursMinutes(TimeClockMath.netWorkedSeconds(activeEntry, nowEpochMs))
@@ -436,6 +444,7 @@ object AndroidAutoMediaDeckEngine {
                     isBrowsable = false,
                     spokenScript = "Top family fridge pins: First, ${fridge.pin1}. Second, ${fridge.pin2}. Third, ${fridge.pin3}.",
                 )
+                items += AndroidAutoMirrorV1Engine.buildWeekendGameplanCarRow(settings)
                 items
             }
 

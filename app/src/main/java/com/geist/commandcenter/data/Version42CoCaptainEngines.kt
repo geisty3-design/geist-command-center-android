@@ -91,6 +91,8 @@ object CoCaptainTwoWaySyncEngine {
         "v66KittatinnyLodge5TrackerJson",
         "v66EagleBorMockDeckJson",
         "v66FamilyGiftVaultJson",
+        "v70CoCaptainLiveArrivalJson",
+        "v70SharedWeekendGameplanJson",
     )
 
     // Strictly blocked private keys — enforced even if a malformed payload arrives

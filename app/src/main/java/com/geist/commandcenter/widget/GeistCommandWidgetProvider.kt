@@ -48,6 +48,7 @@ class GeistCommandWidgetProvider : AppWidgetProvider() {
         fun refreshAllWidgets(context: Context) {
             com.geist.commandcenter.tile.GeistQuickClockTileService.requestListeningUpdate(context)
             GeistCompactClockWidgetProvider.refreshAllWidgets(context)
+            GeistQuickStrip4x1WidgetProvider.refreshAllStripWidgets(context)
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching {
                     val mgr = AppWidgetManager.getInstance(context)
@@ -82,7 +83,8 @@ class GeistCommandWidgetProvider : AppWidgetProvider() {
             val today = LocalDate.now()
             val todayIso = today.toString()
             val guardrail = WeeklyGuardrails.ruleFor(today.dayOfWeek)
-            val clinics = dao.observeClinics().first().associateBy { it.id }
+            val clinicList = dao.observeClinics().first()
+            val clinics = clinicList.associateBy { it.id }
             val shifts = dao.observeShifts().first()
             val timeEntries = dao.observeTimeEntries().first()
             val vehicles = dao.observeVehicles().first()
@@ -112,6 +114,17 @@ class GeistCommandWidgetProvider : AppWidgetProvider() {
                 .sumOf { TimeClockMath.netWorkedSeconds(it, nowMs) }
             val weekHrs = String.format(Locale.US, "%.1f", TimeClockMath.decimalHours(weekSeconds))
 
+            val v70Snap = com.geist.commandcenter.data.HomeScreenWidgetV70BriefEngine.buildSnapshot(
+                todayIso = todayIso,
+                clinics = clinicList,
+                shifts = shifts,
+                timeEntries = timeEntries,
+                vehicles = vehicles,
+                familyItems = familyItems,
+                settings = settings,
+                nowEpochMs = nowMs,
+            )
+
             val activeVehicleId = settings["activeVehicleId"] ?: "kia-2023"
             val activeVehicle = vehicles.firstOrNull { it.id == activeVehicleId } ?: vehicles.firstOrNull()
             val oilLeft = activeVehicle?.let { (it.lastOilOdometer + it.oilIntervalMiles) - it.odometer } ?: 3500
@@ -126,29 +139,13 @@ class GeistCommandWidgetProvider : AppWidgetProvider() {
 
             for (widgetId in appWidgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_geist_command)
-                views.setTextViewText(R.id.widget_guardrail_pill, guardrail.shortLabel)
+                views.setTextViewText(R.id.widget_guardrail_pill, "${guardrail.shortLabel} · ${v70Snap.fourByTwoBedtimeBadge}")
 
                 if (isWorkDayToday || activeEntry != null) {
-                    // WORKDAY MODE
+                    // WORKDAY MODE (v7.0.0: includes Tonight's Office Bedtime + Live Arrival)
                     views.setTextViewText(R.id.widget_eyebrow, "WORK · ${today.dayOfWeek.name.take(3)}")
-                    val headline = when {
-                        activeEntry != null -> {
-                            val cName = if (activeEntry.clinicId == "admin") "Admin" else clinics[activeEntry.clinicId]?.name ?: activeEntry.clinicId
-                            "Active Shift · $cName"
-                        }
-                        todayShift != null -> {
-                            val cName = clinics[todayShift.clinicId]?.name ?: todayShift.clinicId
-                            "Work Today · $cName"
-                        }
-                        else -> "Work Shift Completed"
-                    }
-                    val subline = when {
-                        todayShift != null ->
-                            "Leave 19508 by ${CommuteMath.formatTime12h(todayShift.leaveBy)} · ${CommuteMath.formatTime12h(todayShift.startTime)}–${CommuteMath.formatTime12h(todayShift.endTime)}"
-                        else -> "${guardrail.label} · Week: ${weekHrs}h / 40h"
-                    }
-                    views.setTextViewText(R.id.widget_shift_headline, headline)
-                    views.setTextViewText(R.id.widget_shift_subline, subline)
+                    views.setTextViewText(R.id.widget_shift_headline, v70Snap.fourByTwoHeadline)
+                    views.setTextViewText(R.id.widget_shift_subline, v70Snap.fourByTwoSubline)
                     views.setOnClickPendingIntent(R.id.widget_root, openWorkPi)
 
                     if (activeEntry == null) {

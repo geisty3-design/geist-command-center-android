@@ -33,7 +33,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.Locale
 
 class GeistWatchTileService : TileService() {
-    private val resourcesVersion = "geist_tile_v230"
+    private val resourcesVersion = "geist_tile_v700"
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<Tile> {
         WatchLocalStore.ensureLoaded(applicationContext)
@@ -254,7 +254,7 @@ class GeistWatchTileService : TileService() {
                             .build()
                     )
                     .addContent(Spacer.Builder().setHeight(dp(8f)).build())
-                    // Bottom 2 Quick Action Pills
+                        // Bottom 3 Quick Action Pills (Clock, Sideline, PS5 Couch Score)
                     .addContent(
                         Row.Builder()
                             .setWidth(wrap())
@@ -273,10 +273,10 @@ class GeistWatchTileService : TileService() {
                                             )
                                             .setPadding(
                                                 Padding.Builder()
-                                                    .setStart(dp(12f))
-                                                    .setEnd(dp(12f))
-                                                    .setTop(dp(7f))
-                                                    .setBottom(dp(7f))
+                                                    .setStart(dp(10f))
+                                                    .setEnd(dp(10f))
+                                                    .setTop(dp(6f))
+                                                    .setBottom(dp(6f))
                                                     .build()
                                             )
                                             .build()
@@ -286,7 +286,7 @@ class GeistWatchTileService : TileService() {
                                             .setText(primaryBtnLabel)
                                             .setFontStyle(
                                                 FontStyle.Builder()
-                                                    .setSize(sp(12f))
+                                                    .setSize(sp(11f))
                                                     .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
                                                     .setColor(argb(darkInk))
                                                     .build()
@@ -295,7 +295,7 @@ class GeistWatchTileService : TileService() {
                                     )
                                     .build()
                             )
-                            .addContent(Spacer.Builder().setWidth(dp(6f)).build())
+                            .addContent(Spacer.Builder().setWidth(dp(5f)).build())
                             .addContent(
                                 Box.Builder()
                                     .setModifiers(
@@ -309,20 +309,56 @@ class GeistWatchTileService : TileService() {
                                             )
                                             .setPadding(
                                                 Padding.Builder()
-                                                    .setStart(dp(11f))
-                                                    .setEnd(dp(11f))
-                                                    .setTop(dp(7f))
-                                                    .setBottom(dp(7f))
+                                                    .setStart(dp(9f))
+                                                    .setEnd(dp(9f))
+                                                    .setTop(dp(6f))
+                                                    .setBottom(dp(6f))
                                                     .build()
                                             )
                                             .build()
                                     )
                                     .addContent(
                                         Text.Builder()
-                                            .setText("Score")
+                                            .setText("Field")
                                             .setFontStyle(
                                                 FontStyle.Builder()
-                                                    .setSize(sp(12f))
+                                                    .setSize(sp(11f))
+                                                    .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
+                                                    .setColor(argb(white))
+                                                    .build()
+                                            )
+                                            .build()
+                                    )
+                                    .build()
+                            )
+                            .addContent(Spacer.Builder().setWidth(dp(5f)).build())
+                            .addContent(
+                                Box.Builder()
+                                    .setModifiers(
+                                        Modifiers.Builder()
+                                            .setClickable(launchDeckClickable("tile_ps5_btn", "ps5"))
+                                            .setBackground(
+                                                Background.Builder()
+                                                    .setColor(argb(0xFF1E3A8A.toInt()))
+                                                    .setCorner(Corner.Builder().setRadius(dp(99f)).build())
+                                                    .build()
+                                            )
+                                            .setPadding(
+                                                Padding.Builder()
+                                                    .setStart(dp(9f))
+                                                    .setEnd(dp(9f))
+                                                    .setTop(dp(6f))
+                                                    .setBottom(dp(6f))
+                                                    .build()
+                                            )
+                                            .build()
+                                    )
+                                    .addContent(
+                                        Text.Builder()
+                                            .setText("PS5")
+                                            .setFontStyle(
+                                                FontStyle.Builder()
+                                                    .setSize(sp(11f))
                                                     .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
                                                     .setColor(argb(white))
                                                     .build()

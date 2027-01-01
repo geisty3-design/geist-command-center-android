@@ -3088,6 +3088,33 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun restoreSelectiveBackupSections(
+        rawBackupJson: String,
+        selectedSections: Set<String>,
+        onMessage: (String) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val filtered = com.geist.commandcenter.data.VersionedBackupDiffRestoreEngine.filterBackupJsonBySections(
+                    rawBackupJson = rawBackupJson,
+                    selectedSections = selectedSections,
+                )
+                GoogleDeviceBridge.importUniversalSyncJson(dao, filtered)
+            }.fold(
+                onSuccess = { count ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage("Selectively restored $count records across ${selectedSections.size} chosen section(s)!")
+                    }
+                },
+                onFailure = { err ->
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onMessage(err.message ?: "Selective backup restore failed.")
+                    }
+                },
+            )
+        }
+    }
+
     // =========================================================================
     // Module 9: Pixel Watch 4 Live Bluetooth Sync & Watch APK Beamer
     // =========================================================================

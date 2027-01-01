@@ -187,6 +187,19 @@
                 android:resource="@xml/geist_visual_rings_widget_info" />
         </receiver>
 
+        <!-- Widget 4 (v7.0.0): Pixel Home-Screen 4x1 1-Tap Time Clock & Dual-Kia Odometer Strip -->
+        <receiver
+            android:name=".widget.GeistQuickStrip4x1WidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_strip_4x1_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/geist_strip_4x1_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

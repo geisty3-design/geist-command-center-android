@@ -7,6 +7,8 @@
     <string name="widget_compact_description">Compact 2×2 Pixel pill showing live shift timer or Leave-By countdown with 1-tap Clock In / Out.</string>
     <string name="widget_visual_rings_label">Geist Radial Gauges &amp; Kia Oil (4×2)</string>
     <string name="widget_visual_rings_description">Glanceable Leave-By readout, 40h Weekly Hours radial ring, 2023 Kia Soul oil gauge &amp; Mon–Sun day dots.</string>
+    <string name="widget_strip_4x1_label">Geist 1-Tap Clock &amp; Kia Odometer (4×1)</string>
+    <string name="widget_strip_4x1_description">Sleek 4×1 Pixel home-screen bar with 1-tap Clock In / Out, live shift timer, Dual-Kia odometer &amp; tonight\'s office bedtime.</string>
     <string name="shortcut_clock_short">Time Clock</string>
     <string name="shortcut_clock_long">Clock In, Break &amp; Hours</string>
     <string name="shortcut_scan_short">Scan Schedule</string>

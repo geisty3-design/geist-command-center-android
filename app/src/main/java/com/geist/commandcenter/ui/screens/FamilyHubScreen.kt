@@ -231,6 +231,14 @@ fun FamilyHubScreen(
             }
 
             item {
+                CoCaptainLiveArrivalAndWeekendCard(
+                    state = state,
+                    viewModel = viewModel,
+                    isVaultOwner = activeProfile.isVaultOwner,
+                )
+            }
+
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
