@@ -393,9 +393,26 @@ fun ClinicCommuteScreen(
                     viewModel = viewModel,
                 )
             }
+            item {
+                FastCurbsidePickupTimerAndAnchorCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
         }
 
         if (showDriving && drivingSubView == "costs") {
+            item {
+                AndroidAutoWaves11To14MirrorCard(
+                    state = state,
+                )
+            }
+            item {
+                MonthlyFuelVsReimbursementChartCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 AndroidAutoMirrorV2Card(
                     state = state,
@@ -561,6 +578,24 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkShifts && shiftsSubView == "planners") {
+            item {
+                FarClinicThermosMealPrepCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                PatchTestingRoomPrepCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                ClinicPotluckAndAppreciationCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 BiopsyFormalinReconciliationCard(
                     state = state,
@@ -1579,6 +1614,18 @@ fun ClinicCommuteScreen(
 
         // Visual Kia Soul Odometer (+/- & Set Exact), Oil & Tire Due Editors, PA Compliance & Glovebox (GARAGE & ODO DEFAULT!)
         if (showDriving && drivingSubView == "garage") {
+            item {
+                DualKiaTrunkGroceryLoadoutCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
+                SundayBackseatCleanoutAndGearResetCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 PaWinterSaltUndercarriageCard(
                     state = state,

@@ -502,6 +502,21 @@ private fun KidsScoutingSubScreen(
                     }
 
                     "outdoor" -> {
+                        PatrolDutchOvenRecipeScalerCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
+                        CampoutGrubmasterCostSplitterCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
+                        TrailFoodCalorieWeightAndBearBagCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
                         HmsrSummerCampWeekPlannerCard(
                             state = state,
                             viewModel = viewModel,
@@ -545,6 +560,11 @@ private fun KidsScoutingSubScreen(
                     }
 
                     "coh" -> {
+                        BlueGoldAndCohPotluckSignupCard(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+
                         CourtOfHonorRecognitionCard(
                             state = state,
                             viewModel = viewModel,

@@ -5176,6 +5176,107 @@ class DomainLogicTest {
         )!!
         assertEquals("aubree", triagedAubree.lane)
     }
+
+    @Test
+    fun version84Season2Waves11To14KitchenGroceryCoolerTakeoutPs5AndAutoWork() {
+        val clinics = listOf(
+            com.geist.commandcenter.data.ClinicEntity("exeter", "Exeter (Reading)", 8.2, 16, "US-422 W", "Exeter, PA", "PA"),
+            com.geist.commandcenter.data.ClinicEntity("chambersburg", "Chambersburg", 112.0, 118, "I-76 W", "Chambersburg, PA", "PA"),
+        )
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity("sh-far", "2027-01-14", "chambersburg", "08:00", "16:30", 15, "kia-2023", 224.0, "05:45", true, ""),
+        )
+
+        // 1. Wave 11 & 12 Family: Recipe Box 50+ mi Crockpot matcher + 1-Tap Berks Aisle Grocery Sorter
+        val (isFar, recMsg) = com.geist.commandcenter.data.FamilyRecipeBoxAndCrockpotEngine.recommendModeForToday(
+            todayIso = "2027-01-14",
+            clinics = clinics,
+            shifts = shifts,
+        )
+        assertTrue(isFar)
+        assertTrue(recMsg.contains("Long-Commute Crockpot"))
+
+        val recipes = com.geist.commandcenter.data.FamilyRecipeBoxAndCrockpotEngine.parseRecipes(null)
+        val sorter0 = com.geist.commandcenter.data.BerksAisleGrocerySorterEngine.parse(null)
+        val pushed = com.geist.commandcenter.data.BerksAisleGrocerySorterEngine.pushRecipeIngredients(sorter0, recipes[2])
+        assertTrue(pushed.items.any { it.name.contains("Flank steak") && it.aisle == "Meat" })
+        assertTrue(pushed.items.any { it.name.contains("Bell peppers") && it.aisle == "Produce" })
+        assertTrue(pushed.items.any { it.name.contains("Sour cream") && it.aisle == "Dairy" })
+
+        // 2. Wave 13 & 14 Family: Cooler Grid & Takeout Saver / Pizza Poll
+        val cooler = com.geist.commandcenter.data.KidsLunchAndCoolerPackingGridEngine.parseSlots(null)
+        assertEquals(3, cooler.size)
+        val takeout = com.geist.commandcenter.data.FamilyTakeoutOrdersAndPizzaPollEngine.parse(null)
+        assertEquals(5, takeout.orders.size)
+
+        // 3. Waves 11–14 Work: Far-Clinic Meal Prep, Zero-PHI Patch-Testing, Hydration & Clinic Potluck
+        assertEquals(4, com.geist.commandcenter.data.FarClinicThermosMealPrepEngine.checklistForDistance(72.0).size)
+        assertEquals(3, com.geist.commandcenter.data.FarClinicThermosMealPrepEngine.checklistForDistance(12.0).size)
+        assertEquals(5, com.geist.commandcenter.data.PatchTestingRoomPrepEngine.STEPS.size)
+        val hyd = com.geist.commandcenter.data.ShiftHydrationAndStandingRecoveryEngine.parseForToday(null, "2027-01-14")
+        val hydSaved = com.geist.commandcenter.data.ShiftHydrationAndStandingRecoveryEngine.parseForToday(
+            com.geist.commandcenter.data.ShiftHydrationAndStandingRecoveryEngine.encode(hyd.copy(waterOz = 64, compressionSocks = true)),
+            "2027-01-14",
+        )
+        assertEquals(64, hydSaved.waterOz)
+        assertTrue(hydSaved.compressionSocks)
+
+        // 4. Waves 11–14 Scouting: Patrol Dutch-Oven Scaler (4–24 Scouts), Grubmaster $4–$5/Meal Splitter, Trail Food cal/oz & COH Potluck
+        val dutch16 = com.geist.commandcenter.data.PatrolDutchOvenRecipeScalerEngine.scaleRecipe(16, "do-mountain-man")
+        assertEquals(2, dutch16.ovens12InchNeeded)
+        assertEquals(24.0, dutch16.scaledIngredients.first { it.item == "Large eggs" }.scaledQty, 0.01)
+
+        val grubOk = com.geist.commandcenter.data.CampoutGrubmasterCostSplitterEngine.evaluate(scouts = 10, meals = 4, totalBudgetUsd = 180.0)
+        assertTrue(grubOk.withinFiveDollarTarget)
+        assertEquals(4.50, grubOk.perMealUsd, 0.01)
+        assertEquals(18.00, grubOk.perScoutUsd, 0.01)
+
+        val trail = com.geist.commandcenter.data.TrailFoodCalorieWeightAndBearBagEngine.parse(null)
+        assertTrue(trail.isUltralightReady)
+
+        // 5. Waves 11–14 Driving: Monthly Fuel vs. Mileage Reimbursement Net Profit Chart
+        val profitBars = com.geist.commandcenter.data.MonthlyFuelVsReimbursementChartEngine.computeMonthlyBars(shifts, emptyMap())
+        assertEquals("2027-01", profitBars.first().yearMonth)
+        // 224.0 RT - 6.9 = 217.1 reimb mi * $0.76 = $165.00; fuel ~ (224 / 31.5) * 3.29 = $23.40 => net > $140
+        assertTrue(profitBars.first().netTaxFreeProfitUsd > 140.0)
+
+        // 6. Waves 11–14 PlayStation Hub: 30-Min Picker, MLB 26 Lineup/Bullpen, CFB 27 Realignment & Spider-Man 2
+        assertTrue(com.geist.commandcenter.data.Ps5ThirtyMinuteWeeknightPickerEngine.matchingSessions(30).size >= 8)
+        val mlb = com.geist.commandcenter.data.Mlb26BattingRotationBullpenEngine.parse(null)
+        assertEquals(9, mlb.battingOrder.size)
+        assertEquals(5, mlb.rotation.size)
+        val cfbRealign = com.geist.commandcenter.data.Cfb27ConferenceRealignmentEngine.parse(null)
+        assertEquals(9, cfbRealign.confGamesCount)
+        assertEquals(8, com.geist.commandcenter.data.SpiderMan2SuitGadgetPhotoEngine.ITEMS.size)
+
+        // 7. Waves 11–14 Android Auto 2023 Kia Soul 10.25" Browse Tree
+        val kiaItems = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_KIA,
+            todayIso = "2027-01-14",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertTrue(kiaItems.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.CMD_DINNER_MISSING_GROCERIES_READOUT })
+        assertTrue(kiaItems.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.FOLDER_BERKS_GROCERY_DETOURS })
+        assertTrue(kiaItems.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.CMD_TOURNAMENT_COOLER_READOUT })
+        assertTrue(kiaItems.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.CMD_TAKEOUT_PICKUP_WINDOW_READBACK })
+
+        val groceryDetours = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.FOLDER_BERKS_GROCERY_DETOURS,
+            todayIso = "2027-01-14",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            vehicles = emptyList(),
+            councilEvents = emptyList(),
+            settings = emptyMap(),
+        )
+        assertEquals(4, groceryDetours.size)
+    }
 }
 
 

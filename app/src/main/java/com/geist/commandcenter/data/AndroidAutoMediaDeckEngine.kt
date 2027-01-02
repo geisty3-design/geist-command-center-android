@@ -433,6 +433,17 @@ object AndroidAutoMediaDeckEngine {
 
             TAB_KIA -> {
                 val items = ArrayList<CarMediaDeckItem>()
+                // Waves 11–14: Dinner & Missing Groceries, Berks Grocery Detours, Saturday Cooler Check & Takeout Readback
+                items += AndroidAutoWaves11To14Engine.buildDinnerAndMissingGroceriesCarRow(settings)
+                items += CarMediaDeckItem(
+                    mediaId = AndroidAutoWaves11To14Engine.FOLDER_BERKS_GROCERY_DETOURS,
+                    title = "🛒 Nearest Berks Grocery Detours (+2m to +5m)",
+                    subtitle = "Redner's Douglassville, Giant Exeter, Weis & Walmart w/ 1-tap Maps",
+                    isBrowsable = true,
+                )
+                items += AndroidAutoWaves11To14Engine.buildTournamentCoolerCarRow(settings)
+                items += AndroidAutoWaves11To14Engine.buildTakeoutPickupWindowCarRow(settings)
+
                 // Wave 6: Evening Kids' Pickup & Practice Field Quick-Nav Drawer
                 val carpoolCount = FamilyCarpoolMatrixEngine
                     .parseSlots(settings[FamilyCarpoolMatrixEngine.SETTINGS_KEY])
@@ -518,6 +529,9 @@ object AndroidAutoMediaDeckEngine {
                 items += AndroidAutoMirrorV1Engine.buildWeekendGameplanCarRow(settings)
                 items
             }
+
+            AndroidAutoWaves11To14Engine.FOLDER_BERKS_GROCERY_DETOURS ->
+                AndroidAutoWaves11To14Engine.buildBerksGroceryDetourDrawerItems(settings)
 
             AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP ->
                 AndroidAutoWaves6To9Engine.buildEveningPickupDrawerItems(settings)

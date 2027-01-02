@@ -300,6 +300,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
         notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528)
         notifyChildrenChanged(AndroidAutoMediaDeckEngine.TAB_KIA)
         notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP)
+        notifyChildrenChanged(com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.FOLDER_BERKS_GROCERY_DETOURS)
     }
 
     private inner class CarDeckCallback : MediaSessionCompat.Callback() {
@@ -328,6 +329,12 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                 handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
             } else if (lower.contains("week recap") || lower.contains("commute recap") || lower.contains("end of week") || lower.contains("weekly mileage")) {
                 handleMediaCommand(com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.CMD_SPEAK_WEEK_COMMUTE_RECAP)
+            } else if (lower.contains("dinner") || lower.contains("missing groceries") || lower.contains("recipe")) {
+                handleMediaCommand(com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.CMD_DINNER_MISSING_GROCERIES_READOUT)
+            } else if (lower.contains("cooler") || lower.contains("concession")) {
+                handleMediaCommand(com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.CMD_TOURNAMENT_COOLER_READOUT)
+            } else if (lower.contains("takeout") || lower.contains("pizza order") || lower.contains("pickup window")) {
+                handleMediaCommand(com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.CMD_TAKEOUT_PICKUP_WINDOW_READBACK)
             } else if (lower.contains("heading home") || lower.contains("birdsboro") || lower.contains("19508")) {
                 handleMediaCommand(com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_HEADING_HOME_19508)
             } else if (lower.contains("running late") || lower.contains("10 min late") || lower.contains("ten minutes late")) {
@@ -799,6 +806,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                             com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528,
                             AndroidAutoMediaDeckEngine.TAB_KIA,
                             com.geist.commandcenter.data.AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP,
+                            com.geist.commandcenter.data.AndroidAutoWaves11To14Engine.FOLDER_BERKS_GROCERY_DETOURS,
                         )
                         val allItems = allContainers.flatMap { container ->
                             AndroidAutoMediaDeckEngine.buildTabItems(

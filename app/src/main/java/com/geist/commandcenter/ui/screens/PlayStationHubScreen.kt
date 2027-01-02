@@ -150,6 +150,12 @@ fun PlayStationHubScreen(
 
             "career" -> {
                 item {
+                    Mlb26BattingRotationBullpenCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                item {
                     PlayStationCareerStudioCard(
                         state = state,
                         viewModel = viewModel,
@@ -164,6 +170,12 @@ fun PlayStationHubScreen(
             }
 
             "worlds" -> {
+                item {
+                    SpiderMan2SuitGadgetPhotoCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
                 item {
                     OpenWorldCollectibleDistrictCard(
                         state = state,
@@ -217,9 +229,21 @@ fun PlayStationHubScreen(
                         viewModel = viewModel,
                     )
                 }
+                item {
+                    Cfb27ConferenceRealignmentCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
             }
 
             "library" -> {
+                item {
+                    Ps5ThirtyMinuteWeeknightPickerCard(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
                 item {
                     val sportsCnt = psGames.count { it.genreGroup == "SPORTS" }
                     val actionCnt = psGames.count { it.genreGroup == "ACTION_RPG" }

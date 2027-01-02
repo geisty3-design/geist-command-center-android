@@ -560,6 +560,13 @@ fun TimeClockScreen(
         }
 
         item {
+            ShiftHydrationAndStandingRecoveryCard(
+                state = state,
+                viewModel = viewModel,
+            )
+        }
+
+        item {
             GpsAutoClockInAndShiftMileageLinkerCard(
                 state = state,
                 viewModel = viewModel,
