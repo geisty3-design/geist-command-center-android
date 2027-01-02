@@ -101,22 +101,22 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val WatchBlack = Color(0xFF000000)
-private val WatchForestSurface = Color(0xFF132C20)
-private val WatchForestElevated = Color(0xFF1B3D2C)
-private val WatchSlateSurface = Color(0xFF18211C)
-private val WatchGold = Color(0xFFE3B65B)
-private val WatchGoldSoft = Color(0xFFF3CE7A)
+private val WatchForestSurface = Color(0xFF161922)
+private val WatchForestElevated = Color(0xFF1F2430)
+private val WatchSlateSurface = Color(0xFF181C24)
+private val WatchGold = Color(0xFFA8C7FA)
+private val WatchGoldSoft = Color(0xFFD3E3FD)
 private val WatchEmerald = Color(0xFF34D399)
-private val WatchInkDark = Color(0xFF0A1A13)
-private val WatchTextPrimary = Color(0xFFF4F7F5)
-private val WatchTextMuted = Color(0xFFA5B7AD)
+private val WatchInkDark = Color(0xFF062E6F)
+private val WatchTextPrimary = Color(0xFFF1F5F9)
+private val WatchTextMuted = Color(0xFF94A3B8)
 private val WatchCoral = Color(0xFFF87171)
 
 private val WatchColorScheme = darkColorScheme(
     primary = WatchGold,
     onPrimary = WatchInkDark,
     secondary = WatchEmerald,
-    onSecondary = WatchInkDark,
+    onSecondary = Color(0xFF052E16),
     background = WatchBlack,
     onBackground = WatchTextPrimary,
     surface = WatchForestSurface,
@@ -147,7 +147,12 @@ class WatchMainActivity : ComponentActivity() {
         WatchOtaUpdater.autoCheckOnLaunchIfDue(applicationContext)
 
         setContent {
-            MaterialTheme(colorScheme = WatchColorScheme) {
+            val watchColors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                androidx.compose.material3.dynamicDarkColorScheme(applicationContext)
+            } else {
+                WatchColorScheme
+            }
+            MaterialTheme(colorScheme = watchColors) {
                 GeistPixelWatchApp(
                     requestedDeckKey = requestedDeckState.value,
                     onConsumeRequestedDeck = { requestedDeckState.value = null },
@@ -208,7 +213,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v8.4.0)",
+                    text = "Geist Watch Companion (v9.0.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,

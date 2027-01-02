@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by vm.uiState.collectAsStateWithLifecycle()
             val themeMode = state.settings["theme"] ?: "system"
-            val useDynamic = state.settings["dynamicColor"] == "true"
+            val useDynamic = state.settings["dynamicColor"] != "false"
             val isDark = when (themeMode) {
                 "dark" -> true
                 "light" -> false

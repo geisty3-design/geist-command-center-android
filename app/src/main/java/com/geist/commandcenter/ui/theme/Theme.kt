@@ -19,54 +19,55 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Eagle Patrol / Wood Badge Expressive Tonal Palette
-val Forest950 = Color(0xFF0A1A13)
-val Forest900 = Color(0xFF10261C)
-val Forest800 = Color(0xFF183829)
-val Forest700 = Color(0xFF214D38)
-val Forest500 = Color(0xFF397A5B)
-val Forest100 = Color(0xFFDCEEE4)
+// Clean Google Pixel Material 3 Blue & Neutral-Slate Fallback Tokens
+// (Legacy token names re-mapped to clean Pixel Blue & Slate so zero legacy sheets show forest/gold)
+val Forest950 = Color(0xFF0F172A)
+val Forest900 = Color(0xFF172554)
+val Forest800 = Color(0xFF0B57D0)
+val Forest700 = Color(0xFF1D4ED8)
+val Forest500 = Color(0xFF3B82F6)
+val Forest100 = Color(0xFFD3E3FD)
 
-val Gold700 = Color(0xFF8A6014)
-val Gold600 = Color(0xFFAC7A1E)
-val Gold500 = Color(0xFFC89432)
-val Gold400 = Color(0xFFE3B65B)
-val Gold100 = Color(0xFFFCF2DA)
+val Gold700 = Color(0xFF1E40AF)
+val Gold600 = Color(0xFF2563EB)
+val Gold500 = Color(0xFF3B82F6)
+val Gold400 = Color(0xFFA8C7FA)
+val Gold100 = Color(0xFFEFF6FF)
 
-// Modern Android 18 Tonal Surface Hierarchy (Light — Crisp Sage-Alabaster Tones)
-val CanvasLight = Color(0xFFF3F6F4)
+// Clean Material 3 Light Surfaces (Crisp Pixel Alabaster & Pure White)
+val CanvasLight = Color(0xFFF8FAFC)
 val ContainerLowestLight = Color(0xFFFFFFFF)
 val ContainerLowLight = Color(0xFFFFFFFF)
-val ContainerLight = Color(0xFFEBF0ED)
-val ContainerHighLight = Color(0xFFE2E9E5)
-val ContainerHighestLight = Color(0xFFD8E2DC)
-val InkLight = Color(0xFF111C18)
-val InkMutedLight = Color(0xFF495B53)
-val OutlineLight = Color(0xFFC6D3CC)
+val ContainerLight = Color(0xFFF1F5F9)
+val ContainerHighLight = Color(0xFFE2E8F0)
+val ContainerHighestLight = Color(0xFFCBD5E1)
+val InkLight = Color(0xFF0F172A)
+val InkMutedLight = Color(0xFF475569)
+val OutlineLight = Color(0xFFCBD5E1)
 
-// Modern Android 18 Tonal Surface Hierarchy (Dark — Deep OLED Pine-Obsidian Tones)
-val SlateCanvasDark = Color(0xFF0B1110)
-val SlateCardDark = Color(0xFF131C1A)
-val SlateContainerDark = Color(0xFF182421)
-val SlateMutedDark = Color(0xFF1E2D29)
-val SlateHighestDark = Color(0xFF263833)
-val InkDark = Color(0xFFECF3F0)
-val InkMutedDark = Color(0xFF9AB0A7)
-val OutlineDark = Color(0xFF2C3F39)
+// Clean Material 3 Dark Surfaces (True Pixel Charcoal / Obsidian)
+val SlateCanvasDark = Color(0xFF111318)
+val SlateCardDark = Color(0xFF191C22)
+val SlateContainerDark = Color(0xFF1E222A)
+val SlateMutedDark = Color(0xFF262B35)
+val SlateHighestDark = Color(0xFF313744)
+val InkDark = Color(0xFFE2E8F0)
+val InkMutedDark = Color(0xFF94A3B8)
+val OutlineDark = Color(0xFF334155)
 
 private val LightColors = lightColorScheme(
-    primary = Forest800,
+    primary = Color(0xFF0B57D0),
     onPrimary = Color.White,
-    primaryContainer = Forest100,
-    onPrimaryContainer = Forest950,
-    secondary = Gold600,
+    primaryContainer = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
+    secondary = Color(0xFF475569),
     onSecondary = Color.White,
-    secondaryContainer = Gold100,
-    onSecondaryContainer = Forest950,
-    tertiary = Color(0xFF0D746D),
+    secondaryContainer = Color(0xFFE2E8F0),
+    onSecondaryContainer = Color(0xFF0F172A),
+    tertiary = Color(0xFF0284C7),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFCCFBF1),
-    onTertiaryContainer = Color(0xFF042F2E),
+    tertiaryContainer = Color(0xFFE0F2FE),
+    onTertiaryContainer = Color(0xFF0C4A6E),
     background = CanvasLight,
     onBackground = InkLight,
     surface = CanvasLight,
@@ -79,7 +80,7 @@ private val LightColors = lightColorScheme(
     surfaceContainerHigh = ContainerHighLight,
     surfaceContainerHighest = ContainerHighestLight,
     outline = OutlineLight,
-    outlineVariant = OutlineLight.copy(alpha = 0.55f),
+    outlineVariant = OutlineLight.copy(alpha = 0.6f),
     error = Color(0xFFBA1A1A),
     onError = Color.White,
     errorContainer = Color(0xFFFFDAD6),
@@ -87,25 +88,25 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Gold400,
-    onPrimary = Forest950,
-    primaryContainer = Forest700,
-    onPrimaryContainer = Forest100,
-    secondary = Color(0xFF7AD3A8),
-    onSecondary = Forest950,
-    secondaryContainer = Color(0xFF23382E),
-    onSecondaryContainer = Color(0xFFD5F5E4),
-    tertiary = Color(0xFF5EEAD4),
-    onTertiary = Color(0xFF063733),
-    tertiaryContainer = Color(0xFF114E48),
-    onTertiaryContainer = Color(0xFFCCFBF1),
+    primary = Color(0xFFA8C7FA),
+    onPrimary = Color(0xFF062E6F),
+    primaryContainer = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
+    secondary = Color(0xFFBCC7DC),
+    onSecondary = Color(0xFF263141),
+    secondaryContainer = Color(0xFF3C4758),
+    onSecondaryContainer = Color(0xFFD8E3F8),
+    tertiary = Color(0xFF7DD3FC),
+    onTertiary = Color(0xFF003549),
+    tertiaryContainer = Color(0xFF004D67),
+    onTertiaryContainer = Color(0xFFC2E8FF),
     background = SlateCanvasDark,
     onBackground = InkDark,
     surface = SlateCanvasDark,
     onSurface = InkDark,
     surfaceVariant = SlateMutedDark,
     onSurfaceVariant = InkMutedDark,
-    surfaceContainerLowest = Color(0xFF070C0B),
+    surfaceContainerLowest = Color(0xFF0B0D11),
     surfaceContainerLow = SlateCardDark,
     surfaceContainer = SlateContainerDark,
     surfaceContainerHigh = SlateMutedDark,
@@ -118,46 +119,44 @@ private val DarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD6),
 )
 
-// Android 18 / Material 3 Expressive Geometric Sans Typography (No legacy Serif!)
 private val GeistTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.8).sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.5).sp,
     ),
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.6).sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.4).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.5).sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.3).sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 19.sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        letterSpacing = (-0.15).sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
@@ -187,33 +186,32 @@ private val GeistTypography = Typography(
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 15.sp,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.2.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.15.sp,
     ),
 )
 
-// Android 18 Squircle & Capsule Shape Tokens
 private val GeistShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(16.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(34.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
 fun GeistCommandCenterTheme(
     themeMode: String = "system",
-    dynamicColor: Boolean = false,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current

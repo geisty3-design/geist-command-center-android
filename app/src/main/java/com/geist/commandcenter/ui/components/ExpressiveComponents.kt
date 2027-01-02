@@ -215,36 +215,21 @@ fun CollapsibleBentoCard(
 @Composable
 fun ExpressiveHeroCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 30.dp,
-    contentPadding: PaddingValues = PaddingValues(24.dp),
+    cornerRadius: Dp = 24.dp,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val heroBrush = Brush.linearGradient(
-        colors = listOf(
-            Forest950,
-            Forest800,
-            Forest700,
-        ),
-        start = Offset(0f, 0f),
-        end = Offset(900f, 700f),
-    )
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
-        color = Color.Transparent,
-        shadowElevation = 6.dp,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(heroBrush),
-        ) {
-            Column(
-                modifier = Modifier.padding(contentPadding),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                content = content,
-            )
-        }
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
     }
 }
 
@@ -462,8 +447,8 @@ fun TonalListTile(
 @Composable
 fun StatusCapsule(
     text: String,
-    containerColor: Color = Gold500,
-    contentColor: Color = Color(0xFF14221B),
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
     modifier: Modifier = Modifier,
 ) {
     Surface(
