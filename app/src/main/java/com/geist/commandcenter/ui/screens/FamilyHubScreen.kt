@@ -245,6 +245,14 @@ fun FamilyHubScreen(
             }
 
             item {
+                CoCaptainSyncV2AndRoleDashboardsCard(
+                    state = state,
+                    viewModel = viewModel,
+                    defaultRole = if (activeProfile == com.geist.commandcenter.data.FamilyProfile.YOU) "alyssa" else activeProfile.id,
+                )
+            }
+
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

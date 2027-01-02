@@ -107,12 +107,46 @@ object AndroidAutoMediaDeckEngine {
             TAB_TODAY -> {
                 val items = ArrayList<CarMediaDeckItem>()
                 val nowHhMm = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
+                val effectiveDeckMode = AndroidAutoMirrorV2Engine.resolveEffectiveDeckMode(
+                    todayIso = todayIso,
+                    shifts = shifts,
+                    timeEntries = timeEntries,
+                    settings = settings,
+                )
+
+                // v8.0.0 Android Auto Mirror 2.0: On off-clinic days, promote Family, Kids' Fields & Scouting #528 first!
+                if (effectiveDeckMode == "OFF_DAY_FAMILY") {
+                    items += AndroidAutoMirrorV2Engine.buildOffDayFamilyCarHeroRow(settings = settings)
+                    items += CarMediaDeckItem(
+                        mediaId = AndroidAutoWaves6To9Engine.FOLDER_EVENING_PICKUP,
+                        title = "🥎⚾ Kids' Carpool & Practice Fields",
+                        subtitle = "1-tap Google Maps navigation to Aubree & Chase fields & Mom Donna stops",
+                        isBrowsable = true,
+                    )
+                    items += CarMediaDeckItem(
+                        mediaId = AndroidAutoWaves6To9Engine.FOLDER_SCOUT_SITES_528,
+                        title = "🏕️ Hawk Mountain #528 & HMSR Camp Sites",
+                        subtitle = "Council Service Center, HMSR Summit Station & Frontier Roundtable sites",
+                        isBrowsable = true,
+                    )
+                }
+
                 items += CarMediaDeckItem(
                     mediaId = CMD_SPEAK_TODAY,
                     title = "▶ ${snap.primaryDestinationTitle}",
                     subtitle = "${snap.primarySubtitle} · Tap to hear over Kia speakers",
                     isBrowsable = false,
                     spokenScript = "${snap.primaryDestinationTitle}. ${snap.primarySubtitle}. ${snap.clockStatusLine}. ${snap.purviewNextLine}.",
+                )
+
+                // v8.0.0 Android Auto Mirror 2.0: Hands-Free End-of-Week Commute Recap
+                items += AndroidAutoMirrorV2Engine.buildEndOfWeekCommuteRecapCarRow(
+                    todayIso = todayIso,
+                    shifts = shifts,
+                    timeEntries = timeEntries,
+                    vehicles = vehicles,
+                    settings = settings,
+                    nowEpochMs = nowEpochMs,
                 )
 
                 // Wave 9: Morning Weather-Adjusted Leave-By Countdown

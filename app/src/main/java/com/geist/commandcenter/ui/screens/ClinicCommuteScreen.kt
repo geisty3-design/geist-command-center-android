@@ -397,6 +397,12 @@ fun ClinicCommuteScreen(
 
         if (showDriving && drivingSubView == "costs") {
             item {
+                AndroidAutoMirrorV2Card(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+            item {
                 AndroidAutoWaves6To9MirrorCard(
                     state = state,
                     viewModel = viewModel,
@@ -475,6 +481,12 @@ fun ClinicCommuteScreen(
         }
 
         if (showWorkPay && paySubView == "ledgers") {
+            item {
+                BiweeklyPayrollMileageSignoffPacketCard(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
             item {
                 AnnualMileagePaystubVarianceCard(
                     state = state,

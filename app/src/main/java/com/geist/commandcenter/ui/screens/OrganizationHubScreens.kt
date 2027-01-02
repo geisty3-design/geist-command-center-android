@@ -368,6 +368,12 @@ private fun KidsScoutingSubScreen(
 
                 when (kidsCategory) {
                     "binder" -> {
+                        YouthEagleTimelinePosterCard(
+                            state = state,
+                            viewModel = viewModel,
+                            selectedKid = selectedKid,
+                        )
+
                         ScoutbookPlusYouthBinderCard(
                             state = state,
                             viewModel = viewModel,
@@ -394,6 +400,12 @@ private fun KidsScoutingSubScreen(
                     }
 
                     "eagle" -> {
+                        YouthEagleTimelinePosterCard(
+                            state = state,
+                            viewModel = viewModel,
+                            selectedKid = selectedKid,
+                        )
+
                         if (selectedKid == "chase") {
                             ChaseScoutingRankBoardCard(
                                 state = state,

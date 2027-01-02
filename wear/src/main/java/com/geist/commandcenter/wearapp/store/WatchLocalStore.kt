@@ -313,6 +313,36 @@ object WatchLocalStore {
         }
     }
 
+    fun stampParkedKiaFromWrist(context: Context, spotLabel: String, onSaved: (String) -> Unit = {}) {
+        ensureLoaded(context)
+        val cleanSpot = spotLabel.trim().ifBlank { "Clinic Lot" }
+        val cur = _snapshot.value
+        val nowMs = System.currentTimeMillis()
+        val time12h = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))
+        val updated = cur.copy(
+            updatedAtEpochMs = nowMs,
+            parkedKiaLabel = cur.parkedKiaLabel.ifBlank { "2023 Kia Soul" },
+            parkedKiaPlace = cleanSpot,
+            parkedKiaTime12h = time12h,
+            parkedKiaLat = if (cur.parkedKiaLat != 0.0) cur.parkedKiaLat else 40.2645,
+            parkedKiaLon = if (cur.parkedKiaLon != 0.0) cur.parkedKiaLon else -75.8041,
+        )
+        persistSnapshot(context, updated)
+        WatchPlatformBridge.refreshWatchSurfaces(context, updated)
+        val cmd = WatchActionCommand(
+            type = "STAMP_PARKED_KIA_PIN",
+            title = cleanSpot,
+            subtag = "Pixel Watch 4 Parked Pin",
+            notes = "Stamped at $time12h from Pixel Watch 4 Carousel",
+        )
+        ioScope.launch {
+            val delivered = dispatchToPhone(context.applicationContext, cmd)
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onSaved(if (delivered) "Pinned $cleanSpot ($time12h) → Pixel!" else "Pinned $cleanSpot locally")
+            }
+        }
+    }
+
     private suspend fun dispatchToPhone(appCtx: Context, command: WatchActionCommand): Boolean {
         val lanResp = com.geist.commandcenter.wearapp.sync.WatchLanClient.sendCommandAuto(appCtx, command)
         if (!lanResp.isNullOrBlank()) {

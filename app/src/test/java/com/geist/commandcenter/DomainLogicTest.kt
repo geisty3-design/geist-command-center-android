@@ -5023,6 +5023,159 @@ class DomainLogicTest {
         )
         assertTrue(pickupItems.size >= 5)
     }
+
+    @Test
+    fun version80Season2Wave10MajorUpgrade2CoCaptainClipboardWatchAuto20Work() {
+        val clinics = listOf(
+            com.geist.commandcenter.data.ClinicEntity("exeter", "Exeter (Reading)", 8.2, 16, "US-422 W", "Exeter, PA", "PA"),
+            com.geist.commandcenter.data.ClinicEntity("lancaster", "Lancaster", 36.0, 48, "US-222 S", "Lancaster, PA", "PA"),
+        )
+        val vehicles = listOf(
+            com.geist.commandcenter.data.VehicleEntity("kia-2023", "2023 Kia Soul", "Chad", 2023, 31200, 28000, 5000, 28000, 6000, "2027-10", ""),
+            com.geist.commandcenter.data.VehicleEntity("kia-2016", "Alyssa's 2016 Kia Soul", "Alyssa", 2016, 95100, 92000, 5000, 92000, 6000, "2027-08", ""),
+        )
+        val localFamily = listOf(
+            com.geist.commandcenter.data.FamilyItemEntity("fam-1", "alyssa", "Groceries", "Shared", "2027-01-02", false, "", 1000L),
+        )
+
+        // 1. Family Co-Captain 2.0: Diff Merge Preview & Role-Tailored Dashboards (Alyssa, Aubree, Chase, Mom Donna)
+        val incomingVehicles = vehicles.map { if (it.id == "kia-2016") it.copy(odometer = 95350) else it }
+        val incomingFamily = listOf(
+            localFamily.first().copy(completed = true),
+            com.geist.commandcenter.data.FamilyItemEntity("fam-2", "donna", "Pick up pharmacy", "Errands", "2027-01-03", false, "", 2000L),
+        )
+        val incomingPacket = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.buildPacket(
+            senderDevice = "alyssa-iphone15plus",
+            exportedAtIso = "2027-01-02",
+            vehicles = incomingVehicles,
+            familyItems = incomingFamily,
+            shifts = emptyList(),
+            settings = mapOf("v80RoleDashboardFocusJson" to "{\"role\":\"alyssa\",\"focusNote\":\"Weekend\"}"),
+            compactForUrlLink = true,
+        )
+        val shareUrl = com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.buildAlyssaSyncDeepLinkUrl(incomingPacket)
+        val diff = com.geist.commandcenter.data.CoCaptainSyncV2AndRoleDashboardsEngine.computeDiffPreview(
+            rawShareInput = shareUrl,
+            localVehicles = vehicles,
+            localFamilyItems = localFamily,
+            localSettings = emptyMap(),
+        )!!
+        assertEquals("alyssa-iphone15plus", diff.senderDevice)
+        assertEquals(2, diff.newOrChangedFamilyTasks)
+        assertEquals(250, diff.kia2016DeltaMiles)
+        assertEquals(1, diff.changedSharedBoardsCount)
+
+        for (role in listOf("alyssa", "aubree", "chase", "donna")) {
+            val view = com.geist.commandcenter.data.CoCaptainSyncV2AndRoleDashboardsEngine.buildRoleDashboardSummary(
+                roleId = role,
+                vehicles = vehicles,
+                familyItems = incomingFamily,
+                settings = emptyMap(),
+            )
+            assertEquals(role, view.roleId)
+            assertTrue(view.headline.isNotBlank())
+        }
+
+        // 2. Bi-Weekly Payroll & Mileage Sign-Off Packet ($21.96/hr reg, $32.94/hr OT, -6.9 mi & Berks $0 rule + 100% inter-office hop)
+        val shifts = listOf(
+            // Exeter = Berks Home-Rule ($0.00 reimb, 16.4 car mi)
+            com.geist.commandcenter.data.ShiftEntity("s1", "2027-01-04", "exeter", "08:00", "16:30", 15, "kia-2023", 16.4, "07:25", true, ""),
+            // Lancaster = 72.0 RT - 6.9 = 65.1 reimb mi * $0.76 = $49.48
+            com.geist.commandcenter.data.ShiftEntity("s2", "2027-01-05", "lancaster", "08:00", "16:30", 15, "kia-2023", 72.0, "06:55", true, ""),
+        )
+        // Week 1: 42.0h (40h reg + 2h OT), Week 2: 38.0h (38h reg + 0h OT) => 78h reg ($1712.88) + 2h OT ($65.88) = $1778.76
+        val entries = listOf(
+            com.geist.commandcenter.data.TimeEntryEntity("te1", "2027-01-04", "exeter", "08:00", "18:30", 1_000_000L, 1_000_000L + (42L * 3600_000L), 0, 0L, ""),
+            com.geist.commandcenter.data.TimeEntryEntity("te2", "2027-01-12", "lancaster", "08:00", "16:30", 2_000_000L, 2_000_000L + (38L * 3600_000L), 0, 0L, ""),
+        )
+        val hopTransfers = com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.addTransfer(
+            existing = emptyList(),
+            dateIso = "2027-01-06",
+            fromClinicId = "exeter",
+            toClinicId = "lancaster",
+            transferMiles = 10.0,
+            notes = "Split float",
+        )
+        val paySettings = mapOf(
+            com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.SETTINGS_KEY to
+                com.geist.commandcenter.data.MissedPunchAndSplitShiftFixerEngine.encodeTransfers(hopTransfers),
+            com.geist.commandcenter.data.BiweeklyPayrollMileageSignoffPacketEngine.SETTINGS_KEY_STAMPS to
+                "{\"2027-01-04_2027-01-17\":\"Signed off 2027-01-17\"}",
+        )
+        val packet = com.geist.commandcenter.data.BiweeklyPayrollMileageSignoffPacketEngine.buildPacket(
+            periodStartIso = "2027-01-04",
+            periodEndIso = "2027-01-17",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = entries,
+            settings = paySettings,
+        )
+        assertEquals(78.0, packet.regularHours, 0.01)
+        assertEquals(2.0, packet.overtimeHours, 0.01)
+        assertEquals(1778.76, packet.grossWagesUsd, 0.02)
+        assertEquals(75.1, packet.totalReimbMiles, 0.1) // 65.1 + 10.0 hop
+        assertEquals(57.08, packet.totalMileageReimbUsd, 0.02)
+        assertEquals("Signed off 2027-01-17", packet.signedOffStamp)
+        val csv = com.geist.commandcenter.data.BiweeklyPayrollMileageSignoffPacketEngine.exportCsvBundle(packet)
+        assertTrue(csv.contains("PAYROLL_SUMMARY") && csv.contains("PACKET_TOTAL"))
+
+        // 3. Scouting: Youth Trail-to-Eagle Readiness Timeline Poster (Aubree & Chase)
+        val aubreePoster = com.geist.commandcenter.data.YouthEagleTimelinePosterEngine.buildPoster("aubree", emptyMap())
+        assertEquals(7, aubreePoster.rankStops.size)
+        assertTrue(aubreePoster.councilHeader.contains("Hawk Mountain Council #528"))
+        assertTrue(com.geist.commandcenter.data.YouthEagleTimelinePosterEngine.buildShareablePosterText(aubreePoster).contains("Aubree Geist"))
+
+        // 4. PlayStation Hub 2.0: 4-Audible Formation Tree Designer & 12-Team CFP / NFL Playoff Bracket Simulator
+        val defClip = com.geist.commandcenter.data.PlayStationCoachClipboardV2Engine.parse(null)
+        assertEquals(3, defClip.trees.size)
+        val updatedClip = com.geist.commandcenter.data.PlayStationCoachClipboardV2Engine.advanceQuarterfinalWinner(
+            current = defClip,
+            matchIndex = 0,
+            winnerTeam = "#8 Notre Dame",
+        )
+        val roundTrippedClip = com.geist.commandcenter.data.PlayStationCoachClipboardV2Engine.parse(
+            com.geist.commandcenter.data.PlayStationCoachClipboardV2Engine.encode(updatedClip)
+        )
+        assertEquals("#8 Notre Dame", roundTrippedClip.bracket.quarterfinalWinners[0])
+        assertEquals("#8 Notre Dame", roundTrippedClip.bracket.nationalOrSuperBowlChamp)
+
+        // 5. Android Auto Mirror 2.0: Smart Workday vs. Off-Day Family Car Deck, End-of-Week Recap & Voice Errand Triage
+        val offDayMode = com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.resolveEffectiveDeckMode(
+            todayIso = "2027-01-09", // Saturday off-day
+            shifts = shifts,
+            timeEntries = emptyList(),
+            settings = emptyMap(),
+        )
+        assertEquals("OFF_DAY_FAMILY", offDayMode)
+        val offDayTab = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.buildTabItems(
+            tabId = com.geist.commandcenter.data.AndroidAutoMediaDeckEngine.TAB_TODAY,
+            todayIso = "2027-01-09",
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = entries,
+            vehicles = vehicles,
+            councilEvents = emptyList(),
+            settings = paySettings,
+        )
+        assertEquals(
+            com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.CMD_SPEAK_OFF_DAY_FAMILY_DECK,
+            offDayTab.first().mediaId,
+        )
+        assertTrue(offDayTab.any { it.mediaId == com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.CMD_SPEAK_WEEK_COMMUTE_RECAP })
+
+        val triagedDonna = com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.triageSpokenFamilyErrand(
+            rawTranscript = "Mom Donna pick up blood pressure prescription at CVS",
+            todayIso = "2027-01-09",
+        )!!
+        assertEquals("donna", triagedDonna.lane)
+        assertEquals("Pick up blood pressure prescription at CVS", triagedDonna.cleanedTitle)
+
+        val triagedAubree = com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.triageSpokenFamilyErrand(
+            rawTranscript = "Aubree pack clarinet reeds for marching band",
+            todayIso = "2027-01-09",
+        )!!
+        assertEquals("aubree", triagedAubree.lane)
+    }
 }
 
 

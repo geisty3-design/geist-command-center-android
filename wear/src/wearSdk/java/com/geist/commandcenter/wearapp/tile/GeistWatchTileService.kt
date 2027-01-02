@@ -33,7 +33,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.util.Locale
 
 class GeistWatchTileService : TileService() {
-    private val resourcesVersion = "geist_tile_v700"
+    private val resourcesVersion = "geist_tile_v800"
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<Tile> {
         WatchLocalStore.ensureLoaded(applicationContext)
@@ -161,12 +161,12 @@ class GeistWatchTileService : TileService() {
             .addContent(
                 Column.Builder()
                     .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-                    // Top Guardrail Capsule
+                    // Top Guardrail + v8.0 4-Card Carousel Launcher Capsule
                     .addContent(
                         Box.Builder()
                             .setModifiers(
                                 Modifiers.Builder()
-                                    .setClickable(launchDeckClickable("open_briefing_top", "briefing"))
+                                    .setClickable(launchDeckClickable("open_carousel_top", "carousel"))
                                     .setBackground(
                                         Background.Builder()
                                             .setColor(argb(if (guardrailAllowed) forestCard else slateCard))

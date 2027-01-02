@@ -326,6 +326,8 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
             val lower = trimmed.lowercase(java.util.Locale.US)
             if (trimmed.isBlank() || lower in setOf("today", "briefing", "geist", "morning briefing")) {
                 handleMediaCommand(AndroidAutoMediaDeckEngine.CMD_SPEAK_TODAY)
+            } else if (lower.contains("week recap") || lower.contains("commute recap") || lower.contains("end of week") || lower.contains("weekly mileage")) {
+                handleMediaCommand(com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.CMD_SPEAK_WEEK_COMMUTE_RECAP)
             } else if (lower.contains("heading home") || lower.contains("birdsboro") || lower.contains("19508")) {
                 handleMediaCommand(com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.CMD_HEADING_HOME_19508)
             } else if (lower.contains("running late") || lower.contains("10 min late") || lower.contains("ten minutes late")) {
@@ -352,8 +354,22 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
             runCatching {
                 val dao = GeistDatabase.getInstance(applicationContext).dao()
                 val todayIso = LocalDate.now().toString()
+                val nowMs = System.currentTimeMillis()
                 val now12h = CommuteMath.formatTime12h(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")))
                 val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+
+                // v8.0.0 Android Auto Mirror 2.0: Voice-Tagged Family Errand Triage
+                val triaged = com.geist.commandcenter.data.AndroidAutoMirrorV2Engine.triageSpokenFamilyErrand(
+                    rawTranscript = spokenQuery,
+                    todayIso = todayIso,
+                    nowEpochMs = nowMs,
+                )
+                if (triaged != null) {
+                    dao.upsertFamilyItem(triaged.familyItem)
+                    GeistCommandWidgetProvider.refreshAllWidgets(applicationContext)
+                    PhoneWatchSyncManager.pushLatestFromDbAsync(applicationContext)
+                }
+
                 val existing = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.parseNotes(
                     settingsMap[com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.SETTINGS_KEY]
                 )
@@ -363,7 +379,13 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                     time12h = now12h,
                     rawTranscript = spokenQuery,
                     sourceLabel = "2023 Kia Soul Steering-Wheel Mic",
-                )
+                ).let { list ->
+                    if (triaged != null && list.isNotEmpty()) {
+                        listOf(list.first().copy(promoted = true)) + list.drop(1)
+                    } else {
+                        list
+                    }
+                }
                 dao.upsertSetting(
                     SettingEntity(
                         key = com.geist.commandcenter.data.AndroidAutoVoiceCaptureAndAudioDeckEngine.SETTINGS_KEY,
@@ -373,11 +395,19 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
                 val savedNote = updated.firstOrNull()
                 withContext(Dispatchers.Main) {
                     notifyAllTabsChanged()
-                    speakAndAutoSettle(
-                        title = "🎙️ Saved Drive-Home Voice Note",
-                        subtitle = "${savedNote?.category ?: "INBOX"}: \"${savedNote?.transcript ?: spokenQuery}\"",
-                        script = "Saved to your Geist Drive-Home Voice Inbox: ${savedNote?.transcript ?: spokenQuery}.",
-                    )
+                    if (triaged != null) {
+                        speakAndAutoSettle(
+                            title = "🎙️ Routed → ${triaged.lane.uppercase(java.util.Locale.US)} Lane",
+                            subtitle = "${triaged.subtag}: \"${triaged.cleanedTitle}\"",
+                            script = triaged.spokenConfirmation,
+                        )
+                    } else {
+                        speakAndAutoSettle(
+                            title = "🎙️ Saved Drive-Home Voice Note",
+                            subtitle = "${savedNote?.category ?: "INBOX"}: \"${savedNote?.transcript ?: spokenQuery}\"",
+                            script = "Saved to your Geist Drive-Home Voice Inbox: ${savedNote?.transcript ?: spokenQuery}.",
+                        )
+                    }
                 }
             }
         }

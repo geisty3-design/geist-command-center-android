@@ -127,6 +127,7 @@ private val WatchColorScheme = darkColorScheme(
 
 enum class WatchDeck(val key: String, val shortTitle: String) {
     CLOCK("clock", "Time Clock"),
+    CAROUSEL("carousel", "4-Card Glance"),
     BRIEFING("briefing", "Briefing"),
     SIDELINE("sideline", "Sideline"),
     PS5("ps5", "PS5 Couch"),
@@ -207,7 +208,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v7.4.0)",
+                    text = "Geist Watch Companion (v8.0.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,
@@ -344,6 +345,15 @@ fun GeistPixelWatchApp(
                     onOpenClinics = {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         scope.launch { pagerState.animateScrollToPage(WatchDeck.SYNC.ordinal) }
+                    },
+                )
+                WatchDeck.CAROUSEL -> WatchMultiPageCarouselDeck(
+                    snapshot = snapshot,
+                    nowEpochMs = nowEpochMs,
+                    isActivePage = pagerState.currentPage == page,
+                    onOpenFullClock = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        scope.launch { pagerState.animateScrollToPage(WatchDeck.CLOCK.ordinal) }
                     },
                 )
                 WatchDeck.BRIEFING -> WatchBriefingDeck(
@@ -3443,6 +3453,245 @@ private fun WatchPs5CouchScoreDeck(
         }
     }
 }
+
+@Composable
+private fun WatchMultiPageCarouselDeck(
+    snapshot: WatchSnapshot,
+    nowEpochMs: Long,
+    isActivePage: Boolean,
+    onOpenFullClock: () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var parkedToast by remember { mutableStateOf("") }
+    val topPinnedTask = snapshot.checklist.firstOrNull { !it.completed } ?: snapshot.checklist.firstOrNull()
+
+    RotaryWatchLazyColumn(isActivePage = isActivePage) {
+        // Card 1: Shift Clock Glance
+        item {
+            WatchCard(bgColor = WatchForestElevated) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "1/4 · SHIFT CLOCK",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGold,
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.1fh wk", snapshot.weekTotalHours(nowEpochMs)),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WatchEmerald,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = if (snapshot.isClockedIn) {
+                        "${if (snapshot.isOnBreak) "⏸ BREAK" else "● IN"} · ${snapshot.activeClinicName}"
+                    } else if (snapshot.nextShiftClinicName.isNotBlank()) {
+                        "Next: ${snapshot.nextShiftClinicName}"
+                    } else {
+                        "Off Clock · Ready"
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (snapshot.isClockedIn) {
+                        WatchFormatters.formatHhMmSs(snapshot.activeNetSeconds(nowEpochMs))
+                    } else if (snapshot.nextShiftLeaveBy12h.isNotBlank()) {
+                        "Leave by ${snapshot.nextShiftLeaveBy12h}"
+                    } else {
+                        "Tap below to open Time Clock"
+                    },
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = WatchGoldSoft,
+                )
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    WatchScoreChip(
+                        label = if (snapshot.isClockedIn) (if (snapshot.isOnBreak) "End Brk" else "Break") else "Clock In",
+                        bg = WatchGold,
+                        textColor = WatchInkDark,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            if (snapshot.isClockedIn) {
+                                WatchLocalStore.toggleBreak(context)
+                            } else {
+                                WatchLocalStore.clockIn(context)
+                            }
+                        },
+                    )
+                    WatchScoreChip(
+                        label = "Clock →",
+                        bg = WatchSlateSurface,
+                        textColor = WatchTextPrimary,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenFullClock,
+                    )
+                }
+            }
+        }
+
+        // Card 2: Next Event & Frontier / Hawk Mountain #528 Guardrail
+        item {
+            WatchCard(bgColor = WatchForestSurface) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "2/4 · NEXT EVENT",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = WatchGold,
+                    )
+                    Text(
+                        text = snapshot.guardrailShort,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (snapshot.guardrailAllowed) WatchEmerald else WatchGoldSoft,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = snapshot.nextEventTitle.ifBlank { snapshot.guardrailLabel },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchTextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (snapshot.nextEventTimeLabel.isNotBlank()) {
+                    Text(
+                        text = snapshot.nextEventTimeLabel,
+                        fontSize = 10.sp,
+                        color = WatchTextMuted,
+                    )
+                }
+            }
+        }
+
+        // Card 3: Family Pin w/ 1-Tap Checkoff
+        item {
+            WatchCard(bgColor = WatchSlateSurface) {
+                Text(
+                    text = "3/4 · FAMILY PIN",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchGold,
+                )
+                Spacer(Modifier.height(3.dp))
+                if (topPinnedTask != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WatchLocalStore.toggleChecklistItem(context, topPinnedTask.id)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (topPinnedTask.completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (topPinnedTask.completed) WatchEmerald else WatchGold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Column {
+                            Text(
+                                text = topPinnedTask.title,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WatchTextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Lane: ${topPinnedTask.lane.uppercase(Locale.US)} · Tap to toggle",
+                                fontSize = 9.sp,
+                                color = WatchTextMuted,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "All Family Hub items caught up!",
+                        fontSize = 11.sp,
+                        color = WatchTextMuted,
+                    )
+                }
+            }
+        }
+
+        // Card 4: Quick Car Parked Pin (Beams straight to Pixel v50LastParkedKiaJson)
+        item {
+            WatchCard(bgColor = WatchForestSurface) {
+                Text(
+                    text = "4/4 · QUICK KIA PARKED PIN",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = WatchGold,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = if (snapshot.parkedKiaPlace.isNotBlank()) {
+                        "🅿️ ${snapshot.parkedKiaPlace} (${snapshot.parkedKiaTime12h.ifBlank { "Pinned" }})"
+                    } else {
+                        "Tap a spot below to stamp Parked Kia:"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WatchTextPrimary,
+                )
+                Spacer(Modifier.height(5.dp))
+                val spotsRow1 = listOf("Clinic Lot", "Ballfield")
+                val spotsRow2 = listOf("HMSR #528", "Garage L2")
+                listOf(spotsRow1, spotsRow2).forEach { rowSpots ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        rowSpots.forEach { spot ->
+                            WatchScoreChip(
+                                label = spot,
+                                bg = if (snapshot.parkedKiaPlace == spot) WatchEmerald else WatchSlateSurface,
+                                textColor = if (snapshot.parkedKiaPlace == spot) WatchInkDark else WatchTextPrimary,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                    WatchLocalStore.stampParkedKiaFromWrist(context, spot) { msg ->
+                                        parkedToast = msg
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (parkedToast.isNotBlank()) {
+                    Text(
+                        text = parkedToast,
+                        fontSize = 9.sp,
+                        color = WatchEmerald,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
 
 
 

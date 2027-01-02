@@ -122,6 +122,7 @@ fun PlayStationHubScreen(
             ) {
                 listOf(
                     "football27" to "🏈 CFB & Madden",
+                    "clipboard" to "📋 Clipboard 2.0",
                     "career" to "⭐ Career & Philly",
                     "worlds" to "🗺️ Worlds & Parks",
                     "library" to "🎮 Shelf (${psGames.size})",
@@ -138,6 +139,15 @@ fun PlayStationHubScreen(
         }
 
         when (psSubTab) {
+            "clipboard" -> {
+                item {
+                    PlayStationCoachClipboardV2Card(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+
             "career" -> {
                 item {
                     PlayStationCareerStudioCard(
@@ -175,6 +185,12 @@ fun PlayStationHubScreen(
             }
 
             "football27" -> {
+                item {
+                    PlayStationCoachClipboardV2Card(
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
                 state.downtimeGames.forEach { game ->
                     item(key = "ps-dynasty-${game.id}") {
                         PlayStationDynastyFranchiseCard(

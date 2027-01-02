@@ -736,6 +736,36 @@ object PhoneWatchSyncManager {
                 }
             }
 
+            "STAMP_PARKED_KIA_PIN" -> {
+                val spotLabel = obj.optString("title", "Clinic Lot").trim().ifBlank { "Clinic Lot" }
+                val settingsMap = dao.observeSettings().first().associate { it.key to it.value }
+                val existingPin = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.parseParkedPinJson(
+                    settingsMap[com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.SETTINGS_KEY_LAST_PARKED_KIA_JSON]
+                )
+                val vehId = settingsMap["activeVehicleId"].orEmpty().ifBlank { "kia-2023" }
+                val vehLabel = if (vehId == "kia-2016") "Alyssa's 2016 Kia Soul" else "2023 Kia Soul"
+                val lat = existingPin?.lat?.takeIf { it != 0.0 } ?: 40.2645
+                val lon = existingPin?.lon?.takeIf { it != 0.0 } ?: -75.8041
+                val time12h = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))
+                val updatedPin = com.geist.commandcenter.data.ParkedKiaPin(
+                    vehicleId = vehId,
+                    vehicleLabel = vehLabel,
+                    lat = lat,
+                    lon = lon,
+                    placeLabel = spotLabel,
+                    parkedAtEpochMs = nowMs,
+                    parkedTime12h = time12h,
+                    lastTripMiles = existingPin?.lastTripMiles ?: 0.0,
+                )
+                dao.upsertSetting(
+                    com.geist.commandcenter.data.SettingEntity(
+                        key = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.SETTINGS_KEY_LAST_PARKED_KIA_JSON,
+                        value = com.geist.commandcenter.data.KiaCockpitAndParkedPinEngine.encodeParkedPinJson(updatedPin),
+                    )
+                )
+                GeistCommandWidgetProvider.refreshAllWidgets(context)
+            }
+
             "REQUEST_SNAPSHOT" -> {
                 // Handled immediately below by pushing authoritative snapshot back to Pixel Watch 4
             }

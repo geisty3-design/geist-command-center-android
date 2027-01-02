@@ -100,6 +100,8 @@ object CoCaptainTwoWaySyncEngine {
         "v74KiaWiperCabinBulbJson",
         "v74Home19508SeasonalLogJson",
         "v74KittatinnyPatchVaultJson",
+        "v80RoleDashboardFocusJson",
+        "v80EagleTimelinePosterNotesJson",
     )
 
     // Strictly blocked private keys — enforced even if a malformed payload arrives
