@@ -314,10 +314,16 @@ fun ModernTextField(
         trailingIcon = trailingIcon,
         shape = RoundedCornerShape(18.dp),
         colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
         ),
         modifier = modifier,
     )
@@ -352,7 +358,7 @@ fun <T> SegmentedPillRow(
                     label = "segBg",
                 )
                 val fg by animateColorAsState(
-                    targetValue = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "segFg",
                 )
@@ -369,7 +375,7 @@ fun <T> SegmentedPillRow(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         color = fg,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -432,6 +438,7 @@ fun TonalListTile(
             .then(if (onClick != null) Modifier.clip(RoundedCornerShape(cornerRadius)).clickable(onClick = onClick) else Modifier),
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
+        contentColor = androidx.compose.material3.contentColorFor(containerColor),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

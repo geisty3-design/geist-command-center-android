@@ -37,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
@@ -44,12 +45,14 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneIphone
@@ -60,7 +63,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -116,6 +118,7 @@ import com.geist.commandcenter.data.HomePhotoBannerEngine
 import com.geist.commandcenter.data.HomeScenicSlot
 import com.geist.commandcenter.data.KeyedPhotoMapCodec
 import com.geist.commandcenter.data.KiaComplianceConfig
+import com.geist.commandcenter.data.MultiPhotoGalleryCodec
 import com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine
 import com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine
 import com.geist.commandcenter.data.PlayStationGameEntry
@@ -127,13 +130,16 @@ import com.geist.commandcenter.data.ShiftEntity
 import com.geist.commandcenter.data.TimeClockMath
 import com.geist.commandcenter.data.TimeEntryEntity
 import com.geist.commandcenter.data.Wave10JsonCodec
+import com.geist.commandcenter.data.Wave17PhotoKeys
 import com.geist.commandcenter.ui.BookingResult
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.SegmentedPillRow
+import com.geist.commandcenter.ui.components.createCameraCaptureTempUri
 import com.geist.commandcenter.ui.components.encodeGalleryUriToDataUri
 import com.geist.commandcenter.ui.components.rememberDecodedPhotoBitmap
+import com.geist.commandcenter.ui.components.shareTextAndPhotosToPixelJournalOrDreambeans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -350,15 +356,15 @@ fun CleanMaterialHomeScreen(
                                     .fillMaxSize()
                                     .background(
                                         Brush.verticalGradient(
-                                            0.0f to Color.Black.copy(alpha = 0.08f),
-                                            0.5f to Color.Black.copy(alpha = 0.22f),
-                                            1.0f to Color.Black.copy(alpha = 0.62f),
+                                            0.0f to Color.Black.copy(alpha = 0.14f),
+                                            0.45f to Color.Black.copy(alpha = 0.36f),
+                                            1.0f to Color.Black.copy(alpha = 0.78f),
                                         )
                                     ),
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.36f),
+                                color = Color.Black.copy(alpha = 0.62f),
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(12.dp)
@@ -401,7 +407,7 @@ fun CleanMaterialHomeScreen(
                                         "${scenicSlot.caption} · Birdsboro, PA"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.88f),
+                                    color = Color.White,
                                 )
                             }
                         }
@@ -1147,6 +1153,9 @@ fun CleanMaterialWorkScreen(
                             }
                         }
 
+                        val shiftPhotos = KeyedPhotoMapCodec.parseMap(
+                            state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHIFT_PHOTOS]
+                        )
                         val pastEntries = state.timeEntries.sortedWith(
                             compareByDescending<TimeEntryEntity> { it.dateIso }.thenByDescending { it.clockInTime }
                         )
@@ -1161,6 +1170,7 @@ fun CleanMaterialWorkScreen(
                                 val sec = TimeClockMath.netWorkedSeconds(entry, nowMs)
                                 val hrs = TimeClockMath.decimalHours(sec)
                                 val pay = hrs * hourlyRate
+                                val hasPhoto = shiftPhotos.containsKey(entry.id)
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1175,10 +1185,23 @@ fun CleanMaterialWorkScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${entry.dateIso} · $cName",
-                                                style = MaterialTheme.typography.titleSmall,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = "${entry.dateIso} · $cName",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                if (hasPhoto) {
+                                                    Icon(
+                                                        Icons.Default.PhotoCamera,
+                                                        contentDescription = "Photo attached",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                }
+                                            }
                                             val outLabel = if (entry.isActive) "Active" else CommuteMath.formatTime12h(entry.clockOutTime)
                                             Text(
                                                 text = "${CommuteMath.formatTime12h(entry.clockInTime)} – $outLabel · ${entry.breakMinutes}m break",
@@ -1389,13 +1412,18 @@ fun CleanMaterialWorkScreen(
     }
 
     if (showNewTimeEntrySheet || editingTimeEntry != null) {
+        val currentPhotosMap = remember(state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHIFT_PHOTOS]) {
+            KeyedPhotoMapCodec.parseMap(state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHIFT_PHOTOS])
+        }
         CleanTimeEntryEditorSheet(
             existing = editingTimeEntry,
+            existingPhotoUri = editingTimeEntry?.id?.let { currentPhotosMap[it] }.orEmpty(),
             clinics = state.clinics,
             defaultDateIso = todayIso,
-            onSave = { id, dateIso, clinicId, inTime, outTime, breakMin, notes ->
+            onSave = { id, dateIso, clinicId, inTime, outTime, breakMin, notes, photoDataUri ->
+                val resolvedId = id ?: java.util.UUID.randomUUID().toString()
                 viewModel.saveManualTimeEntry(
-                    existingId = id,
+                    existingId = resolvedId,
                     dateIso = dateIso,
                     clinicId = clinicId,
                     clockInTime = inTime,
@@ -1403,11 +1431,22 @@ fun CleanMaterialWorkScreen(
                     breakMinutes = breakMin,
                     notes = notes,
                 )
+                val nextShiftPhotos = KeyedPhotoMapCodec.setPhoto(
+                    rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHIFT_PHOTOS],
+                    key = resolvedId,
+                    dataUri = photoDataUri,
+                )
+                viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_SHIFT_PHOTOS, nextShiftPhotos)
                 editingTimeEntry = null
                 showNewTimeEntrySheet = false
             },
             onDelete = { id ->
                 viewModel.deleteTimeEntry(id)
+                val nextShiftPhotos = KeyedPhotoMapCodec.removePhoto(
+                    rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHIFT_PHOTOS],
+                    key = id,
+                )
+                viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_SHIFT_PHOTOS, nextShiftPhotos)
                 editingTimeEntry = null
                 showNewTimeEntrySheet = false
             },
@@ -1475,6 +1514,7 @@ fun CleanMaterialScoutingScreen(
     initialSection: String = "kids",
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isYouthOrCoCaptain = activeProfile != FamilyProfile.YOU
     var section by remember(initialSection, isYouthOrCoCaptain) {
         mutableStateOf(
@@ -1488,6 +1528,9 @@ fun CleanMaterialScoutingScreen(
         CounselorScoutCompletionTracker.parseCompletedDates(
             state.settings[CounselorScoutCompletionTracker.SETTINGS_KEY]
         )
+    }
+    val blueCardPhotos = remember(state.settings[Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS]) {
+        KeyedPhotoMapCodec.parseMap(state.settings[Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS])
     }
 
     var showAddScoutDialog by remember { mutableStateOf(false) }
@@ -1576,6 +1619,7 @@ fun CleanMaterialScoutingScreen(
                         items(realScouts, key = { it.id }) { sp ->
                             val badgeName = badgeMap[sp.badgeId]?.name ?: sp.badgeId
                             val compDate = completedDates[sp.id].orEmpty()
+                            val hasBlueCard = blueCardPhotos.containsKey(Wave17PhotoKeys.counselorBlueCardKey(sp.id))
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1590,12 +1634,26 @@ fun CleanMaterialScoutingScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${sp.scoutName} · $badgeName", style = MaterialTheme.typography.titleSmall)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text("${sp.scoutName} · $badgeName", style = MaterialTheme.typography.titleSmall)
+                                            if (hasBlueCard) {
+                                                Icon(
+                                                    Icons.Default.PhotoCamera,
+                                                    contentDescription = "Signed Blue Card attached",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        }
                                         Text(
                                             text = buildString {
                                                 if (sp.troop.isNotBlank()) append("${sp.troop} · ")
                                                 append(sp.status)
                                                 if (compDate.isNotBlank()) append(" · Completed $compDate")
+                                                if (hasBlueCard) append(" · Blue Card saved")
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1603,7 +1661,7 @@ fun CleanMaterialScoutingScreen(
                                     }
                                     Row {
                                         IconButton(onClick = { editingScoutDate = sp }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit completion date")
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit completion date & Blue Card")
                                         }
                                         IconButton(onClick = { viewModel.deleteScoutProgress(sp.id) }) {
                                             Icon(Icons.Default.Delete, contentDescription = "Remove")
@@ -1823,11 +1881,69 @@ fun CleanMaterialScoutingScreen(
         val sp = editingScoutDate!!
         var compDate by remember(sp.id) { mutableStateOf(completedDates[sp.id].orEmpty()) }
         var status by remember(sp.id) { mutableStateOf(sp.status) }
+        val bcKey = remember(sp.id) { Wave17PhotoKeys.counselorBlueCardKey(sp.id) }
+        var bcDraft by remember(bcKey, blueCardPhotos[bcKey]) { mutableStateOf(blueCardPhotos[bcKey].orEmpty()) }
+        val bcBmp = rememberDecodedPhotoBitmap(bcDraft)
+        var pendingBcCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+        val pickBcGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 900)
+                    if (!encoded.isNullOrBlank()) withContext(Dispatchers.Main) { bcDraft = encoded }
+                }
+            }
+        }
+        val snapBcCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+            val target = pendingBcCamUri
+            if (ok && target != null) {
+                scope.launch(Dispatchers.IO) {
+                    val encoded = encodeGalleryUriToDataUri(context, target, maxDimensionPx = 900)
+                    if (!encoded.isNullOrBlank()) withContext(Dispatchers.Main) { bcDraft = encoded }
+                }
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { editingScoutDate = null },
-            title = { Text("Edit ${sp.scoutName}") },
+            title = { Text("${sp.scoutName} · ${badgeMap[sp.badgeId]?.name ?: sp.badgeId}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (bcBmp != null) {
+                        Image(
+                            bitmap = bcBmp,
+                            contentDescription = "Signed 3-Part Blue Card",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(130.dp)
+                                .clip(RoundedCornerShape(14.dp)),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                val temp = createCameraCaptureTempUri(context, "bluecard")
+                                if (temp != null) {
+                                    pendingBcCamUri = temp
+                                    snapBcCamera.launch(temp)
+                                } else {
+                                    pickBcGallery.launch("image/*")
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Snap Blue Card")
+                        }
+                        OutlinedButton(onClick = { pickBcGallery.launch("image/*") }) {
+                            Text(if (bcBmp != null) "Replace" else "Gallery")
+                        }
+                        if (bcBmp != null) {
+                            TextButton(onClick = { bcDraft = "" }) { Text("Clear") }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("In Progress", "Completed").forEach { st ->
                             FilterChip(
@@ -1850,6 +1966,12 @@ fun CleanMaterialScoutingScreen(
                     onClick = {
                         viewModel.updateScoutStatus(sp, status)
                         viewModel.setScoutBadgeCompletedDate(sp, compDate.trim(), markCompletedIfDated = compDate.isNotBlank())
+                        val nextBcJson = KeyedPhotoMapCodec.setPhoto(
+                            rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS],
+                            key = bcKey,
+                            dataUri = bcDraft,
+                        )
+                        viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS, nextBcJson)
                         editingScoutDate = null
                     }
                 ) { Text("Save") }
@@ -1990,6 +2112,7 @@ fun CleanMaterialFamilyScreen(
     onOpenFamilySync: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var section by remember(initialSection) {
         mutableStateOf(if (initialSection in listOf("list", "calendar", "journal")) initialSection else "list")
     }
@@ -2005,6 +2128,52 @@ fun CleanMaterialFamilyScreen(
     }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskLane by remember { mutableStateOf("alyssa") }
+    var newTaskPhotoUri by remember { mutableStateOf("") }
+    val newTaskPhotoBmp = rememberDecodedPhotoBitmap(newTaskPhotoUri)
+
+    val listPhotosMap = remember(state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHARED_LIST_PHOTOS]) {
+        KeyedPhotoMapCodec.parseMap(state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHARED_LIST_PHOTOS])
+    }
+    var attachTargetItemId by remember { mutableStateOf<String?>(null) }
+    var previewListPhotoItem by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingListCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    fun saveListItemPhoto(targetId: String?, encodedUri: String) {
+        if (targetId == null) {
+            newTaskPhotoUri = encodedUri
+        } else {
+            val next = KeyedPhotoMapCodec.setPhoto(
+                rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_SHARED_LIST_PHOTOS],
+                key = targetId,
+                dataUri = encodedUri,
+            )
+            viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_SHARED_LIST_PHOTOS, next)
+        }
+    }
+
+    val pickListPhotoGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val targetId = attachTargetItemId
+            scope.launch(Dispatchers.IO) {
+                val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 800)
+                if (!encoded.isNullOrBlank()) {
+                    withContext(Dispatchers.Main) { saveListItemPhoto(targetId, encoded) }
+                }
+            }
+        }
+    }
+    val snapListPhotoCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val camUri = pendingListCamUri
+        if (ok && camUri != null) {
+            val targetId = attachTargetItemId
+            scope.launch(Dispatchers.IO) {
+                val encoded = encodeGalleryUriToDataUri(context, camUri, maxDimensionPx = 800)
+                if (!encoded.isNullOrBlank()) {
+                    withContext(Dispatchers.Main) { saveListItemPhoto(targetId, encoded) }
+                }
+            }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -2080,22 +2249,65 @@ fun CleanMaterialFamilyScreen(
                                         label = "Add item for ${lanes.firstOrNull { it.first == newTaskLane }?.second ?: "Family"}",
                                         modifier = Modifier.weight(1f),
                                     )
+                                    IconButton(
+                                        onClick = {
+                                            attachTargetItemId = null
+                                            val temp = createCameraCaptureTempUri(context, "shared_item")
+                                            if (temp != null) {
+                                                pendingListCamUri = temp
+                                                snapListPhotoCamera.launch(temp)
+                                            } else {
+                                                pickListPhotoGallery.launch("image/*")
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PhotoCamera,
+                                            contentDescription = "Snap item photo",
+                                            tint = if (newTaskPhotoUri.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                     Button(
                                         onClick = {
                                             if (newTaskTitle.isNotBlank()) {
+                                                val newId = java.util.UUID.randomUUID().toString()
                                                 viewModel.addFamilyItem(
                                                     lane = newTaskLane,
                                                     title = newTaskTitle.trim(),
                                                     subtag = "",
                                                     dueDateIso = "",
                                                     notes = "",
+                                                    customId = newId,
                                                 )
+                                                if (newTaskPhotoUri.isNotBlank()) {
+                                                    saveListItemPhoto(newId, newTaskPhotoUri)
+                                                    newTaskPhotoUri = ""
+                                                }
                                                 newTaskTitle = ""
                                             }
                                         },
                                         modifier = Modifier.height(52.dp),
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = "Add")
+                                    }
+                                }
+                                if (newTaskPhotoBmp != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Image(
+                                            bitmap = newTaskPhotoBmp,
+                                            contentDescription = "Attached item photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),
+                                        )
+                                        Text(
+                                            "Photo ready to attach",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(onClick = { newTaskPhotoUri = "" }) { Text("Clear") }
                                     }
                                 }
                                 Row(
@@ -2124,6 +2336,8 @@ fun CleanMaterialFamilyScreen(
                         }
                     } else {
                         items(visibleItems, key = { it.id }) { item ->
+                            val itemPhotoUri = listPhotosMap[item.id]
+                            val itemPhotoBmp = rememberDecodedPhotoBitmap(itemPhotoUri)
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2137,6 +2351,18 @@ fun CleanMaterialFamilyScreen(
                                         checked = item.completed,
                                         onCheckedChange = { viewModel.toggleFamilyItem(item) },
                                     )
+                                    if (itemPhotoBmp != null && !itemPhotoUri.isNullOrBlank()) {
+                                        Image(
+                                            bitmap = itemPhotoBmp,
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { previewListPhotoItem = item.id to item.title },
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = item.title,
@@ -2153,7 +2379,27 @@ fun CleanMaterialFamilyScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    IconButton(onClick = { viewModel.deleteFamilyItem(item.id) }) {
+                                    IconButton(
+                                        onClick = {
+                                            attachTargetItemId = item.id
+                                            pickListPhotoGallery.launch("image/*")
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PhotoCamera,
+                                            contentDescription = "Attach or replace photo",
+                                            tint = if (itemPhotoBmp != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.deleteFamilyItem(item.id)
+                                            if (itemPhotoUri != null) {
+                                                saveListItemPhoto(item.id, "")
+                                            }
+                                        }
+                                    ) {
                                         Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
@@ -2184,6 +2430,43 @@ fun CleanMaterialFamilyScreen(
                             existing?.prompt2?.takeIf { it.isNotBlank() },
                         ).joinToString("\n\n")
                     )
+                }
+
+                val journalPhotosRaw = state.settings[Wave17PhotoKeys.SETTINGS_KEY_JOURNAL_PHOTOS]
+                val journalPhotosMap = remember(journalPhotosRaw) {
+                    MultiPhotoGalleryCodec.parseGalleryMap(journalPhotosRaw)
+                }
+                val activeJournalPhotoKey = remember(todayIso, mode) {
+                    Wave17PhotoKeys.journalEntryKey(todayIso, mode)
+                }
+                val attachedJournalPhotos = journalPhotosMap[activeJournalPhotoKey].orEmpty()
+                var pendingJournalCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+                fun appendJournalPhoto(encoded: String) {
+                    val nextJson = MultiPhotoGalleryCodec.addPhoto(
+                        rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_JOURNAL_PHOTOS],
+                        key = activeJournalPhotoKey,
+                        dataUri = encoded,
+                    )
+                    viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_JOURNAL_PHOTOS, nextJson)
+                }
+
+                val pickJournalGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                    if (uri != null) {
+                        scope.launch(Dispatchers.IO) {
+                            val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 960)
+                            if (!encoded.isNullOrBlank()) withContext(Dispatchers.Main) { appendJournalPhoto(encoded) }
+                        }
+                    }
+                }
+                val snapJournalCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+                    val camUri = pendingJournalCamUri
+                    if (ok && camUri != null) {
+                        scope.launch(Dispatchers.IO) {
+                            val encoded = encodeGalleryUriToDataUri(context, camUri, maxDimensionPx = 960)
+                            if (!encoded.isNullOrBlank()) withContext(Dispatchers.Main) { appendJournalPhoto(encoded) }
+                        }
+                    }
                 }
 
                 LazyColumn(
@@ -2230,6 +2513,87 @@ fun CleanMaterialFamilyScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
 
+                                // Wave 17: 1–3 Photo Memories Strip (Camera Snap + Gallery Pick)
+                                if (attachedJournalPhotos.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        attachedJournalPhotos.forEachIndexed { idx, uri ->
+                                            val bmp = rememberDecodedPhotoBitmap(uri)
+                                            if (bmp != null) {
+                                                Box(modifier = Modifier.size(96.dp)) {
+                                                    Image(
+                                                        bitmap = bmp,
+                                                        contentDescription = "Journal memory ${idx + 1}",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .clip(RoundedCornerShape(14.dp)),
+                                                    )
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = Color.Black.copy(alpha = 0.65f),
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(4.dp)
+                                                            .size(24.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                val nextJson = MultiPhotoGalleryCodec.removePhotoAt(
+                                                                    rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_JOURNAL_PHOTOS],
+                                                                    key = activeJournalPhotoKey,
+                                                                    index = idx,
+                                                                )
+                                                                viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_JOURNAL_PHOTOS, nextJson)
+                                                            },
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                Icons.Default.Close,
+                                                                contentDescription = "Remove photo",
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(14.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (attachedJournalPhotos.size < MultiPhotoGalleryCodec.MAX_PHOTOS_PER_ENTRY) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val temp = createCameraCaptureTempUri(context, "journal")
+                                                if (temp != null) {
+                                                    pendingJournalCamUri = temp
+                                                    snapJournalCamera.launch(temp)
+                                                } else {
+                                                    pickJournalGallery.launch("image/*")
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Snap Photo")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { pickJournalGallery.launch("image/*") },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Gallery (${attachedJournalPhotos.size}/3)")
+                                        }
+                                    }
+                                }
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2264,12 +2628,12 @@ fun CleanMaterialFamilyScreen(
                                                 p4 = "",
                                                 p5 = "",
                                             )
-                                            val send = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_SUBJECT, subj)
-                                                putExtra(Intent.EXTRA_TEXT, body)
-                                            }
-                                            context.startActivity(Intent.createChooser(send, "Share to Pixel Journal or Dreambeans"))
+                                            shareTextAndPhotosToPixelJournalOrDreambeans(
+                                                context = context,
+                                                subject = subj,
+                                                body = body,
+                                                photoDataUris = attachedJournalPhotos,
+                                            )
                                         },
                                         modifier = Modifier.weight(1f),
                                     ) {
@@ -2291,6 +2655,8 @@ fun CleanMaterialFamilyScreen(
                             val text = listOf(je.prompt1, je.prompt2, je.prompt3, je.prompt4, je.prompt5)
                                 .filter { it.isNotBlank() }
                                 .joinToString(" · ")
+                            val entryPhotos = journalPhotosMap[Wave17PhotoKeys.journalEntryKey(je.entryDateIso, je.mode)].orEmpty()
+                            val firstThumb = rememberDecodedPhotoBitmap(entryPhotos.firstOrNull())
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2301,9 +2667,23 @@ fun CleanMaterialFamilyScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    if (firstThumb != null) {
+                                        Image(
+                                            bitmap = firstThumb,
+                                            contentDescription = "Journal photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(12.dp)),
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            "${je.entryDateIso} · ${je.mode.replaceFirstChar { it.uppercase() }}",
+                                            buildString {
+                                                append("${je.entryDateIso} · ${je.mode.replaceFirstChar { it.uppercase() }}")
+                                                if (entryPhotos.isNotEmpty()) append(" · ${entryPhotos.size} 📷")
+                                            },
                                             style = MaterialTheme.typography.titleSmall,
                                         )
                                         Text(
@@ -2324,6 +2704,41 @@ fun CleanMaterialFamilyScreen(
                 }
             }
         }
+    }
+
+    previewListPhotoItem?.let { (itemId, itemTitle) ->
+        val fullUri = listPhotosMap[itemId]
+        val fullBmp = rememberDecodedPhotoBitmap(fullUri)
+        AlertDialog(
+            onDismissRequest = { previewListPhotoItem = null },
+            title = { Text(itemTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (fullBmp != null) {
+                        Image(
+                            bitmap = fullBmp,
+                            contentDescription = itemTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { previewListPhotoItem = null }) { Text("Done") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        saveListItemPhoto(itemId, "")
+                        previewListPhotoItem = null
+                    }
+                ) { Text("Remove Photo", color = MaterialTheme.colorScheme.error) }
+            },
+        )
     }
 }
 
@@ -2490,8 +2905,8 @@ private fun CleanKiaGarageSection(
                                     .fillMaxSize()
                                     .background(
                                         Brush.verticalGradient(
-                                            0.0f to Color.Black.copy(alpha = 0.06f),
-                                            1.0f to Color.Black.copy(alpha = 0.45f),
+                                            0.0f to Color.Black.copy(alpha = 0.14f),
+                                            1.0f to Color.Black.copy(alpha = 0.68f),
                                         )
                                     ),
                             )
@@ -2504,7 +2919,7 @@ private fun CleanKiaGarageSection(
                                 if (customVehicleBitmap != null) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.42f),
+                                        color = Color.Black.copy(alpha = 0.62f),
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .clickable {
@@ -2525,7 +2940,7 @@ private fun CleanKiaGarageSection(
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.42f),
+                                    color = Color.Black.copy(alpha = 0.62f),
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .clickable { pickVehiclePhotoLauncher.launch("image/*") },
@@ -2889,7 +3304,7 @@ private fun CleanPlayStationSection(
                         }
                     ) {
                         Icon(
-                            imageVector = if (isPosterGrid) Icons.Default.ViewList else Icons.Default.GridView,
+                            imageVector = if (isPosterGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
                             contentDescription = if (isPosterGrid) "Switch to list view" else "Switch to poster grid",
                             tint = MaterialTheme.colorScheme.primary,
                         )
@@ -2903,8 +3318,12 @@ private fun CleanPlayStationSection(
             }
         }
 
+        val psPhotoModeMap = MultiPhotoGalleryCodec.parseGalleryMap(
+            state.settings[Wave17PhotoKeys.SETTINGS_KEY_PS5_PHOTO_MODE]
+        )
+
         if (isPosterGrid) {
-            // Wave 16: Clean 2-Column Visual Cover-Art Poster Grid
+            // Wave 16–17: Clean 2-Column Visual Cover-Art Poster Grid
             val pairs = filteredGames.chunked(2)
             items(pairs, key = { row -> row.joinToString("-") { it.id } }) { rowGames ->
                 Row(
@@ -2914,7 +3333,8 @@ private fun CleanPlayStationSection(
                     rowGames.forEach { game ->
                         CleanPs5PosterTile(
                             game = game,
-                            customCoverUri = customCovers[game.id],
+                            customCoverUri = customCovers[game.id] ?: psPhotoModeMap[game.id]?.firstOrNull(),
+                            photoModeCount = psPhotoModeMap[game.id]?.size ?: 0,
                             modifier = Modifier.weight(1f),
                             onOpenDetail = { editingGame = game },
                             onCycleStatus = {
@@ -2930,6 +3350,7 @@ private fun CleanPlayStationSection(
             }
         } else {
             items(filteredGames, key = { it.id }) { game ->
+                val shotsCount = psPhotoModeMap[game.id]?.size ?: 0
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2945,7 +3366,11 @@ private fun CleanPlayStationSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (game.platinumEarned) "${game.title} 🏆" else game.title,
+                                text = buildString {
+                                    append(game.title)
+                                    if (game.platinumEarned) append(" 🏆")
+                                    if (shotsCount > 0) append(" · $shotsCount 📷")
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             if (game.currentObjectiveNote.isNotBlank() || game.modeOrStatBadge.isNotBlank()) {
@@ -2979,7 +3404,7 @@ private fun CleanPlayStationSection(
                                 color = if (game.playStatus == "Now Playing") {
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.onSurface
                                 },
                             )
                         }
@@ -3027,11 +3452,16 @@ private fun CleanPlayStationSection(
 
     if (editingGame != null) {
         val g = editingGame!!
+        val existingShots = remember(g.id, state.settings[Wave17PhotoKeys.SETTINGS_KEY_PS5_PHOTO_MODE]) {
+            MultiPhotoGalleryCodec.photosForKey(state.settings[Wave17PhotoKeys.SETTINGS_KEY_PS5_PHOTO_MODE], g.id)
+        }
         var status by remember(g.id) { mutableStateOf(g.playStatus) }
         var note by remember(g.id) { mutableStateOf(g.currentObjectiveNote) }
         var plat by remember(g.id) { mutableStateOf(g.platinumEarned) }
         var coverDraft by remember(g.id, customCovers[g.id]) { mutableStateOf(customCovers[g.id].orEmpty()) }
+        var photoModeShotsDraft by remember(g.id, existingShots) { mutableStateOf(existingShots) }
         val coverBmp = rememberDecodedPhotoBitmap(coverDraft)
+
         val pickCoverLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.GetContent(),
         ) { uri ->
@@ -3040,6 +3470,20 @@ private fun CleanPlayStationSection(
                     val encoded = encodeGalleryUriToDataUri(context, uri)
                     if (!encoded.isNullOrBlank()) {
                         withContext(Dispatchers.Main) { coverDraft = encoded }
+                    }
+                }
+            }
+        }
+        val pickPhotoModeLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 960)
+                    if (!encoded.isNullOrBlank()) {
+                        withContext(Dispatchers.Main) {
+                            photoModeShotsDraft = (photoModeShotsDraft + encoded).distinct().takeLast(3)
+                        }
                     }
                 }
             }
@@ -3056,7 +3500,7 @@ private fun CleanPlayStationSection(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(132.dp)
+                                .height(124.dp)
                                 .clip(RoundedCornerShape(16.dp)),
                         )
                     }
@@ -3067,12 +3511,73 @@ private fun CleanPlayStationSection(
                         ) {
                             Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (coverBmp != null) "Change Cover" else "Add Cover / Screenshot")
+                            Text(if (coverBmp != null) "Change Cover" else "Custom Cover")
                         }
                         if (coverBmp != null) {
                             TextButton(onClick = { coverDraft = "" }) { Text("Reset") }
                         }
                     }
+
+                    // Wave 17: Favorite PS5 Photo-Mode Screenshots (1–3 shots)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "PS5 Photo-Mode Shots (${photoModeShotsDraft.size}/3)",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        if (photoModeShotsDraft.size < 3) {
+                            TextButton(onClick = { pickPhotoModeLauncher.launch("image/*") }) {
+                                Text("+ Add Screenshot")
+                            }
+                        }
+                    }
+                    if (photoModeShotsDraft.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            photoModeShotsDraft.forEachIndexed { idx, shotUri ->
+                                val shotBmp = rememberDecodedPhotoBitmap(shotUri)
+                                if (shotBmp != null) {
+                                    Box(modifier = Modifier.width(126.dp).height(76.dp)) {
+                                        Image(
+                                            bitmap = shotBmp,
+                                            contentDescription = "PS5 Photo Mode ${idx + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(12.dp)),
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.Black.copy(alpha = 0.65f),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    photoModeShotsDraft = photoModeShotsDraft.filterIndexed { i, _ -> i != idx }
+                                                },
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = "Remove screenshot",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -3113,6 +3618,12 @@ private fun CleanPlayStationSection(
                             dataUri = coverDraft,
                         )
                         viewModel.saveSetting(KeyedPhotoMapCodec.SETTINGS_KEY_PS5_COVERS, nextCovers)
+                        val nextShots = MultiPhotoGalleryCodec.setPhotos(
+                            rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_PS5_PHOTO_MODE],
+                            key = g.id,
+                            photos = photoModeShotsDraft,
+                        )
+                        viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_PS5_PHOTO_MODE, nextShots)
                         editingGame = null
                     }
                 ) { Text("Save") }
@@ -3161,6 +3672,7 @@ private fun CleanPlayStationSection(
 private fun CleanPs5PosterTile(
     game: PlayStationGameEntry,
     customCoverUri: String?,
+    photoModeCount: Int = 0,
     modifier: Modifier = Modifier,
     onOpenDetail: () -> Unit,
     onCycleStatus: () -> Unit,
@@ -3198,8 +3710,9 @@ private fun CleanPs5PosterTile(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    1.0f to Color.Black.copy(alpha = 0.55f),
+                                    0.0f to Color.Black.copy(alpha = 0.18f),
+                                    0.5f to Color.Black.copy(alpha = 0.38f),
+                                    1.0f to Color.Black.copy(alpha = 0.80f),
                                 )
                             ),
                     )
@@ -3208,34 +3721,47 @@ private fun CleanPs5PosterTile(
                         text = palette.monogram,
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color(palette.accentHex).copy(alpha = 0.25f),
+                        color = Color(palette.accentHex).copy(alpha = 0.28f),
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(bottom = 8.dp),
                     )
                 }
 
-                Text(
-                    text = palette.shortBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.86f),
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp),
-                )
+                ) {
+                    Text(
+                        text = palette.shortBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
 
-                if (game.platinumEarned || game.playStatus.contains("Platinum")) {
+                if (game.platinumEarned || game.playStatus.contains("Platinum") || photoModeCount > 0) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.45f),
+                        color = Color.Black.copy(alpha = 0.58f),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(10.dp),
                     ) {
                         Text(
-                            text = "🏆",
+                            text = buildString {
+                                if (game.platinumEarned || game.playStatus.contains("Platinum")) append("🏆")
+                                if (photoModeCount > 0) {
+                                    if (isNotEmpty()) append(" ")
+                                    append("📷$photoModeCount")
+                                }
+                            },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
                         )
                     }
                 }
@@ -3278,7 +3804,7 @@ private fun CleanPs5PosterTile(
                         color = if (game.playStatus == "Now Playing") {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.onSurface
                         },
                         maxLines = 1,
                     )
@@ -3666,19 +4192,43 @@ private fun CleanBedtimePreviewSheet(
 @Composable
 private fun CleanTimeEntryEditorSheet(
     existing: TimeEntryEntity?,
+    existingPhotoUri: String = "",
     clinics: List<ClinicEntity>,
     defaultDateIso: String,
-    onSave: (String?, String, String, String, String, Int, String) -> Unit,
+    onSave: (String?, String, String, String, String, Int, String, String) -> Unit,
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var dateIso by remember(existing?.id) { mutableStateOf(existing?.dateIso ?: defaultDateIso) }
     var clinicId by remember(existing?.id) { mutableStateOf(existing?.clinicId ?: "exeter") }
     var inTime by remember(existing?.id) { mutableStateOf(existing?.clockInTime?.ifBlank { "08:00" } ?: "08:00") }
     var outTime by remember(existing?.id) { mutableStateOf(existing?.clockOutTime?.ifBlank { "17:00" } ?: "17:00") }
     var breakText by remember(existing?.id) { mutableStateOf((existing?.breakMinutes ?: 30).toString()) }
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes ?: "") }
+    var photoDraft by remember(existing?.id, existingPhotoUri) { mutableStateOf(existingPhotoUri) }
+    val photoBmp = rememberDecodedPhotoBitmap(photoDraft)
+    var pendingShiftCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var showPicker by remember { mutableStateOf(false) }
+
+    val pickShiftGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 880)
+                if (!encoded.isNullOrBlank()) withContext(Dispatchers.Main) { photoDraft = encoded }
+            }
+        }
+    }
+    val snapShiftCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val target = pendingShiftCamUri
+        if (ok && target != null) {
+            scope.launch(Dispatchers.IO) {
+                val encoded = encodeGalleryUriToDataUri(context, target, maxDimensionPx = 880)
+                if (!encoded.isNullOrBlank()) withContext(Dispatchers.Main) { photoDraft = encoded }
+            }
+        }
+    }
 
     val cName = if (clinicId == "admin") "Admin / Training"
     else clinics.firstOrNull { it.id == clinicId }?.name ?: clinicId
@@ -3698,6 +4248,43 @@ private fun CleanTimeEntryEditorSheet(
                 }
                 ModernTextField(value = breakText, onValueChange = { breakText = it }, label = "Break Minutes")
                 ModernTextField(value = notes, onValueChange = { notes = it }, label = "Notes (optional)")
+
+                if (photoBmp != null) {
+                    Image(
+                        bitmap = photoBmp,
+                        contentDescription = "Shift photo attachment",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(118.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val temp = createCameraCaptureTempUri(context, "shift_stub")
+                            if (temp != null) {
+                                pendingShiftCamUri = temp
+                                snapShiftCamera.launch(temp)
+                            } else {
+                                pickShiftGallery.launch("image/*")
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Snap Schedule / Stub")
+                    }
+                    OutlinedButton(onClick = { pickShiftGallery.launch("image/*") }) {
+                        Text(if (photoBmp != null) "Replace" else "Gallery")
+                    }
+                    if (photoBmp != null) {
+                        TextButton(onClick = { photoDraft = "" }) { Text("Clear") }
+                    }
+                }
+
                 if (existing != null) {
                     TextButton(
                         onClick = { onDelete(existing.id) },
@@ -3719,6 +4306,7 @@ private fun CleanTimeEntryEditorSheet(
                         outTime.trim(),
                         breakText.toIntOrNull() ?: 0,
                         notes.trim(),
+                        photoDraft,
                     )
                 }
             ) { Text("Save") }

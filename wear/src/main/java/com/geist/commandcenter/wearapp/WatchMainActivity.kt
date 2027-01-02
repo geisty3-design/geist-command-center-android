@@ -108,8 +108,8 @@ private val WatchGold = Color(0xFFA8C7FA)
 private val WatchGoldSoft = Color(0xFFD3E3FD)
 private val WatchEmerald = Color(0xFF34D399)
 private val WatchInkDark = Color(0xFF062E6F)
-private val WatchTextPrimary = Color(0xFFF1F5F9)
-private val WatchTextMuted = Color(0xFF94A3B8)
+private val WatchTextPrimary = Color(0xFFFFFFFF)
+private val WatchTextMuted = Color(0xFFCBD5E1)
 private val WatchCoral = Color(0xFFF87171)
 
 private val WatchColorScheme = darkColorScheme(
@@ -148,7 +148,11 @@ class WatchMainActivity : ComponentActivity() {
 
         setContent {
             val watchColors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                androidx.compose.material3.dynamicDarkColorScheme(applicationContext)
+                androidx.compose.material3.dynamicDarkColorScheme(applicationContext).copy(
+                    onBackground = WatchTextPrimary,
+                    onSurface = WatchTextPrimary,
+                    onSurfaceVariant = WatchTextMuted,
+                )
             } else {
                 WatchColorScheme
             }
@@ -213,7 +217,7 @@ fun GeistPixelWatchApp(
         ) {
             WatchCard(bgColor = WatchForestElevated) {
                 Text(
-                    text = "Geist Watch Companion (v9.1.0)",
+                    text = "Geist Watch Companion (v9.2.0)",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = WatchGold,

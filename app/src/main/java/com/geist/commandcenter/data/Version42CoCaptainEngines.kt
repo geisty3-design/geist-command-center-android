@@ -112,6 +112,9 @@ object CoCaptainTwoWaySyncEngine {
         "v91HomeCustomPhotoDataUri",
         "v91YouthRankPhotosJson",
         "v91VehiclePhotosJson",
+        "v92BlueCardPhotosJson",
+        "v92SharedListPhotosJson",
+        "v92Ps5PhotoModeGalleryJson",
     )
 
     // Strictly blocked private keys — enforced even if a malformed payload arrives

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.filled.PhotoCamera
 import com.geist.commandcenter.data.KeyedPhotoMapCodec
+import com.geist.commandcenter.data.Wave17PhotoKeys
+import com.geist.commandcenter.ui.components.createCameraCaptureTempUri
 import com.geist.commandcenter.ui.components.encodeGalleryUriToDataUri
 import com.geist.commandcenter.ui.components.rememberDecodedPhotoBitmap
 import androidx.compose.foundation.layout.Row
@@ -43,6 +45,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -88,8 +91,6 @@ import com.geist.commandcenter.ui.components.SegmentedPillRow
 import com.geist.commandcenter.ui.components.StatusCapsule
 import com.geist.commandcenter.ui.components.TonalListTile
 import com.geist.commandcenter.ui.theme.Forest800
-import com.geist.commandcenter.ui.theme.Gold400
-import com.geist.commandcenter.ui.theme.Gold500
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,7 +98,7 @@ import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 
-private val SbEmerald = Color(0xFF2EA87E)
+private val SbEmerald = Color(0xFF047857) // High-contrast accessible Emerald-700 (pairs with pure Color.White)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -131,6 +132,8 @@ fun ScoutbookPlusYouthBinderCard(
 
     val rawRankPhotos = state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_RANK_PHOTOS]
     val rankPhotos = remember(rawRankPhotos) { KeyedPhotoMapCodec.parseMap(rawRankPhotos) }
+    val rawBlueCardPhotos = state.settings[Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS]
+    val blueCardPhotos = remember(rawBlueCardPhotos) { KeyedPhotoMapCodec.parseMap(rawBlueCardPhotos) }
 
     // Dialog states
     var editingRankSpec by remember { mutableStateOf<ScoutbookPlusYouthEngine.RankCatalogSpec?>(null) }
@@ -264,7 +267,7 @@ fun ScoutbookPlusYouthBinderCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
-                    color = SbEmerald,
+                    color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
                     text = "${audit.eagleRequiredSlotsFilled}/14 Eagle · ${audit.electiveSlotsFilled} Elec",
@@ -306,7 +309,7 @@ fun ScoutbookPlusYouthBinderCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Gold500,
+                    color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
                     text = "${audit.activePositionLabel.take(18)} · ${audit.totalConservationHours}h conserv.",
@@ -386,7 +389,7 @@ fun ScoutbookPlusYouthBinderCard(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = SbEmerald,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                                 Row(
@@ -403,7 +406,7 @@ fun ScoutbookPlusYouthBinderCard(
                                         onClick = {
                                             saveProfile(ScoutbookPlusYouthEngine.adjustOverallMetricDelta(profile, metricKey, plusStep1))
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Forest800),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
                                     ) { Text(plusLabel1, fontWeight = FontWeight.Bold) }
                                     if (plusStep2 != null && plusLabel2 != null) {
                                         OutlinedButton(
@@ -426,7 +429,6 @@ fun ScoutbookPlusYouthBinderCard(
                                                     exactDraft = ""
                                                 }
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Color(0xFF14221B)),
                                         ) { Text("Set", fontWeight = FontWeight.ExtraBold) }
                                     }
                                 }
@@ -517,7 +519,8 @@ fun ScoutbookPlusYouthBinderCard(
         if (audit.needsAwardingAtNextCoh.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Gold500.copy(alpha = 0.20f),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -624,7 +627,7 @@ fun ScoutbookPlusYouthBinderCard(
                                     Text(
                                         text = dateSummary.ifBlank { "Tap to log Earned / Awarded dates" },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (isEarned) SbEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (isEarned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = if (isEarned) FontWeight.SemiBold else FontWeight.Normal,
                                     )
                                 }
@@ -638,15 +641,15 @@ fun ScoutbookPlusYouthBinderCard(
                                     },
                                     containerColor = when (status) {
                                         "AWARDED" -> SbEmerald
-                                        "EARNED" -> Gold500
-                                        "IN_PROGRESS" -> Forest800
+                                        "EARNED" -> Forest800
+                                        "IN_PROGRESS" -> MaterialTheme.colorScheme.primaryContainer
                                         else -> MaterialTheme.colorScheme.surfaceContainerHighest
                                     },
                                     contentColor = when (status) {
-                                        "AWARDED" -> Color(0xFF06281E)
-                                        "EARNED" -> Color(0xFF14221B)
-                                        "IN_PROGRESS" -> Color.White
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        "AWARDED" -> Color.White
+                                        "EARNED" -> Color.White
+                                        "IN_PROGRESS" -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurface
                                     },
                                 )
                             }
@@ -711,6 +714,7 @@ fun ScoutbookPlusYouthBinderCard(
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             myFiltered.forEach { mb ->
+                                val hasBlueCard = blueCardPhotos.containsKey(Wave17PhotoKeys.youthBlueCardKey(activeScoutKey, mb.badgeId))
                                 TonalListTile(onClick = { editingBadge = mb }) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -724,14 +728,21 @@ fun ScoutbookPlusYouthBinderCard(
                                             ) {
                                                 StatusCapsule(
                                                     text = if (mb.isEagleRequired) "Eagle" else "Elective",
-                                                    containerColor = if (mb.isEagleRequired) Gold500 else MaterialTheme.colorScheme.secondaryContainer,
-                                                    contentColor = if (mb.isEagleRequired) Color(0xFF14221B) else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    containerColor = if (mb.isEagleRequired) Forest800 else MaterialTheme.colorScheme.secondaryContainer,
+                                                    contentColor = if (mb.isEagleRequired) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
                                                 )
                                                 Text(
                                                     text = mb.badgeName,
                                                     style = MaterialTheme.typography.titleSmall,
                                                     fontWeight = FontWeight.ExtraBold,
                                                 )
+                                                if (hasBlueCard) {
+                                                    StatusCapsule(
+                                                        text = "Blue Card 📷",
+                                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    )
+                                                }
                                             }
                                             val meta = buildString {
                                                 append(mb.status)
@@ -752,7 +763,7 @@ fun ScoutbookPlusYouthBinderCard(
                                         StatusCapsule(
                                             text = if (mb.completedDateIso.isNotBlank()) "✎ ${mb.completedDateIso}" else "✎ Set Date",
                                             containerColor = Forest800,
-                                            contentColor = Gold400,
+                                            contentColor = Color.White,
                                         )
                                     }
                                 }
@@ -802,7 +813,7 @@ fun ScoutbookPlusYouthBinderCard(
                                         Text(
                                             text = if (cat.isEagleRequired) "Eagle-Required Track" else "Elective Merit Badge",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (cat.isEagleRequired) Gold500 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (cat.isEagleRequired) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
 
@@ -810,7 +821,7 @@ fun ScoutbookPlusYouthBinderCard(
                                         StatusCapsule(
                                             text = if (existing.completedDateIso.isNotBlank()) "✓ ${existing.completedDateIso} · ✎" else "${existing.status} · ✎ Date",
                                             containerColor = SbEmerald,
-                                            contentColor = Color(0xFF06281E),
+                                            contentColor = Color.White,
                                         )
                                     } else {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -875,7 +886,7 @@ fun ScoutbookPlusYouthBinderCard(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(if (showPorForm) "Close" else "Add Position", fontWeight = FontWeight.Bold)
                     }
@@ -984,7 +995,7 @@ fun ScoutbookPlusYouthBinderCard(
                                         ) {
                                             Text(pos.positionTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
                                             if (pos.endDateIso.isBlank()) {
-                                                StatusCapsule(text = "ACTIVE", containerColor = SbEmerald, contentColor = Color(0xFF06281E))
+                                                StatusCapsule(text = "ACTIVE", containerColor = SbEmerald, contentColor = Color.White)
                                             } else if (pos.appliesToRank.isNotBlank()) {
                                                 StatusCapsule(text = pos.appliesToRank)
                                             }
@@ -1050,14 +1061,14 @@ fun ScoutbookPlusYouthBinderCard(
                         Text(
                             text = if (audit.oaEligible15Nights) "OA 15-Night ✓" else "${audit.totalTentNights}/15 OA",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (audit.oaEligible15Nights) SbEmerald else Gold500,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                     LinearProgressIndicator(
                         progress = { campMbPct },
                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-                        color = if (audit.campingMbQualifyingNights >= 20) SbEmerald else Gold500,
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         strokeCap = StrokeCap.Round,
                     )
@@ -1068,7 +1079,7 @@ fun ScoutbookPlusYouthBinderCard(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Forest800, contentColor = Color.White),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(if (showCampForm) "Close Trip Form" else "Log Camping Trip", fontWeight = FontWeight.Bold)
                 }
@@ -1185,7 +1196,11 @@ fun ScoutbookPlusYouthBinderCard(
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(c.tripName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
                                                 if (c.isLongTermSummerCamp) {
-                                                    StatusCapsule(text = "Summer Camp", containerColor = Gold500, contentColor = Color(0xFF14221B))
+                                                    StatusCapsule(
+                                                        text = "Summer Camp",
+                                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    )
                                                 }
                                             }
                                             Text(
@@ -1281,10 +1296,9 @@ fun ScoutbookPlusYouthBinderCard(
                     ) {
                         Text(if (showHikeForm) "Close Hike" else "+ Log Hike (${audit.totalHikingMiles} mi)", fontWeight = FontWeight.Bold)
                     }
-                    Button(
+                    FilledTonalButton(
                         onClick = { showServiceForm = !showServiceForm },
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Color(0xFF14221B)),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(if (showServiceForm) "Close Service" else "+ Service (${audit.totalServiceHours}h)", fontWeight = FontWeight.ExtraBold)
@@ -1413,7 +1427,7 @@ fun ScoutbookPlusYouthBinderCard(
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text("🤝 ${s.projectTitle} — ${s.hours}h", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                             if (s.isConservation) StatusCapsule(text = "Conservation")
-                                            if (s.isEagleProject) StatusCapsule(text = "Eagle Project", containerColor = Gold500, contentColor = Color(0xFF14221B))
+                                            if (s.isEagleProject) StatusCapsule(text = "Eagle Project", containerColor = Forest800, contentColor = Color.White)
                                         }
                                         Text("${s.dateIso}${if (s.organization.isNotBlank()) " · ${s.organization}" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -1758,7 +1772,7 @@ fun ScoutbookPlusYouthBinderCard(
     }
 
     // ========================================================================
-    // DIALOG 2: EDIT MERIT BADGE COMPLETED / AWARDED DATES & COUNSELOR
+    // DIALOG 2: EDIT MERIT BADGE COMPLETED / AWARDED DATES, COUNSELOR & 3-PART BLUE CARD PHOTO
     // ========================================================================
     editingBadge?.let { mb ->
         var statusDraft by remember(mb) { mutableStateOf(mb.status) }
@@ -1766,12 +1780,86 @@ fun ScoutbookPlusYouthBinderCard(
         var awardedDraft by remember(mb) { mutableStateOf(mb.awardedDateIso) }
         var counselorDraft by remember(mb) { mutableStateOf(mb.counselorName) }
         var notesDraft by remember(mb) { mutableStateOf(mb.notes) }
+        val bcKey = remember(activeScoutKey, mb.badgeId) {
+            Wave17PhotoKeys.youthBlueCardKey(activeScoutKey, mb.badgeId)
+        }
+        var blueCardDraft by remember(bcKey, blueCardPhotos[bcKey]) {
+            mutableStateOf(blueCardPhotos[bcKey].orEmpty())
+        }
+        val blueCardBitmap = rememberDecodedPhotoBitmap(blueCardDraft)
+        var pendingBlueCardCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+        val pickBlueCardGallery = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 900)
+                    if (!encoded.isNullOrBlank()) {
+                        withContext(Dispatchers.Main) { blueCardDraft = encoded }
+                    }
+                }
+            }
+        }
+        val snapBlueCardCamera = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.TakePicture(),
+        ) { ok ->
+            val targetUri = pendingBlueCardCamUri
+            if (ok && targetUri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val encoded = encodeGalleryUriToDataUri(context, targetUri, maxDimensionPx = 900)
+                    if (!encoded.isNullOrBlank()) {
+                        withContext(Dispatchers.Main) { blueCardDraft = encoded }
+                    }
+                }
+            }
+        }
 
         AlertDialog(
             onDismissRequest = { editingBadge = null },
             title = { Text("${mb.badgeName} (${if (mb.isEagleRequired) "Eagle" else "Elective"})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (blueCardBitmap != null) {
+                        Image(
+                            bitmap = blueCardBitmap,
+                            contentDescription = "Signed 3-Part Blue Card",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(128.dp)
+                                .clip(RoundedCornerShape(14.dp)),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                val temp = createCameraCaptureTempUri(context, "bluecard")
+                                if (temp != null) {
+                                    pendingBlueCardCamUri = temp
+                                    snapBlueCardCamera.launch(temp)
+                                } else {
+                                    pickBlueCardGallery.launch("image/*")
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Snap Blue Card")
+                        }
+                        OutlinedButton(
+                            onClick = { pickBlueCardGallery.launch("image/*") },
+                            modifier = Modifier.weight(0.85f),
+                        ) {
+                            Text(if (blueCardBitmap != null) "Replace" else "Gallery")
+                        }
+                        if (blueCardBitmap != null) {
+                            TextButton(onClick = { blueCardDraft = "" }) {
+                                Text("Clear")
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("IN_PROGRESS" to "Partial", "COMPLETED" to "Completed", "AWARDED" to "COH Awarded").forEach { (k, lbl) ->
                             FilterChip(selected = statusDraft == k, onClick = { statusDraft = k }, label = { Text(lbl) })
@@ -1840,6 +1928,12 @@ fun ScoutbookPlusYouthBinderCard(
                         } else it
                     }
                     saveProfile(profile.copy(meritBadges = next))
+                    val nextBcJson = KeyedPhotoMapCodec.setPhoto(
+                        rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS],
+                        key = bcKey,
+                        dataUri = blueCardDraft,
+                    )
+                    viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS, nextBcJson)
                     editingBadge = null
                 }) { Text("Save Badge & Date") }
             },
@@ -1848,6 +1942,11 @@ fun ScoutbookPlusYouthBinderCard(
                     TextButton(
                         onClick = {
                             saveProfile(profile.copy(meritBadges = profile.meritBadges.filterNot { it.id == mb.id }))
+                            val nextBcJson = KeyedPhotoMapCodec.removePhoto(
+                                rawJson = state.settings[Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS],
+                                key = bcKey,
+                            )
+                            viewModel.saveSetting(Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS, nextBcJson)
                             editingBadge = null
                         }
                     ) { Text("Remove", color = MaterialTheme.colorScheme.error) }

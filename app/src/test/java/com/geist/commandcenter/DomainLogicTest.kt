@@ -5368,6 +5368,101 @@ class DomainLogicTest {
         val eveningArt = com.geist.commandcenter.data.AndroidAutoDynamicArtworkEngine.resolveCarArtworkSpec(20, isClockedIn = false)
         assertEquals(com.geist.commandcenter.data.CarArtworkGlyph.CRESCENT_MOON, eveningArt.glyph)
     }
+
+    @Test
+    fun version92Wave17MultiPhotoMemoriesBlueCardsAndTwelveSecBriefingWork() {
+        // 1. Multi-photo gallery codec (1..3 photo cap per Journal entry or PS5 game)
+        val journalKey = com.geist.commandcenter.data.Wave17PhotoKeys.journalEntryKey("2027-01-02", "Evening")
+        assertEquals("2027-01-02:evening", journalKey)
+
+        var galleryJson: String? = null
+        galleryJson = com.geist.commandcenter.data.MultiPhotoGalleryCodec.addPhoto(galleryJson, journalKey, "data:image/jpeg;base64,P1==")
+        galleryJson = com.geist.commandcenter.data.MultiPhotoGalleryCodec.addPhoto(galleryJson, journalKey, "data:image/jpeg;base64,P2==")
+        galleryJson = com.geist.commandcenter.data.MultiPhotoGalleryCodec.addPhoto(galleryJson, journalKey, "data:image/jpeg;base64,P3==")
+        galleryJson = com.geist.commandcenter.data.MultiPhotoGalleryCodec.addPhoto(galleryJson, journalKey, "data:image/jpeg;base64,P4==")
+        val stored = com.geist.commandcenter.data.MultiPhotoGalleryCodec.photosForKey(galleryJson, journalKey)
+        assertEquals(3, stored.size)
+        assertEquals("data:image/jpeg;base64,P2==", stored[0])
+        assertEquals("data:image/jpeg;base64,P4==", stored[2])
+
+        val afterRemove = com.geist.commandcenter.data.MultiPhotoGalleryCodec.removePhotoAt(galleryJson, journalKey, 1)
+        val remaining = com.geist.commandcenter.data.MultiPhotoGalleryCodec.photosForKey(afterRemove, journalKey)
+        assertEquals(listOf("data:image/jpeg;base64,P2==", "data:image/jpeg;base64,P4=="), remaining)
+
+        // 2. Blue-Card keys & Family Co-Captain 2-way sync keys
+        assertEquals(
+            "youth:aubree:first-aid",
+            com.geist.commandcenter.data.Wave17PhotoKeys.youthBlueCardKey("Aubree", "First-Aid"),
+        )
+        assertEquals(
+            "counselor:scout-prog-42",
+            com.geist.commandcenter.data.Wave17PhotoKeys.counselorBlueCardKey("scout-prog-42"),
+        )
+        assertTrue(
+            com.geist.commandcenter.data.Wave17PhotoKeys.SETTINGS_KEY_BLUE_CARD_PHOTOS in
+                com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS
+        )
+        assertTrue(
+            com.geist.commandcenter.data.Wave17PhotoKeys.SETTINGS_KEY_SHARED_LIST_PHOTOS in
+                com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS
+        )
+        assertTrue(
+            com.geist.commandcenter.data.Wave17PhotoKeys.SETTINGS_KEY_PS5_PHOTO_MODE in
+                com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS
+        )
+
+        // 3. Crisp ~12-second (<= 35 words) natural Android Auto morning readout
+        val clinics = listOf(
+            com.geist.commandcenter.data.ClinicEntity(
+                id = "annville",
+                name = "Annville",
+                address = "Annville, PA",
+                oneWayMiles = 45.5,
+                estDriveMinutes = 56,
+                routeNote = "US-422 W",
+            )
+        )
+        val shifts = listOf(
+            com.geist.commandcenter.data.ShiftEntity(
+                id = "s-1",
+                dateIso = "2027-01-02",
+                clinicId = "annville",
+                startTime = "08:00",
+                endTime = "16:30",
+                leaveBy = "06:49",
+                bufferMinutes = 15,
+                vehicleId = "kia-2023",
+                roundTripMiles = 91.0,
+                mileageApplied = true,
+                notes = "",
+            )
+        )
+        val events = listOf(
+            com.geist.commandcenter.data.CouncilEventEntity(
+                id = "user-ev-1",
+                title = "Frontier District Roundtable",
+                dateIso = "2027-01-02",
+                time = "19:00",
+                district = "Frontier District",
+                location = "Hawk Mountain Council",
+                roleTag = "Counselor",
+                notes = "",
+            )
+        )
+        val readout = com.geist.commandcenter.data.CrispMorningCarBriefingEngine.buildTwelveSecondReadout(
+            todayIso = "2027-01-02",
+            hour24 = 6,
+            clinics = clinics,
+            shifts = shifts,
+            timeEntries = emptyList(),
+            councilEvents = events,
+        )
+        assertTrue(readout.startsWith("Good morning."))
+        assertTrue(readout.contains("Annville"))
+        assertTrue(readout.contains("Frontier District Roundtable"))
+        val wordCount = readout.split(Regex("\\s+")).count { it.isNotBlank() }
+        assertTrue("Expected crisp <= 35 word readout, got $wordCount: $readout", wordCount <= 35)
+    }
 }
 
 

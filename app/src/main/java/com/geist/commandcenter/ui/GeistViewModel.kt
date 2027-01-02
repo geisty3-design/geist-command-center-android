@@ -2466,10 +2466,17 @@ class GeistViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Module 3: Family, Sports & Support Hub
-    fun addFamilyItem(lane: String, title: String, subtag: String, dueDateIso: String, notes: String) {
+    fun addFamilyItem(
+        lane: String,
+        title: String,
+        subtag: String,
+        dueDateIso: String,
+        notes: String,
+        customId: String? = null,
+    ) {
         if (title.isBlank()) return
         val created = FamilyItemEntity(
-            id = UUID.randomUUID().toString(),
+            id = customId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
             lane = lane,
             title = title.trim(),
             subtag = subtag.trim(),

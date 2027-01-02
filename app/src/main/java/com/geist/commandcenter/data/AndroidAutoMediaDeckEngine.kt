@@ -131,12 +131,21 @@ object AndroidAutoMediaDeckEngine {
                     )
                 }
 
+                val crisp12SecScript = CrispMorningCarBriefingEngine.buildTwelveSecondReadout(
+                    todayIso = todayIso,
+                    hour24 = java.time.LocalTime.now().hour,
+                    clinics = clinics,
+                    shifts = shifts,
+                    timeEntries = timeEntries,
+                    councilEvents = councilEvents,
+                    settings = settings,
+                )
                 items += CarMediaDeckItem(
                     mediaId = CMD_SPEAK_TODAY,
                     title = "▶ ${snap.primaryDestinationTitle}",
-                    subtitle = "${snap.primarySubtitle} · Tap to hear over Kia speakers",
+                    subtitle = "${snap.primarySubtitle} · 12-sec spoken summary",
                     isBrowsable = false,
-                    spokenScript = "${snap.primaryDestinationTitle}. ${snap.primarySubtitle}. ${snap.clockStatusLine}. ${snap.purviewNextLine}.",
+                    spokenScript = crisp12SecScript,
                 )
 
                 // v8.0.0 Android Auto Mirror 2.0: Hands-Free End-of-Week Commute Recap

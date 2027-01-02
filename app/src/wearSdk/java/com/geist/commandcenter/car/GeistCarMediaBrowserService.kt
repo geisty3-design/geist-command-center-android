@@ -293,7 +293,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
         updateCarPlaybackState(PlaybackStateCompat.STATE_PLAYING)
         HopInCommuteManager.speakBriefing(applicationContext, script)
         serviceScope.launch {
-            delay(9_500L)
+            delay(12_000L)
             updateCarPlaybackState(PlaybackStateCompat.STATE_PAUSED)
         }
     }
