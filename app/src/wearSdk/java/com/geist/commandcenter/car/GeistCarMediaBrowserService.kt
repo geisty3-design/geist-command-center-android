@@ -56,7 +56,7 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
     override fun onCreate() {
         super.onCreate()
         runCatching {
-            badgeBitmap = buildForestGoldCarArtwork()
+            badgeBitmap = buildDynamicMaterialCarArtwork(LocalTime.now().hour, false)
             val session = MediaSessionCompat(this, "GeistAutoKiaSoulSession").apply {
                 isActive = true
                 setCallback(CarDeckCallback())
@@ -209,16 +209,22 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
                 val dao = GeistDatabase.getInstance(applicationContext).dao()
+                val timeEntries = dao.observeTimeEntries().first()
+                val freshBmp = buildDynamicMaterialCarArtwork(
+                    hour24 = LocalTime.now().hour,
+                    isClockedIn = timeEntries.any { it.isActive },
+                )
                 val liveBar = com.geist.commandcenter.data.AndroidAutoMirrorV1Engine.buildLiveCarNowPlayingBar(
                     todayIso = LocalDate.now().toString(),
                     clinics = dao.observeClinics().first(),
                     shifts = dao.observeShifts().first(),
-                    timeEntries = dao.observeTimeEntries().first(),
+                    timeEntries = timeEntries,
                     vehicles = dao.observeVehicles().first(),
                     councilEvents = dao.observeCouncilEvents().first(),
                     settings = dao.observeSettings().first().associate { it.key to it.value },
                 )
                 withContext(Dispatchers.Main) {
+                    badgeBitmap = freshBmp
                     publishIdleMetadata(
                         title = liveBar.title,
                         subtitle = liveBar.subtitle,
@@ -846,33 +852,86 @@ class GeistCarMediaBrowserService : MediaBrowserServiceCompat() {
     }
 
     /**
-     * Generates a crisp Forest-800 & Gold-500 Command Compass badge bitmap in-memory
-     * so Android Auto's Coolwalk card and browse rows always display rich artwork.
+     * Wave 16 (v9.1.0): Generates a crisp dynamic Material album-art icon in-memory
+     * for the 2023 Kia Soul 10.25" Now-Playing card (Morning Sunrise, Clinic Pin, or Evening Moon).
      */
-    private fun buildForestGoldCarArtwork(): Bitmap {
+    private fun buildDynamicMaterialCarArtwork(hour24: Int, isClockedIn: Boolean): Bitmap {
+        val spec = com.geist.commandcenter.data.AndroidAutoDynamicArtworkEngine.resolveCarArtworkSpec(
+            hour24 = hour24,
+            isClockedIn = isClockedIn,
+        )
         val size = 256
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F241A")
+            shader = android.graphics.LinearGradient(
+                0f,
+                0f,
+                size.toFloat(),
+                size.toFloat(),
+                Color.parseColor(spec.bgTopHex),
+                Color.parseColor(spec.bgBottomHex),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
             style = Paint.Style.FILL
         }
-        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bgPaint)
+        canvas.drawRoundRect(
+            android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()),
+            44f,
+            44f,
+            bgPaint,
+        )
 
-        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E3B65B")
+        val accentColor = Color.parseColor(spec.accentHex)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            style = Paint.Style.FILL
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
             style = Paint.Style.STROKE
-            strokeWidth = 10f
+            strokeWidth = 11f
+            strokeCap = Paint.Cap.ROUND
         }
-        canvas.drawCircle(size / 2f, size / 2f, 92f, ringPaint)
 
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F3CE7A")
-            textSize = 86f
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = true
+        val cx = size / 2f
+        val cy = size / 2f
+
+        when (spec.glyph) {
+            com.geist.commandcenter.data.CarArtworkGlyph.SUNRISE -> {
+                // Horizon line + rising morning sun semicircle + 3 rays
+                canvas.drawLine(56f, 166f, 200f, 166f, strokePaint)
+                canvas.drawArc(
+                    android.graphics.RectF(cx - 46f, 166f - 46f, cx + 46f, 166f + 46f),
+                    180f,
+                    180f,
+                    true,
+                    fillPaint,
+                )
+                canvas.drawLine(cx, 84f, cx, 102f, strokePaint)
+                canvas.drawLine(cx - 52f, 102f, cx - 38f, 116f, strokePaint)
+                canvas.drawLine(cx + 52f, 102f, cx + 38f, 116f, strokePaint)
+            }
+            com.geist.commandcenter.data.CarArtworkGlyph.CLINIC_PIN -> {
+                // Crisp Material location/clinic pin ring + inner dot + pointer stem
+                canvas.drawCircle(cx, cy - 14f, 48f, strokePaint)
+                canvas.drawCircle(cx, cy - 14f, 16f, fillPaint)
+                canvas.drawLine(cx - 28f, cy + 24f, cx, cy + 68f, strokePaint)
+                canvas.drawLine(cx + 28f, cy + 24f, cx, cy + 68f, strokePaint)
+            }
+            com.geist.commandcenter.data.CarArtworkGlyph.CRESCENT_MOON -> {
+                // Calm evening crescent moon + 2 twilight stars
+                canvas.drawCircle(cx - 6f, cy + 4f, 52f, fillPaint)
+                val cutoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(spec.bgBottomHex)
+                    style = Paint.Style.FILL
+                }
+                canvas.drawCircle(cx + 18f, cy - 14f, 44f, cutoutPaint)
+                canvas.drawCircle(186f, 76f, 6f, fillPaint)
+                canvas.drawCircle(162f, 58f, 4f, fillPaint)
+            }
         }
-        canvas.drawText("G", size / 2f, size / 2f + 30f, textPaint)
         return bmp
     }
 }

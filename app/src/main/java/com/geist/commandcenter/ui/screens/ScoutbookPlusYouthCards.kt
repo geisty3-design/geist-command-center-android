@@ -7,12 +7,18 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.filled.PhotoCamera
+import com.geist.commandcenter.data.KeyedPhotoMapCodec
+import com.geist.commandcenter.ui.components.encodeGalleryUriToDataUri
+import com.geist.commandcenter.ui.components.rememberDecodedPhotoBitmap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -122,6 +128,9 @@ fun ScoutbookPlusYouthBinderCard(
     }
 
     var activeTab by remember { mutableStateOf("ranks") } // ranks | badges | positions | camping | hikes_service | awards_profile | import_export
+
+    val rawRankPhotos = state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_RANK_PHOTOS]
+    val rankPhotos = remember(rawRankPhotos) { KeyedPhotoMapCodec.parseMap(rawRankPhotos) }
 
     // Dialog states
     var editingRankSpec by remember { mutableStateOf<ScoutbookPlusYouthEngine.RankCatalogSpec?>(null) }
@@ -564,6 +573,8 @@ fun ScoutbookPlusYouthBinderCard(
                         val rec = rankMap[spec.rankId]
                         val status = rec?.status ?: "NOT_STARTED"
                         val isEarned = status == "EARNED" || status == "AWARDED"
+                        val rankPhotoUri = rankPhotos[KeyedPhotoMapCodec.rankPhotoKey(activeScoutKey, spec.rankId)]
+                        val rankThumb = rememberDecodedPhotoBitmap(rankPhotoUri)
 
                         TonalListTile(onClick = { editingRankSpec = spec }) {
                             Row(
@@ -571,6 +582,17 @@ fun ScoutbookPlusYouthBinderCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (rankThumb != null) {
+                                    Image(
+                                        bitmap = rankThumb,
+                                        contentDescription = "${spec.rankName} photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                }
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1642,12 +1664,57 @@ fun ScoutbookPlusYouthBinderCard(
         var earnedDraft by remember(spec) { mutableStateOf(existing?.earnedDateIso ?: todayIso) }
         var awardedDraft by remember(spec) { mutableStateOf(existing?.awardedDateIso ?: "") }
         var notesDraft by remember(spec) { mutableStateOf(existing?.notes ?: "") }
+        val photoKey = remember(activeScoutKey, spec.rankId) {
+            KeyedPhotoMapCodec.rankPhotoKey(activeScoutKey, spec.rankId)
+        }
+        var photoDraft by remember(photoKey, rankPhotos[photoKey]) {
+            mutableStateOf(rankPhotos[photoKey].orEmpty())
+        }
+        val previewBmp = rememberDecodedPhotoBitmap(photoDraft)
+        val pickRankPhotoLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val encoded = encodeGalleryUriToDataUri(context, uri)
+                    if (!encoded.isNullOrBlank()) {
+                        withContext(Dispatchers.Main) { photoDraft = encoded }
+                    }
+                }
+            }
+        }
 
         AlertDialog(
             onDismissRequest = { editingRankSpec = null },
             title = { Text("${profile.displayName} · ${spec.emoji} ${spec.rankName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (previewBmp != null) {
+                        Image(
+                            bitmap = previewBmp,
+                            contentDescription = "${spec.rankName} milestone photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { pickRankPhotoLauncher.launch("image/*") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (previewBmp != null) "Change Photo" else "Add COH Photo")
+                        }
+                        if (previewBmp != null) {
+                            TextButton(onClick = { photoDraft = "" }) {
+                                Text("Remove")
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("IN_PROGRESS" to "Working", "EARNED" to "BOR Earned", "AWARDED" to "COH Awarded", "NOT_STARTED" to "Clear").forEach { (k, lbl) ->
                             FilterChip(selected = statusDraft == k, onClick = { statusDraft = k }, label = { Text(lbl) })
@@ -1675,6 +1742,12 @@ fun ScoutbookPlusYouthBinderCard(
                         )
                     }
                     saveProfile(profile.copy(ranks = nextRanks))
+                    val nextPhotosJson = KeyedPhotoMapCodec.setPhoto(
+                        rawJson = state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_RANK_PHOTOS],
+                        key = photoKey,
+                        dataUri = if (statusDraft == "NOT_STARTED") "" else photoDraft,
+                    )
+                    viewModel.saveSetting(KeyedPhotoMapCodec.SETTINGS_KEY_RANK_PHOTOS, nextPhotosJson)
                     editingRankSpec = null
                 }) { Text("Save Rank") }
             },

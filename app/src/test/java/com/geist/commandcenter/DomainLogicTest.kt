@@ -5277,7 +5277,99 @@ class DomainLogicTest {
         )
         assertEquals(4, groceryDetours.size)
     }
+
+    @Test
+    fun version91Wave16CleanPhotographicPolishAndDynamicCarArtWork() {
+        // 1. Home Day/Night Scenic Photo Banner Resolver & Modes
+        assertEquals(
+            com.geist.commandcenter.data.HomePhotoBannerEngine.MODE_AUTO,
+            com.geist.commandcenter.data.HomePhotoBannerEngine.normalizeMode(null),
+        )
+        assertEquals(
+            com.geist.commandcenter.data.HomePhotoBannerEngine.MODE_CUSTOM,
+            com.geist.commandcenter.data.HomePhotoBannerEngine.normalizeMode("custom_photo"),
+        )
+        assertEquals(
+            com.geist.commandcenter.data.HomePhotoBannerEngine.MODE_HIDDEN,
+            com.geist.commandcenter.data.HomePhotoBannerEngine.normalizeMode("HIDDEN"),
+        )
+        assertEquals(
+            com.geist.commandcenter.data.HomeScenicSlot.MORNING_SUNRISE,
+            com.geist.commandcenter.data.HomePhotoBannerEngine.resolveDayNightScene(7, isWorkDay = true),
+        )
+        assertEquals(
+            com.geist.commandcenter.data.HomeScenicSlot.DAYLIGHT_CLINIC,
+            com.geist.commandcenter.data.HomePhotoBannerEngine.resolveDayNightScene(13, isWorkDay = true),
+        )
+        assertEquals(
+            com.geist.commandcenter.data.HomeScenicSlot.DAYLIGHT_TRAIL,
+            com.geist.commandcenter.data.HomePhotoBannerEngine.resolveDayNightScene(14, isWorkDay = false),
+        )
+        assertEquals(
+            com.geist.commandcenter.data.HomeScenicSlot.TWILIGHT_LAKE,
+            com.geist.commandcenter.data.HomePhotoBannerEngine.resolveDayNightScene(21, isWorkDay = false),
+        )
+
+        // 2. Keyed Photo Map Codec (Aubree/Chase Rank Photos, 2023/2016 Kia Soul Photos, Custom PS5 Covers)
+        val aubreeLifeKey = com.geist.commandcenter.data.KeyedPhotoMapCodec.rankPhotoKey("Aubree", "life")
+        assertEquals("aubree:life", aubreeLifeKey)
+        var rankJson = com.geist.commandcenter.data.KeyedPhotoMapCodec.setPhoto(
+            null,
+            aubreeLifeKey,
+            "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==",
+        )
+        rankJson = com.geist.commandcenter.data.KeyedPhotoMapCodec.setPhoto(
+            rankJson,
+            com.geist.commandcenter.data.KeyedPhotoMapCodec.rankPhotoKey("chase", "tenderfoot"),
+            "data:image/jpeg;base64,CHASE_COH_PHOTO==",
+        )
+        val parsedRanks = com.geist.commandcenter.data.KeyedPhotoMapCodec.parseMap(rankJson)
+        assertEquals(2, parsedRanks.size)
+        assertTrue(parsedRanks["aubree:life"]!!.startsWith("data:image/jpeg;base64,"))
+        val afterRemove = com.geist.commandcenter.data.KeyedPhotoMapCodec.parseMap(
+            com.geist.commandcenter.data.KeyedPhotoMapCodec.removePhoto(rankJson, "aubree:life"),
+        )
+        assertEquals(1, afterRemove.size)
+        assertFalse(afterRemove.containsKey("aubree:life"))
+
+        // Co-Captain shared family-safe setting keys include Home/Rank/Vehicle photos
+        assertTrue(
+            com.geist.commandcenter.data.HomePhotoBannerEngine.SETTINGS_KEY_MODE in
+                com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS
+        )
+        assertTrue(
+            com.geist.commandcenter.data.KeyedPhotoMapCodec.SETTINGS_KEY_RANK_PHOTOS in
+                com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS
+        )
+        assertTrue(
+            com.geist.commandcenter.data.KeyedPhotoMapCodec.SETTINGS_KEY_VEHICLE_PHOTOS in
+                com.geist.commandcenter.data.CoCaptainTwoWaySyncEngine.SAFE_SHARED_SETTING_KEYS
+        )
+
+        // 3. PS5 2-Column Poster Cover Palettes across all 16 games
+        assertTrue(com.geist.commandcenter.data.Ps5PosterCoverEngine.isGridMode(null))
+        assertFalse(com.geist.commandcenter.data.Ps5PosterCoverEngine.isGridMode("LIST"))
+        val psGames = com.geist.commandcenter.data.PlayStationHubLibraryEngine.parseLibrary(null)
+        assertEquals(16, psGames.size)
+        val cfbPoster = com.geist.commandcenter.data.Ps5PosterCoverEngine.resolvePosterPalette(
+            psGames.first { it.title.contains("College Football") }
+        )
+        assertEquals("CFB", cfbPoster.monogram)
+        val mlbPoster = com.geist.commandcenter.data.Ps5PosterCoverEngine.resolvePosterPalette(
+            psGames.first { it.title.contains("MLB") }
+        )
+        assertEquals("MLB", mlbPoster.monogram)
+
+        // 4. 2023 Kia Soul 10.25" Android Auto Dynamic Material Now-Playing Artwork Specs
+        val morningArt = com.geist.commandcenter.data.AndroidAutoDynamicArtworkEngine.resolveCarArtworkSpec(7, isClockedIn = false)
+        assertEquals(com.geist.commandcenter.data.CarArtworkGlyph.SUNRISE, morningArt.glyph)
+        val clockedInArt = com.geist.commandcenter.data.AndroidAutoDynamicArtworkEngine.resolveCarArtworkSpec(8, isClockedIn = true)
+        assertEquals(com.geist.commandcenter.data.CarArtworkGlyph.CLINIC_PIN, clockedInArt.glyph)
+        val eveningArt = com.geist.commandcenter.data.AndroidAutoDynamicArtworkEngine.resolveCarArtworkSpec(20, isClockedIn = false)
+        assertEquals(com.geist.commandcenter.data.CarArtworkGlyph.CRESCENT_MOON, eveningArt.glyph)
+    }
 }
+
 
 
 

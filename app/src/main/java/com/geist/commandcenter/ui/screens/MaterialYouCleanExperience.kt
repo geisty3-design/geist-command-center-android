@@ -3,6 +3,17 @@ package com.geist.commandcenter.ui.screens
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,16 +48,19 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneIphone
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,6 +79,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,12 +87,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -85,30 +105,41 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.geist.commandcenter.BuildConfig
+import com.geist.commandcenter.R
 import com.geist.commandcenter.data.CalendarPurviewFilter
-import com.geist.commandcenter.ui.BookingResult
 import com.geist.commandcenter.data.ClinicEntity
 import com.geist.commandcenter.data.CommuteMath
 import com.geist.commandcenter.data.CounselorScoutCompletionTracker
 import com.geist.commandcenter.data.DreambeansPixelJournalBridge
 import com.geist.commandcenter.data.FamilyProfile
+import com.geist.commandcenter.data.HomePhotoBannerEngine
+import com.geist.commandcenter.data.HomeScenicSlot
+import com.geist.commandcenter.data.KeyedPhotoMapCodec
 import com.geist.commandcenter.data.KiaComplianceConfig
 import com.geist.commandcenter.data.NextDayOfficeBedtimePlannerEngine
 import com.geist.commandcenter.data.PaVehicleComplianceAndPaceEngine
 import com.geist.commandcenter.data.PlayStationGameEntry
 import com.geist.commandcenter.data.PlayStationHubLibraryEngine
+import com.geist.commandcenter.data.Ps5PosterCoverEngine
 import com.geist.commandcenter.data.ScoutProgressEntity
 import com.geist.commandcenter.data.SeedData
 import com.geist.commandcenter.data.ShiftEntity
 import com.geist.commandcenter.data.TimeClockMath
 import com.geist.commandcenter.data.TimeEntryEntity
 import com.geist.commandcenter.data.Wave10JsonCodec
+import com.geist.commandcenter.ui.BookingResult
 import com.geist.commandcenter.ui.GeistUiState
 import com.geist.commandcenter.ui.GeistViewModel
 import com.geist.commandcenter.ui.components.ModernTextField
 import com.geist.commandcenter.ui.components.SegmentedPillRow
+import com.geist.commandcenter.ui.components.encodeGalleryUriToDataUri
+import com.geist.commandcenter.ui.components.rememberDecodedPhotoBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -231,154 +262,306 @@ fun CleanMaterialHomeScreen(
         )
     }
 
-    LazyColumn(
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showHomePhotoOptions by remember { mutableStateOf(false) }
+
+    val homeBannerMode = remember(state.settings[HomePhotoBannerEngine.SETTINGS_KEY_MODE]) {
+        HomePhotoBannerEngine.normalizeMode(state.settings[HomePhotoBannerEngine.SETTINGS_KEY_MODE])
+    }
+    val customHomePhotoUri = state.settings[HomePhotoBannerEngine.SETTINGS_KEY_CUSTOM_PHOTO]
+    val customHomeBitmap = rememberDecodedPhotoBitmap(customHomePhotoUri)
+    val scenicSlot = remember(todayShift != null, activeEntry != null) {
+        HomePhotoBannerEngine.resolveDayNightScene(
+            hour24 = LocalTime.now().hour,
+            isWorkDay = todayShift != null || activeEntry != null,
+        )
+    }
+    val pickHomePhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 960)
+                if (!encoded.isNullOrBlank()) {
+                    viewModel.saveSetting(HomePhotoBannerEngine.SETTINGS_KEY_CUSTOM_PHOTO, encoded)
+                    viewModel.saveSetting(HomePhotoBannerEngine.SETTINGS_KEY_MODE, HomePhotoBannerEngine.MODE_CUSTOM)
+                }
+            }
+        }
+    }
+
+    val clockContainerColor by animateColorAsState(
+        targetValue = if (activeEntry != null) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "homeClockContainerColor",
+    )
+
+    PullToRefreshBox(
+        isRefreshing = hubState.syncing,
+        onRefresh = { viewModel.refreshAllGoogleServices(context, silent = false) },
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // 1. Clean Time Clock Card
-        item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = if (activeEntry != null) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    if (activeEntry != null) {
-                        val locName = if (activeEntry.clinicId == "admin") {
-                            "Admin / Training"
-                        } else {
-                            clinicMap[activeEntry.clinicId]?.name ?: activeEntry.clinicId
-                        }
-                        val netSec = TimeClockMath.netWorkedSeconds(activeEntry, nowMs)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column {
-                                Text(
-                                    text = if (activeEntry.isOnBreak) "On Break · $locName" else "Clocked In · $locName",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // 0. Optional Subtle Scenic Day/Night or Personal Family Photo Banner
+            if (homeBannerMode != HomePhotoBannerEngine.MODE_HIDDEN) {
+                item {
+                    val drawableRes = when (scenicSlot) {
+                        HomeScenicSlot.MORNING_SUNRISE -> R.drawable.photo_hawk_mountain
+                        HomeScenicSlot.DAYLIGHT_CLINIC -> R.drawable.photo_clinic_pavilion
+                        HomeScenicSlot.DAYLIGHT_TRAIL -> R.drawable.photo_trail_compass
+                        HomeScenicSlot.TWILIGHT_LAKE -> R.drawable.photo_campfire_lake
+                    }
+                    val dateBannerText = remember(today) {
+                        today.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(136.dp),
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (homeBannerMode == HomePhotoBannerEngine.MODE_CUSTOM && customHomeBitmap != null) {
+                                Image(
+                                    bitmap = customHomeBitmap,
+                                    contentDescription = "Family photo header",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
-                                Text(
-                                    text = TimeClockMath.formatHhMmSs(netSec),
-                                    style = MaterialTheme.typography.displaySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            } else {
+                                Image(
+                                    painter = painterResource(id = drawableRes),
+                                    contentDescription = scenicSlot.caption,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            TextButton(onClick = { onNavigate(CleanNavDestination("WORK", "clock")) }) {
-                                Text("History")
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            FilledTonalButton(
-                                onClick = { viewModel.toggleBreak(activeEntry.id) },
-                                modifier = Modifier.weight(1f).height(48.dp),
-                            ) {
-                                Icon(
-                                    if (activeEntry.isOnBreak) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (activeEntry.isOnBreak) "End Break" else "Break")
-                            }
-                            Button(
-                                onClick = {
-                                    val eligible = CommuteMath.isClinicReimbursable(activeEntry.clinicId)
-                                    viewModel.clockOut(activeEntry.id, alsoApplyClinicMileage = eligible)
-                                },
-                                modifier = Modifier.weight(1f).height(48.dp),
-                            ) {
-                                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Clock Out")
-                            }
-                        }
-                    } else {
-                        val pickedName = if (selectedClinicId == "admin") {
-                            "Admin / Training"
-                        } else {
-                            clinicMap[selectedClinicId]?.name ?: "Select Office"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Time Clock",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = String.format(
-                                        Locale.US,
-                                        "This week: %.2fh · %s",
-                                        weekHours,
-                                        CommuteMath.formatUsd(weekGrossUsd),
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to Color.Black.copy(alpha = 0.08f),
+                                            0.5f to Color.Black.copy(alpha = 0.22f),
+                                            1.0f to Color.Black.copy(alpha = 0.62f),
+                                        )
                                     ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            )
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                color = Color.Black.copy(alpha = 0.36f),
                                 modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(12.dp)
                                     .clip(CircleShape)
-                                    .clickable { showClinicPicker = true },
+                                    .clickable { showHomePhotoOptions = true },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(
-                                        text = pickedName,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                     Icon(
-                                        Icons.Default.ChevronRight,
-                                        contentDescription = "Choose office",
-                                        modifier = Modifier.size(16.dp),
+                                        Icons.Default.PhotoCamera,
+                                        contentDescription = "Customize photo header",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Photo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
                                     )
                                 }
                             }
-                        }
-                        Button(
-                            onClick = {
-                                viewModel.saveSetting("lastClockClinicId", selectedClinicId)
-                                viewModel.clockIn(selectedClinicId)
-                            },
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = CircleShape,
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Clock In at $pickedName")
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(16.dp),
+                            ) {
+                                Text(
+                                    text = dateBannerText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = if (homeBannerMode == HomePhotoBannerEngine.MODE_CUSTOM && customHomeBitmap != null) {
+                                        "Birdsboro, PA · Family Home"
+                                    } else {
+                                        "${scenicSlot.caption} · Birdsboro, PA"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.88f),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
+
+            // 1. Clean Time Clock Card with Smooth Animated State Transitions
+            item {
+                val clockMotionState = when {
+                    activeEntry == null -> "OFF"
+                    activeEntry.isOnBreak -> "BREAK"
+                    else -> "ACTIVE"
+                }
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = clockContainerColor,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    AnimatedContent(
+                        targetState = clockMotionState,
+                        transitionSpec = {
+                            fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                                fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                        },
+                        label = "homeClockStateMotion",
+                    ) { stateKey ->
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            if (stateKey != "OFF" && activeEntry != null) {
+                                val locName = if (activeEntry.clinicId == "admin") {
+                                    "Admin / Training"
+                                } else {
+                                    clinicMap[activeEntry.clinicId]?.name ?: activeEntry.clinicId
+                                }
+                                val netSec = TimeClockMath.netWorkedSeconds(activeEntry, nowMs)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = if (stateKey == "BREAK") "On Break · $locName" else "Clocked In · $locName",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                        Text(
+                                            text = TimeClockMath.formatHhMmSs(netSec),
+                                            style = MaterialTheme.typography.displaySmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    }
+                                    TextButton(onClick = { onNavigate(CleanNavDestination("WORK", "clock")) }) {
+                                        Text("History")
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { viewModel.toggleBreak(activeEntry.id) },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                    ) {
+                                        Icon(
+                                            if (stateKey == "BREAK") Icons.Default.PlayArrow else Icons.Default.Pause,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (stateKey == "BREAK") "End Break" else "Break")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val eligible = CommuteMath.isClinicReimbursable(activeEntry.clinicId)
+                                            viewModel.clockOut(activeEntry.id, alsoApplyClinicMileage = eligible)
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                    ) {
+                                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Clock Out")
+                                    }
+                                }
+                            } else {
+                                val pickedName = if (selectedClinicId == "admin") {
+                                    "Admin / Training"
+                                } else {
+                                    clinicMap[selectedClinicId]?.name ?: "Select Office"
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Time Clock",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = String.format(
+                                                Locale.US,
+                                                "This week: %.2fh · %s",
+                                                weekHours,
+                                                CommuteMath.formatUsd(weekGrossUsd),
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { showClinicPicker = true },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = pickedName,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Icon(
+                                                Icons.Default.ChevronRight,
+                                                contentDescription = "Choose office",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        viewModel.saveSetting("lastClockClinicId", selectedClinicId)
+                                        viewModel.clockIn(selectedClinicId)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                                    shape = CircleShape,
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Clock In at $pickedName")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
         // 2. Today's Schedule + Tonight's Bedtime (1 Calm Card)
         item {
@@ -620,6 +803,51 @@ fun CleanMaterialHomeScreen(
             }
         }
     }
+    }
+
+    if (showHomePhotoOptions) {
+        AlertDialog(
+            onDismissRequest = { showHomePhotoOptions = false },
+            title = { Text("Home Photo Header") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            showHomePhotoOptions = false
+                            pickHomePhotoLauncher.launch("image/*")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Choose Photo from Gallery")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            viewModel.saveSetting(HomePhotoBannerEngine.SETTINGS_KEY_MODE, HomePhotoBannerEngine.MODE_AUTO)
+                            showHomePhotoOptions = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Automatic Day / Night Scenic Photo")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.saveSetting(HomePhotoBannerEngine.SETTINGS_KEY_MODE, HomePhotoBannerEngine.MODE_HIDDEN)
+                            showHomePhotoOptions = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Hide Photo Header")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showHomePhotoOptions = false }) { Text("Close") }
+            },
+        )
+    }
 
     if (showClinicPicker) {
         CleanClinicPickerSheet(
@@ -780,6 +1008,18 @@ fun CleanMaterialWorkScreen(
     val hourlyRate = state.settings["hourlyPayRate"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_HOURLY_RATE_USD
     val mileRate = state.settings["reimbRatePerMile"]?.toDoubleOrNull() ?: CommuteMath.DEFAULT_RATE_PER_MILE
 
+    val context = LocalContext.current
+    val hubState by viewModel.googleHubState.collectAsStateWithLifecycle()
+    val workClockColor by animateColorAsState(
+        targetValue = if (activeEntry != null) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "workClockColor",
+    )
+
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SegmentedPillRow(
@@ -795,163 +1035,179 @@ fun CleanMaterialWorkScreen(
 
         when (section) {
             "clock" -> {
-                LazyColumn(
+                PullToRefreshBox(
+                    isRefreshing = hubState.syncing,
+                    onRefresh = { viewModel.refreshAllGoogleServices(context, silent = false) },
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = if (activeEntry != null) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item {
+                            val clockMotionState = when {
+                                activeEntry == null -> "OFF"
+                                activeEntry.isOnBreak -> "BREAK"
+                                else -> "ACTIVE"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = workClockColor,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                if (activeEntry != null) {
-                                    val loc = if (activeEntry.clinicId == "admin") "Admin / Training"
-                                    else clinicMap[activeEntry.clinicId]?.name ?: activeEntry.clinicId
-                                    val netSec = TimeClockMath.netWorkedSeconds(activeEntry, nowMs)
-                                    Text(
-                                        text = if (activeEntry.isOnBreak) "On Break · $loc" else "Clocked In · $loc",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Text(
-                                        text = TimeClockMath.formatHhMmSs(netSec),
-                                        style = MaterialTheme.typography.displaySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        FilledTonalButton(
-                                            onClick = { viewModel.toggleBreak(activeEntry.id) },
-                                            modifier = Modifier.weight(1f).height(48.dp),
-                                        ) {
-                                            Text(if (activeEntry.isOnBreak) "End Break" else "Start Break")
-                                        }
-                                        Button(
-                                            onClick = {
-                                                val eligible = CommuteMath.isClinicReimbursable(activeEntry.clinicId)
-                                                viewModel.clockOut(activeEntry.id, alsoApplyClinicMileage = eligible)
-                                            },
-                                            modifier = Modifier.weight(1f).height(48.dp),
-                                        ) {
-                                            Text("Clock Out")
-                                        }
-                                    }
-                                } else {
-                                    val loc = if (selectedClinicId == "admin") "Admin / Training"
-                                    else clinicMap[selectedClinicId]?.name ?: selectedClinicId
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                AnimatedContent(
+                                    targetState = clockMotionState,
+                                    transitionSpec = {
+                                        fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                                            fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                                    },
+                                    label = "workClockStateMotion",
+                                ) { stateKey ->
+                                    Column(
+                                        modifier = Modifier.padding(20.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Text("Office", style = MaterialTheme.typography.titleSmall)
-                                        TextButton(onClick = { showClinicPicker = true }) {
-                                            Text("$loc (Change)")
+                                        if (stateKey != "OFF" && activeEntry != null) {
+                                            val loc = if (activeEntry.clinicId == "admin") "Admin / Training"
+                                            else clinicMap[activeEntry.clinicId]?.name ?: activeEntry.clinicId
+                                            val netSec = TimeClockMath.netWorkedSeconds(activeEntry, nowMs)
+                                            Text(
+                                                text = if (stateKey == "BREAK") "On Break · $loc" else "Clocked In · $loc",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            )
+                                            Text(
+                                                text = TimeClockMath.formatHhMmSs(netSec),
+                                                style = MaterialTheme.typography.displaySmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                FilledTonalButton(
+                                                    onClick = { viewModel.toggleBreak(activeEntry.id) },
+                                                    modifier = Modifier.weight(1f).height(48.dp),
+                                                ) {
+                                                    Text(if (stateKey == "BREAK") "End Break" else "Start Break")
+                                                }
+                                                Button(
+                                                    onClick = {
+                                                        val eligible = CommuteMath.isClinicReimbursable(activeEntry.clinicId)
+                                                        viewModel.clockOut(activeEntry.id, alsoApplyClinicMileage = eligible)
+                                                    },
+                                                    modifier = Modifier.weight(1f).height(48.dp),
+                                                ) {
+                                                    Text("Clock Out")
+                                                }
+                                            }
+                                        } else {
+                                            val loc = if (selectedClinicId == "admin") "Admin / Training"
+                                            else clinicMap[selectedClinicId]?.name ?: selectedClinicId
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text("Office", style = MaterialTheme.typography.titleSmall)
+                                                TextButton(onClick = { showClinicPicker = true }) {
+                                                    Text("$loc (Change)")
+                                                }
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    viewModel.saveSetting("lastClockClinicId", selectedClinicId)
+                                                    viewModel.clockIn(selectedClinicId)
+                                                },
+                                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                                shape = CircleShape,
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("Clock In")
+                                            }
                                         }
-                                    }
-                                    Button(
-                                        onClick = {
-                                            viewModel.saveSetting("lastClockClinicId", selectedClinicId)
-                                            viewModel.clockIn(selectedClinicId)
-                                        },
-                                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                                        shape = CircleShape,
-                                    ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Clock In")
                                     }
                                 }
                             }
                         }
-                    }
 
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Previous Shifts", style = MaterialTheme.typography.titleMedium)
-                            FilledTonalButton(onClick = { showNewTimeEntrySheet = true }) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Add Shift")
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Previous Shifts", style = MaterialTheme.typography.titleMedium)
+                                FilledTonalButton(onClick = { showNewTimeEntrySheet = true }) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add Shift")
+                                }
                             }
                         }
-                    }
 
-                    val pastEntries = state.timeEntries.sortedWith(
-                        compareByDescending<TimeEntryEntity> { it.dateIso }.thenByDescending { it.clockInTime }
-                    )
-                    if (pastEntries.isEmpty()) {
-                        item {
-                            CleanEmptyCard("No shifts logged yet. Clock in above or tap Add Shift.")
-                        }
-                    } else {
-                        items(pastEntries, key = { it.id }) { entry ->
-                            val cName = if (entry.clinicId == "admin") "Admin / Training"
-                            else clinicMap[entry.clinicId]?.name ?: entry.clinicId
-                            val sec = TimeClockMath.netWorkedSeconds(entry, nowMs)
-                            val hrs = TimeClockMath.decimalHours(sec)
-                            val pay = hrs * hourlyRate
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable { editingTimeEntry = entry },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                        val pastEntries = state.timeEntries.sortedWith(
+                            compareByDescending<TimeEntryEntity> { it.dateIso }.thenByDescending { it.clockInTime }
+                        )
+                        if (pastEntries.isEmpty()) {
+                            item {
+                                CleanEmptyCard("No shifts logged yet. Clock in above or tap Add Shift.")
+                            }
+                        } else {
+                            items(pastEntries, key = { it.id }) { entry ->
+                                val cName = if (entry.clinicId == "admin") "Admin / Training"
+                                else clinicMap[entry.clinicId]?.name ?: entry.clinicId
+                                val sec = TimeClockMath.netWorkedSeconds(entry, nowMs)
+                                val hrs = TimeClockMath.decimalHours(sec)
+                                val pay = hrs * hourlyRate
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .clickable { editingTimeEntry = entry },
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${entry.dateIso} · $cName",
-                                            style = MaterialTheme.typography.titleSmall,
-                                        )
-                                        val outLabel = if (entry.isActive) "Active" else CommuteMath.formatTime12h(entry.clockOutTime)
-                                        Text(
-                                            text = "${CommuteMath.formatTime12h(entry.clockInTime)} – $outLabel · ${entry.breakMinutes}m break",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
                                     Row(
+                                        modifier = Modifier.padding(16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Column(horizontalAlignment = Alignment.End) {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = String.format(Locale.US, "%.2fh", hrs),
+                                                text = "${entry.dateIso} · $cName",
                                                 style = MaterialTheme.typography.titleSmall,
                                             )
+                                            val outLabel = if (entry.isActive) "Active" else CommuteMath.formatTime12h(entry.clockOutTime)
                                             Text(
-                                                text = CommuteMath.formatUsd(pay),
+                                                text = "${CommuteMath.formatTime12h(entry.clockInTime)} – $outLabel · ${entry.breakMinutes}m break",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.primary,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        Icon(
-                                            Icons.Default.Edit,
-                                            contentDescription = "Edit shift",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text(
+                                                    text = String.format(Locale.US, "%.2fh", hrs),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = CommuteMath.formatUsd(pay),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Edit shift",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2128,12 +2384,37 @@ private fun CleanKiaGarageSection(
     state: GeistUiState,
     viewModel: GeistViewModel,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedVehicleId by remember(state.settings["activeVehicleId"]) {
         mutableStateOf(state.settings["activeVehicleId"] ?: "kia-2023")
     }
     val vehicle = remember(state.vehicles, selectedVehicleId) {
         state.vehicles.firstOrNull { it.id == selectedVehicleId } ?: state.vehicles.firstOrNull()
     }
+    val rawVehiclePhotos = state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_VEHICLE_PHOTOS]
+    val vehiclePhotos = remember(rawVehiclePhotos) { KeyedPhotoMapCodec.parseMap(rawVehiclePhotos) }
+    val customVehicleBitmap = rememberDecodedPhotoBitmap(vehiclePhotos[selectedVehicleId])
+
+    val pickVehiclePhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            val targetId = selectedVehicleId
+            scope.launch(Dispatchers.IO) {
+                val encoded = encodeGalleryUriToDataUri(context, uri, maxDimensionPx = 960)
+                if (!encoded.isNullOrBlank()) {
+                    val nextJson = KeyedPhotoMapCodec.setPhoto(
+                        rawJson = state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_VEHICLE_PHOTOS],
+                        key = targetId,
+                        dataUri = encoded,
+                    )
+                    viewModel.saveSetting(KeyedPhotoMapCodec.SETTINGS_KEY_VEHICLE_PHOTOS, nextJson)
+                }
+            }
+        }
+    }
+
     val configs = remember(state.settings[PaVehicleComplianceAndPaceEngine.SETTINGS_KEY]) {
         PaVehicleComplianceAndPaceEngine.parseConfigs(
             state.settings[PaVehicleComplianceAndPaceEngine.SETTINGS_KEY]
@@ -2181,61 +2462,151 @@ private fun CleanKiaGarageSection(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                    Column {
+                        // Clean Rounded Vehicle Photo Header (Custom Car Photo or Bundled Kia Soul)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(156.dp)
+                                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
                         ) {
-                            Column {
-                                Text(vehicle.name, style = MaterialTheme.typography.titleLarge)
-                                Text(
-                                    text = if (vehicle.odometer > 0) "${vehicle.odometer} mi odometer" else "Tap Edit to set current odometer",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (customVehicleBitmap != null) {
+                                Image(
+                                    bitmap = customVehicleBitmap,
+                                    contentDescription = vehicle.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(id = R.drawable.photo_kia_soul),
+                                    contentDescription = vehicle.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            FilledTonalButton(onClick = { showEditCompliance = true }) {
-                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Edit")
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to Color.Black.copy(alpha = 0.06f),
+                                            1.0f to Color.Black.copy(alpha = 0.45f),
+                                        )
+                                    ),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (customVehicleBitmap != null) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.42f),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                val cleared = KeyedPhotoMapCodec.removePhoto(
+                                                    state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_VEHICLE_PHOTOS],
+                                                    selectedVehicleId,
+                                                )
+                                                viewModel.saveSetting(KeyedPhotoMapCodec.SETTINGS_KEY_VEHICLE_PHOTOS, cleared)
+                                            },
+                                    ) {
+                                        Text(
+                                            text = "Reset",
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.42f),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { pickVehiclePhotoLauncher.launch("image/*") },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PhotoCamera,
+                                            contentDescription = "Set car photo",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = if (customVehicleBitmap != null) "Change Photo" else "Your Car Photo",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
                             }
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                        CleanKeyValueRow(
-                            label = "Next Grease & Oil Change",
-                            value = buildString {
-                                append("$nextOilOdo mi (every ${vehicle.oilIntervalMiles} mi)")
-                                if (activeConfig.nextGreaseOilDueDateIso.isNotBlank()) {
-                                    append(" · Due ${activeConfig.nextGreaseOilDueDateIso}")
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(vehicle.name, style = MaterialTheme.typography.titleLarge)
+                                    Text(
+                                        text = if (vehicle.odometer > 0) "${vehicle.odometer} mi odometer" else "Tap Edit to set current odometer",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                            },
-                        )
-                        CleanKeyValueRow(
-                            label = "PA Inspection & Emissions",
-                            value = activeConfig.inspectionDueYm.ifBlank { vehicle.inspectionDue.ifBlank { "Not set" } },
-                        )
-                        CleanKeyValueRow(
-                            label = "PA Registration",
-                            value = if (activeConfig.regValidFromIso.isNotBlank() || activeConfig.regExpiresIso.isNotBlank()) {
-                                "${activeConfig.regValidFromIso} to ${activeConfig.regExpiresIso}"
-                            } else {
-                                activeConfig.registrationDueYm.ifBlank { "Not set" }
-                            },
-                        )
-                        CleanKeyValueRow(
-                            label = "Insurance",
-                            value = if (activeConfig.insuranceCarrierCycle.isNotBlank()) {
-                                "${activeConfig.insuranceCarrierCycle} · 6-Mo ${activeConfig.insuranceEffectiveIso} to ${activeConfig.insuranceSixMonthExpiresIso}"
-                            } else {
-                                "Not set"
-                            },
-                        )
+                                FilledTonalButton(onClick = { showEditCompliance = true }) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Edit")
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                            CleanKeyValueRow(
+                                label = "Next Grease & Oil Change",
+                                value = buildString {
+                                    append("$nextOilOdo mi (every ${vehicle.oilIntervalMiles} mi)")
+                                    if (activeConfig.nextGreaseOilDueDateIso.isNotBlank()) {
+                                        append(" · Due ${activeConfig.nextGreaseOilDueDateIso}")
+                                    }
+                                },
+                            )
+                            CleanKeyValueRow(
+                                label = "PA Inspection & Emissions",
+                                value = activeConfig.inspectionDueYm.ifBlank { vehicle.inspectionDue.ifBlank { "Not set" } },
+                            )
+                            CleanKeyValueRow(
+                                label = "PA Registration",
+                                value = if (activeConfig.regValidFromIso.isNotBlank() || activeConfig.regExpiresIso.isNotBlank()) {
+                                    "${activeConfig.regValidFromIso} to ${activeConfig.regExpiresIso}"
+                                } else {
+                                    activeConfig.registrationDueYm.ifBlank { "Not set" }
+                                },
+                            )
+                            CleanKeyValueRow(
+                                label = "Insurance",
+                                value = if (activeConfig.insuranceCarrierCycle.isNotBlank()) {
+                                    "${activeConfig.insuranceCarrierCycle} · 6-Mo ${activeConfig.insuranceEffectiveIso} to ${activeConfig.insuranceSixMonthExpiresIso}"
+                                } else {
+                                    "Not set"
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -2414,8 +2785,14 @@ private fun CleanPlayStationSection(
     state: GeistUiState,
     viewModel: GeistViewModel,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val rawLib = state.settings[PlayStationHubLibraryEngine.SETTINGS_KEY]
     val games = remember(rawLib) { PlayStationHubLibraryEngine.parseLibrary(rawLib) }
+    val rawCovers = state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_PS5_COVERS]
+    val customCovers = remember(rawCovers) { KeyedPhotoMapCodec.parseMap(rawCovers) }
+    val isPosterGrid = Ps5PosterCoverEngine.isGridMode(state.settings[Ps5PosterCoverEngine.SETTINGS_KEY_VIEW_MODE])
+
     var filter by remember { mutableStateOf("ALL") } // ALL | PLAYING | COMPLETED
     var editingGame by remember { mutableStateOf<PlayStationGameEntry?>(null) }
     var showAddGame by remember { mutableStateOf(false) }
@@ -2491,72 +2868,121 @@ private fun CleanPlayStationSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     FilterChip(selected = filter == "ALL", onClick = { filter = "ALL" }, label = { Text("All (${games.size})") })
                     FilterChip(selected = filter == "PLAYING", onClick = { filter = "PLAYING" }, label = { Text("Playing") })
                     FilterChip(selected = filter == "COMPLETED", onClick = { filter = "COMPLETED" }, label = { Text("Done") })
                 }
-                FilledTonalButton(onClick = { showAddGame = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            viewModel.saveSetting(
+                                Ps5PosterCoverEngine.SETTINGS_KEY_VIEW_MODE,
+                                if (isPosterGrid) "LIST" else "GRID",
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isPosterGrid) Icons.Default.ViewList else Icons.Default.GridView,
+                            contentDescription = if (isPosterGrid) "Switch to list view" else "Switch to poster grid",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    FilledTonalButton(onClick = { showAddGame = true }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add")
+                    }
                 }
             }
         }
 
-        items(filteredGames, key = { it.id }) { game ->
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { editingGame = game },
-            ) {
+        if (isPosterGrid) {
+            // Wave 16: Clean 2-Column Visual Cover-Art Poster Grid
+            val pairs = filteredGames.chunked(2)
+            items(pairs, key = { row -> row.joinToString("-") { it.id } }) { rowGames ->
                 Row(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (game.platinumEarned) "${game.title} 🏆" else game.title,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        if (game.currentObjectiveNote.isNotBlank() || game.modeOrStatBadge.isNotBlank()) {
-                            Text(
-                                text = game.currentObjectiveNote.ifBlank { game.modeOrStatBadge },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = if (game.playStatus == "Now Playing") {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
+                    rowGames.forEach { game ->
+                        CleanPs5PosterTile(
+                            game = game,
+                            customCoverUri = customCovers[game.id],
+                            modifier = Modifier.weight(1f),
+                            onOpenDetail = { editingGame = game },
+                            onCycleStatus = {
                                 val nextSt = PlayStationHubLibraryEngine.nextStatus(game.playStatus)
                                 saveGames(games.map { if (it.id == game.id) it.copy(playStatus = nextSt) else it })
                             },
-                    ) {
-                        Text(
-                            text = game.playStatus,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (game.playStatus == "Now Playing") {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
                         )
+                    }
+                    if (rowGames.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            items(filteredGames, key = { it.id }) { game ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { editingGame = game },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (game.platinumEarned) "${game.title} 🏆" else game.title,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (game.currentObjectiveNote.isNotBlank() || game.modeOrStatBadge.isNotBlank()) {
+                                Text(
+                                    text = game.currentObjectiveNote.ifBlank { game.modeOrStatBadge },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (game.playStatus == "Now Playing") {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    val nextSt = PlayStationHubLibraryEngine.nextStatus(game.playStatus)
+                                    saveGames(games.map { if (it.id == game.id) it.copy(playStatus = nextSt) else it })
+                                },
+                        ) {
+                            Text(
+                                text = game.playStatus,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (game.playStatus == "Now Playing") {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -2604,11 +3030,49 @@ private fun CleanPlayStationSection(
         var status by remember(g.id) { mutableStateOf(g.playStatus) }
         var note by remember(g.id) { mutableStateOf(g.currentObjectiveNote) }
         var plat by remember(g.id) { mutableStateOf(g.platinumEarned) }
+        var coverDraft by remember(g.id, customCovers[g.id]) { mutableStateOf(customCovers[g.id].orEmpty()) }
+        val coverBmp = rememberDecodedPhotoBitmap(coverDraft)
+        val pickCoverLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val encoded = encodeGalleryUriToDataUri(context, uri)
+                    if (!encoded.isNullOrBlank()) {
+                        withContext(Dispatchers.Main) { coverDraft = encoded }
+                    }
+                }
+            }
+        }
         AlertDialog(
             onDismissRequest = { editingGame = null },
             title = { Text(g.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (coverBmp != null) {
+                        Image(
+                            bitmap = coverBmp,
+                            contentDescription = "${g.title} cover",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(132.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { pickCoverLauncher.launch("image/*") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (coverBmp != null) "Change Cover" else "Add Cover / Screenshot")
+                        }
+                        if (coverBmp != null) {
+                            TextButton(onClick = { coverDraft = "" }) { Text("Reset") }
+                        }
+                    }
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2643,6 +3107,12 @@ private fun CleanPlayStationSection(
                                 else it
                             }
                         )
+                        val nextCovers = KeyedPhotoMapCodec.setPhoto(
+                            rawJson = state.settings[KeyedPhotoMapCodec.SETTINGS_KEY_PS5_COVERS],
+                            key = g.id,
+                            dataUri = coverDraft,
+                        )
+                        viewModel.saveSetting(KeyedPhotoMapCodec.SETTINGS_KEY_PS5_COVERS, nextCovers)
                         editingGame = null
                     }
                 ) { Text("Save") }
@@ -2688,6 +3158,143 @@ private fun CleanPlayStationSection(
 }
 
 @Composable
+private fun CleanPs5PosterTile(
+    game: PlayStationGameEntry,
+    customCoverUri: String?,
+    modifier: Modifier = Modifier,
+    onOpenDetail: () -> Unit,
+    onCycleStatus: () -> Unit,
+) {
+    val palette = remember(game.id, game.title) { Ps5PosterCoverEngine.resolvePosterPalette(game) }
+    val customBitmap = rememberDecodedPhotoBitmap(customCoverUri)
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onOpenDetail),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(138.dp)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(palette.topHex), Color(palette.bottomHex))
+                        )
+                    ),
+            ) {
+                if (customBitmap != null) {
+                    Image(
+                        bitmap = customBitmap,
+                        contentDescription = game.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    1.0f to Color.Black.copy(alpha = 0.55f),
+                                )
+                            ),
+                    )
+                } else {
+                    Text(
+                        text = palette.monogram,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(palette.accentHex).copy(alpha = 0.25f),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = 8.dp),
+                    )
+                }
+
+                Text(
+                    text = palette.shortBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.86f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                )
+
+                if (game.platinumEarned || game.playStatus.contains("Platinum")) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            text = "🏆",
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+
+                Text(
+                    text = game.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(12.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (game.playStatus == "Now Playing") {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onCycleStatus),
+                ) {
+                    Text(
+                        text = game.playStatus,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (game.playStatus == "Now Playing") {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                    )
+                }
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Edit game",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CleanSettingsAndDevicesSection(
     state: GeistUiState,
     viewModel: GeistViewModel,
@@ -2699,6 +3306,7 @@ private fun CleanSettingsAndDevicesSection(
 ) {
     val dynamicOn = state.settings["dynamicColor"] != "false"
     val themeMode = state.settings["theme"] ?: "system"
+    val bannerMode = HomePhotoBannerEngine.normalizeMode(state.settings[HomePhotoBannerEngine.SETTINGS_KEY_MODE])
     val defaultEmail = state.settings["defaultGoogleAccountEmail"]?.ifBlank { "Geisty3@gmail.com" } ?: "Geisty3@gmail.com"
 
     LazyColumn(
@@ -2772,6 +3380,19 @@ private fun CleanSettingsAndDevicesSection(
                             FilterChip(
                                 selected = themeMode == k,
                                 onClick = { viewModel.saveSetting("theme", k) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Text("Home Photo Header", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            HomePhotoBannerEngine.MODE_AUTO to "Day / Night Scenic",
+                            HomePhotoBannerEngine.MODE_HIDDEN to "Hidden",
+                        ).forEach { (m, label) ->
+                            FilterChip(
+                                selected = bannerMode == m || (m == HomePhotoBannerEngine.MODE_AUTO && bannerMode == HomePhotoBannerEngine.MODE_CUSTOM),
+                                onClick = { viewModel.saveSetting(HomePhotoBannerEngine.SETTINGS_KEY_MODE, m) },
                                 label = { Text(label) },
                             )
                         }
